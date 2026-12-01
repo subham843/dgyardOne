@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -61,6 +63,30 @@ interface HolidayRow {
   isPaid: boolean;
 }
 
+interface AttendanceDashboardLite {
+  records: Array<{
+    memberId: string;
+    checkInAt: string | null;
+    checkOutAt: string | null;
+    checkInLat: number | null;
+    checkInLng: number | null;
+    checkOutLat: number | null;
+    checkOutLng: number | null;
+    photos: Array<{
+      id: string;
+      photoType: string;
+      photoDataUrl: string | null;
+      capturedAt: string;
+    }>;
+  }>;
+  absentStaff: Array<{
+    memberId: string;
+    fullName: string;
+    roleName: string;
+    autoStatus: string;
+  }>;
+}
+
 const WEEKDAY_SHORT: Record<WeekDay, string> = {
   SUNDAY: 'Sun',
   MONDAY: 'Mon',
@@ -89,6 +115,8 @@ export function StaffTrackingScreen({
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [teamLocations, setTeamLocations] = useState<TeamTrackingRow[]>([]);
   const [holidays, setHolidays] = useState<HolidayRow[]>([]);
+  const [attendanceData, setAttendanceData] = useState<AttendanceDashboardLite | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{ staffName: string; uri: string } | null>(null);
   const [pingBusy, setPingBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -115,14 +143,16 @@ export function StaffTrackingScreen({
   const loadData = useCallback(async () => {
     if (!online) return;
     const today = new Date().toISOString().slice(0, 10);
-    const [st, tr, hl] = await Promise.allSettled([
+    const [st, tr, hl, att] = await Promise.allSettled([
       mobileApiFetch<StaffRow[]>('/staff'),
       mobileApiFetch<TeamTrackingRow[]>(`/tracking/team?date=${today}`),
       mobileApiFetch<HolidayRow[]>('/attendance/holidays'),
+      mobileApiFetch<AttendanceDashboardLite>(`/attendance/dashboard?date=${today}`),
     ]);
     if (st.status === 'fulfilled') setStaff(st.value);
     if (tr.status === 'fulfilled') setTeamLocations(tr.value);
     if (hl.status === 'fulfilled') setHolidays(hl.value);
+    if (att.status === 'fulfilled') setAttendanceData(att.value);
   }, [online]);
 
   useEffect(() => {
@@ -361,28 +391,60 @@ export function StaffTrackingScreen({
         teamLocations.length === 0 ? (
           <EmptyNotice title="No team GPS logs today" />
         ) : (
-          teamLocations.map((t) => (
-            <View key={t.memberId} style={commonStyles.card}>
-              <View style={styles.rowBetween}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.name}>{t.fullName}</Text>
-                  <Text style={styles.sub}>
-                    {t.roleName} • {t.latestLocation ? formatShortDate(t.latestLocation.recordedAt) : 'No ping today'}
-                  </Text>
-                  {t.latestLocation && (
+          teamLocations.map((t) => {
+            const attRec = attendanceData?.records.find((r) => r.memberId === t.memberId);
+            const inPhoto = attRec?.photos?.find((p) => p.photoType === 'CHECK_IN' && p.photoDataUrl);
+            const outPhoto = attRec?.photos?.find((p) => p.photoType === 'CHECK_OUT' && p.photoDataUrl);
+            const mapLat = t.latestLocation?.latitude ?? attRec?.checkInLat ?? null;
+            const mapLng = t.latestLocation?.longitude ?? attRec?.checkInLng ?? null;
+            return (
+              <View key={t.memberId} style={commonStyles.card}>
+                <View style={styles.rowBetween}>
+                  {inPhoto?.photoDataUrl ? (
+                    <TouchableOpacity
+                      onPress={() => setPreviewPhoto({ staffName: `${t.fullName} (Check-In)`, uri: inPhoto.photoDataUrl! })}
+                    >
+                      <Image source={{ uri: inPhoto.photoDataUrl }} style={styles.thumb} />
+                    </TouchableOpacity>
+                  ) : null}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.name}>{t.fullName}</Text>
                     <Text style={styles.sub}>
-                      GPS: {t.latestLocation.latitude.toFixed(5)}, {t.latestLocation.longitude.toFixed(5)} (
-                      {t.routePoints?.length ?? 1} pts)
+                      {t.roleName} • {t.latestLocation ? formatShortDate(t.latestLocation.recordedAt) : attRec?.checkInAt ? `In ${formatShortDate(attRec.checkInAt)}` : 'Not checked in'}
                     </Text>
-                  )}
+                    {outPhoto?.photoDataUrl ? (
+                      <TouchableOpacity
+                        onPress={() => setPreviewPhoto({ staffName: `${t.fullName} (Check-Out)`, uri: outPhoto.photoDataUrl! })}
+                        style={{ marginTop: 4 }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.violet }}>
+                          View Check-Out Selfie
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                  <StatusPill
+                    label={t.onDuty ? 'ON DUTY' : t.latestLocation ? 'LOGGED' : t.attendanceStatus || 'OFF'}
+                    tone={t.onDuty ? 'emerald' : t.latestLocation ? 'sky' : 'slate'}
+                  />
                 </View>
-                <StatusPill
-                  label={t.onDuty ? 'ON DUTY' : t.latestLocation ? 'LOGGED' : t.attendanceStatus || 'OFF'}
-                  tone={t.onDuty ? 'emerald' : t.latestLocation ? 'sky' : 'slate'}
-                />
+                {mapLat != null && mapLng != null && (
+                  <TouchableOpacity
+                    onPress={() =>
+                      void Linking.openURL(
+                        `https://www.google.com/maps/search/?api=1&query=${mapLat},${mapLng}`,
+                      )
+                    }
+                    style={styles.mapBtn}
+                  >
+                    <Text style={styles.mapBtnTxt}>
+                      Open Live Map ({t.routePoints?.length ?? 1} route pts) ↗
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
-            </View>
-          ))
+            );
+          })
         )
       ) : (
         <>
@@ -496,12 +558,39 @@ export function StaffTrackingScreen({
           </ScrollView>
         </View>
       </Modal>
+      <Modal visible={Boolean(previewPhoto)} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.name}>{previewPhoto?.staffName}</Text>
+            {previewPhoto?.uri && (
+              <Image
+                source={{ uri: previewPhoto.uri }}
+                style={{ width: '100%', height: 320, borderRadius: 12, marginTop: 10, backgroundColor: '#0F172A' }}
+                resizeMode="contain"
+              />
+            )}
+            <TouchableOpacity onPress={() => setPreviewPhoto(null)} style={[styles.cancelBtn, { marginTop: 12 }]}>
+              <Text style={styles.cancelTxt}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  thumb: { width: 46, height: 46, borderRadius: 10, backgroundColor: '#E2E8F0' },
+  mapBtn: {
+    marginTop: 8,
+    backgroundColor: '#EFF6FF',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+  },
+  mapBtnTxt: { fontSize: 12, fontWeight: '800', color: COLORS.primary },
   name: { fontSize: 15, fontWeight: '700', color: COLORS.text },
   sub: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
   editBtn: { backgroundColor: '#F1F5F9', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },

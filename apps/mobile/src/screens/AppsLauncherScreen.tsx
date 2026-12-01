@@ -134,7 +134,7 @@ export function AppsLauncherScreen({
     },
     {
       key: 'payroll',
-      title: 'Payroll & Holidays',
+      title: 'Payroll',
       subtitle: 'Salaries, Bonus, OT & Slips',
       badge: 'SAL',
       bg: COLORS.emeraldSoft,

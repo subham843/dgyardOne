@@ -64,13 +64,16 @@ export class AttendanceService {
     const storageKey = `attendance-photos/${params.businessId}/${dateStr}/${params.memberId}-${params.photoType.toLowerCase()}-${Date.now()}.${ext}`;
 
     let resolvedStorageKey: string | null = null;
-    let photoDataUrl: string | null = null;
+    const inlineDataUrl = `data:${decoded.mimeType};base64,${decoded.buffer.toString('base64')}`;
     if (this.r2.isConfigured()) {
-      resolvedStorageKey = storageKey;
-      await this.r2.uploadObject(resolvedStorageKey, decoded.buffer, decoded.mimeType);
+      try {
+        resolvedStorageKey = storageKey;
+        await this.r2.uploadObject(resolvedStorageKey, decoded.buffer, decoded.mimeType);
+      } catch {
+        resolvedStorageKey = `inline://${storageKey}`;
+      }
     } else {
       resolvedStorageKey = `inline://${storageKey}`;
-      photoDataUrl = `data:${decoded.mimeType};base64,${decoded.buffer.toString('base64')}`;
     }
 
     const expiresAt = new Date(
@@ -83,7 +86,7 @@ export class AttendanceService {
         attendanceId: params.attendanceId,
         photoType: params.photoType,
         storageKey: resolvedStorageKey,
-        photoDataUrl,
+        photoDataUrl: inlineDataUrl,
         mimeType: decoded.mimeType,
         fileSizeBytes: decoded.buffer.byteLength,
         capturedAt: params.capturedAt,

@@ -25,6 +25,8 @@ export function SearchPickerModal({
   title,
   placeholder,
   items,
+  keepOpen = false,
+  selectedCounts,
   onSelect,
   onClose,
 }: {
@@ -32,6 +34,8 @@ export function SearchPickerModal({
   title: string;
   placeholder: string;
   items: PickerItem[];
+  keepOpen?: boolean;
+  selectedCounts?: Record<string, number>;
   onSelect: (item: PickerItem) => void;
   onClose: () => void;
 }) {
@@ -65,22 +69,42 @@ export function SearchPickerModal({
           keyExtractor={(it) => it.id}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 14, gap: 8 }}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              activeOpacity={0.78}
-              onPress={() => {
-                setQuery('');
-                onSelect(item);
-              }}
-              style={styles.row}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle}>{item.title}</Text>
-                {item.subtitle ? <Text style={styles.rowSub}>{item.subtitle}</Text> : null}
-              </View>
-              <Text style={styles.chevron}>›</Text>
-            </TouchableOpacity>
-          )}
+          renderItem={({ item }) => {
+            const count = selectedCounts?.[item.id] ?? 0;
+            return (
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={() => {
+                  if (!keepOpen) {
+                    setQuery('');
+                  }
+                  onSelect(item);
+                }}
+                style={styles.row}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle}>{item.title}</Text>
+                  {item.subtitle ? <Text style={styles.rowSub}>{item.subtitle}</Text> : null}
+                </View>
+                {count > 0 ? (
+                  <View
+                    style={{
+                      backgroundColor: COLORS.emeraldSoft,
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: RADIUS.pill,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.emerald }}>
+                      ✓ {count} Added
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.chevron}>{keepOpen ? '+ Add' : '›'}</Text>
+                )}
+              </TouchableOpacity>
+            );
+          }}
           ListEmptyComponent={
             <View style={styles.emptyBox}>
               <Text style={styles.empty}>No matching items found. Sync masters if offline.</Text>

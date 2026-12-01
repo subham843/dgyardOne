@@ -16,6 +16,7 @@ import { useAuth } from '@/lib/auth-context';
 interface AttendancePhoto {
   id: string;
   photoType: 'CHECK_IN' | 'CHECK_OUT';
+  storageKey?: string | null;
   photoDataUrl: string | null;
   fileSizeBytes: number | null;
   capturedAt: string;
@@ -152,6 +153,17 @@ function SelfieThumbnail({
     );
   }
 
+  if (!src && photo.storageKey?.startsWith('pending-r2://')) {
+    return (
+      <span
+        className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-800"
+        title="Checked in before inline photo storage update"
+      >
+        {photo.photoType === 'CHECK_IN' ? 'In' : 'Out'}: Old Check-In (No File)
+      </span>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -196,6 +208,14 @@ export default function AttendancePage() {
   } | null>(null);
 
   const [trailModal, setTrailModal] = useState<MemberTrailResponse | null>(null);
+  const [trailActiveIdx, setTrailActiveIdx] = useState(0);
+  const [mapFocus, setMapFocus] = useState<{
+    staffName: string;
+    label: string;
+    lat: number;
+    lng: number;
+    timeLabel?: string;
+  } | null>(null);
 
   const [holidayYear, setHolidayYear] = useState(new Date().getUTCFullYear());
   const [holidays, setHolidays] = useState<CompanyHolidayRow[]>([]);
@@ -212,6 +232,28 @@ export default function AttendancePage() {
         `/attendance/dashboard?date=${date}`,
       );
       setData(res);
+      const firstGps = res.records.find(
+        (r) =>
+          (r.latestLocation?.latitude != null && r.latestLocation?.longitude != null) ||
+          (r.checkInLat != null && r.checkInLng != null),
+      );
+      if (firstGps) {
+        const lat = firstGps.latestLocation?.latitude ?? firstGps.checkInLat!;
+        const lng = firstGps.latestLocation?.longitude ?? firstGps.checkInLng!;
+        setMapFocus({
+          staffName: firstGps.member.profile.fullName,
+          label: firstGps.latestLocation ? 'Latest Live GPS' : 'Check-In Location',
+          lat,
+          lng,
+          timeLabel: firstGps.latestLocation
+            ? new Date(firstGps.latestLocation.recordedAt).toLocaleTimeString('en-IN')
+            : firstGps.checkInAt
+              ? new Date(firstGps.checkInAt).toLocaleTimeString('en-IN')
+              : undefined,
+        });
+      } else {
+        setMapFocus(null);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load attendance');
     }
@@ -293,12 +335,33 @@ export default function AttendancePage() {
     }
   }
 
-  async function openRouteTrail(memberId: string) {
+  async function openRouteTrail(memberId: string, fallbackRecord?: AttendanceRecord) {
     setError(null);
     try {
       const trail = await apiFetch<MemberTrailResponse>(
         `/tracking/member-trail?memberId=${memberId}&date=${date}`,
       );
+      if (trail.points.length === 0 && fallbackRecord?.checkInLat != null && fallbackRecord.checkInLng != null) {
+        trail.points = [
+          {
+            latitude: fallbackRecord.checkInLat,
+            longitude: fallbackRecord.checkInLng,
+            accuracy: fallbackRecord.checkInAccuracy ?? null,
+            recordedAt: fallbackRecord.checkInAt ?? new Date().toISOString(),
+          },
+          ...(fallbackRecord.checkOutLat != null && fallbackRecord.checkOutLng != null
+            ? [
+                {
+                  latitude: fallbackRecord.checkOutLat,
+                  longitude: fallbackRecord.checkOutLng,
+                  accuracy: null,
+                  recordedAt: fallbackRecord.checkOutAt ?? new Date().toISOString(),
+                },
+              ]
+            : []),
+        ];
+      }
+      setTrailActiveIdx(Math.max(0, trail.points.length - 1));
       setTrailModal(trail);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load route trail');
@@ -515,37 +578,53 @@ export default function AttendancePage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-600 space-y-1">
-                        {r.checkInLat != null && r.checkInLng != null && (
-                          <div>
-                            <a
-                              href={`https://maps.google.com/?q=${r.checkInLat},${r.checkInLng}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-blue-600 hover:underline"
+                      <td className="px-4 py-3 text-xs text-slate-600 space-y-1.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          {r.checkInLat != null && r.checkInLng != null && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMapFocus({
+                                  staffName: r.member.profile.fullName,
+                                  label: 'Check-In Location',
+                                  lat: r.checkInLat!,
+                                  lng: r.checkInLng!,
+                                  timeLabel: r.checkInAt
+                                    ? new Date(r.checkInAt).toLocaleTimeString('en-IN')
+                                    : undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
                             >
-                              In Map ({r.checkInLat.toFixed(4)}, {r.checkInLng.toFixed(4)})
-                            </a>
-                          </div>
-                        )}
-                        {r.checkOutLat != null && r.checkOutLng != null && (
-                          <div>
-                            <a
-                              href={`https://maps.google.com/?q=${r.checkOutLat},${r.checkOutLng}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-indigo-600 hover:underline"
+                              📍 Check-In Map
+                            </button>
+                          )}
+                          {r.checkOutLat != null && r.checkOutLng != null && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMapFocus({
+                                  staffName: r.member.profile.fullName,
+                                  label: 'Check-Out Location',
+                                  lat: r.checkOutLat!,
+                                  lng: r.checkOutLng!,
+                                  timeLabel: r.checkOutAt
+                                    ? new Date(r.checkOutAt).toLocaleTimeString('en-IN')
+                                    : undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
                             >
-                              Out Map ({r.checkOutLat.toFixed(4)}, {r.checkOutLng.toFixed(4)})
-                            </a>
-                          </div>
-                        )}
+                              📍 Check-Out Map
+                            </button>
+                          )}
+                        </div>
                         <button
                           type="button"
-                          onClick={() => void openRouteTrail(r.memberId)}
+                          onClick={() => void openRouteTrail(r.memberId, r)}
                           className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
                         >
-                          Live Trail ({r.pingCount ?? 0} GPS pings)
+                          🗺️ Live Route Map ({r.pingCount ?? 0} GPS pings)
                         </button>
                       </td>
                       <td className="px-4 py-3 text-xs font-semibold">
@@ -583,6 +662,39 @@ export default function AttendancePage() {
               </tbody>
             </table>
           </div>
+
+          {mapFocus && (
+            <div className="mt-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    📍 Map Preview — {mapFocus.staffName} ({mapFocus.label})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {mapFocus.timeLabel ? `Time: ${mapFocus.timeLabel} · ` : ''}
+                    {mapFocus.lat.toFixed(5)}, {mapFocus.lng.toFixed(5)}
+                  </p>
+                </div>
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${mapFocus.lat},${mapFocus.lng}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Open in Google Maps ↗
+                </a>
+              </div>
+              <iframe
+                title={`Map ${mapFocus.staffName}`}
+                className="h-72 w-full rounded-xl border border-slate-200"
+                src={`https://www.openstreetmap.org/export/embed.html?bbox=${mapFocus.lng - 0.012}%2C${
+                  mapFocus.lat - 0.012
+                }%2C${mapFocus.lng + 0.012}%2C${mapFocus.lat + 0.012}&layer=mapnik&marker=${
+                  mapFocus.lat
+                }%2C${mapFocus.lng}`}
+              />
+            </div>
+          )}
 
           {(data?.absentStaff.length ?? 0) > 0 && (
             <div className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
@@ -790,16 +902,16 @@ export default function AttendancePage() {
           onClick={() => setTrailModal(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"
+            className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  GPS Movement Trail — {trailModal.member.fullName}
+                  GPS Movement Map & Trail — {trailModal.member.fullName}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {trailModal.date} · {trailModal.points.length} location pings logged
+                  {trailModal.date} · {trailModal.points.length} location point(s)
                 </p>
               </div>
               <button
@@ -810,28 +922,52 @@ export default function AttendancePage() {
                 Close
               </button>
             </div>
-            <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+            {trailModal.points[trailActiveIdx] && (
+              <div>
+                <iframe
+                  title="GPS Route Map"
+                  className="h-64 w-full rounded-xl border border-slate-200"
+                  src={`https://www.openstreetmap.org/export/embed.html?bbox=${
+                    trailModal.points[trailActiveIdx].longitude - 0.012
+                  }%2C${trailModal.points[trailActiveIdx].latitude - 0.012}%2C${
+                    trailModal.points[trailActiveIdx].longitude + 0.012
+                  }%2C${
+                    trailModal.points[trailActiveIdx].latitude + 0.012
+                  }&layer=mapnik&marker=${trailModal.points[trailActiveIdx].latitude}%2C${
+                    trailModal.points[trailActiveIdx].longitude
+                  }`}
+                />
+              </div>
+            )}
+            <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
               {trailModal.points.length === 0 ? (
                 <div className="p-4 text-center text-xs text-slate-500">
-                  No continuous GPS pings logged yet for this date. Live tracking starts automatically from Check-In until Check-Out on Mobile.
+                  No GPS points logged yet for this date.
                 </div>
               ) : (
                 trailModal.points.map((pt, idx) => (
-                  <div key={`${pt.recordedAt}-${idx}`} className="flex items-center justify-between px-3 py-2 text-xs">
-                    <div>
-                      <span className="font-semibold text-slate-700">#{idx + 1}</span> ·{' '}
-                      {new Date(pt.recordedAt).toLocaleTimeString('en-IN')}
+                  <button
+                    key={`${pt.recordedAt}-${idx}`}
+                    type="button"
+                    onClick={() => setTrailActiveIdx(idx)}
+                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs ${
+                      idx === trailActiveIdx ? 'bg-blue-50 font-semibold text-blue-900' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>
+                      Point #{idx + 1} · {new Date(pt.recordedAt).toLocaleTimeString('en-IN')}
                       {pt.accuracy ? ` (±${Math.round(pt.accuracy)}m)` : ''}
-                    </div>
+                    </span>
                     <a
-                      href={`https://maps.google.com/?q=${pt.latitude},${pt.longitude}`}
+                      href={`https://www.google.com/maps/search/?api=1&query=${pt.latitude},${pt.longitude}`}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
                       className="font-medium text-blue-600 hover:underline"
                     >
-                      {pt.latitude.toFixed(5)}, {pt.longitude.toFixed(5)} ↗
+                      Google Maps ↗
                     </a>
-                  </div>
+                  </button>
                 ))
               )}
             </div>

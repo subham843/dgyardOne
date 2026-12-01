@@ -97,6 +97,8 @@ export function PurchasesScreen({
   const [payRef, setPayRef] = useState('');
 
   const [search, setSearch] = useState('');
+  const [quickProdQuery, setQuickProdQuery] = useState('');
+  const [multiAddOpen, setMultiAddOpen] = useState(false);
   const [supplierPickerTarget, setSupplierPickerTarget] = useState<'bill' | 'pay' | null>(null);
   const [productPickerIdx, setProductPickerIdx] = useState<number | null>(null);
 
@@ -309,6 +311,50 @@ export function PurchasesScreen({
     [suppliers],
   );
 
+  const quickProdMatches = useMemo(() => {
+    const q = quickProdQuery.trim().toLowerCase();
+    if (!q) return [];
+    return products
+      .filter((p) => `${p.name} ${p.sku} ${p.barcode ?? ''}`.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [products, quickProdQuery]);
+
+  const lineCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const r of lines) {
+      if (r.productId) {
+        map[r.productId] = (map[r.productId] ?? 0) + (Number(r.quantity) || 1);
+      }
+    }
+    return map;
+  }, [lines]);
+
+  function quickAddBillLine(productId: string) {
+    const prod = productMap.get(productId);
+    if (!prod) return;
+    setLines((prev) => {
+      const existingIdx = prev.findIndex((r) => r.productId === productId);
+      if (existingIdx >= 0) {
+        return prev.map((r, i) =>
+          i === existingIdx ? { ...r, quantity: String((Number(r.quantity) || 0) + 1) } : r,
+        );
+      }
+      const nextRow: BillLine = {
+        productId,
+        quantity: '1',
+        purchaseRate: String(prod.purchasePrice ?? prod.dealerPrice),
+        taxPercent: String(prod.taxPercent || 18),
+        batchNumber: '',
+        expiryDate: '',
+      };
+      const emptyIdx = prev.findIndex((r) => !r.productId);
+      if (emptyIdx >= 0) {
+        return prev.map((r, i) => (i === emptyIdx ? nextRow : r));
+      }
+      return [...prev, nextRow];
+    });
+  }
+
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
       <SegmentedControl
@@ -386,7 +432,42 @@ export function PurchasesScreen({
             </View>
           </View>
 
-          <Text style={[commonStyles.label, { marginTop: 12 }]}>Items &amp; Batch Stock-In</Text>
+          <View style={[styles.rowBetween, { marginTop: 12 }]}>
+            <Text style={commonStyles.label}>Items &amp; Batch Stock-In</Text>
+            <TouchableOpacity onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
+              <Text style={styles.multiAddTxt}>+ Multi-Add Products</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TextInput
+            value={quickProdQuery}
+            onChangeText={setQuickProdQuery}
+            placeholder="⚡ Type product name, SKU or barcode to 1-tap add..."
+            style={[commonStyles.input, { marginTop: 6, marginBottom: 4 }]}
+          />
+          {quickProdMatches.length > 0 && (
+            <View style={styles.quickDrop}>
+              {quickProdMatches.map((qp) => (
+                <TouchableOpacity
+                  key={qp.id}
+                  onPress={() => {
+                    quickAddBillLine(qp.id);
+                    setQuickProdQuery('');
+                  }}
+                  style={styles.quickRow}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.text }}>{qp.name}</Text>
+                    <Text style={{ fontSize: 11, color: COLORS.muted }}>
+                      Cost: {formatInr(qp.purchasePrice ?? qp.dealerPrice)} • {qp.sku}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.primary }}>+ Add</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+
           {lines.map((l, idx) => {
             const p = productMap.get(l.productId);
             return (
@@ -411,16 +492,44 @@ export function PurchasesScreen({
                 </View>
 
                 <View style={styles.rowGap}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1.4 }}>
                     <Text style={styles.miniLbl}>Qty</Text>
-                    <TextInput
-                      value={l.quantity}
-                      onChangeText={(v) =>
-                        setLines((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: v } : r)))
-                      }
-                      keyboardType="numeric"
-                      style={commonStyles.input}
-                    />
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <TouchableOpacity
+                        onPress={() =>
+                          setLines((prev) =>
+                            prev.map((r, i) =>
+                              i === idx
+                                ? { ...r, quantity: String(Math.max(1, (Number(r.quantity) || 1) - 1)) }
+                                : r,
+                            ),
+                          )
+                        }
+                        style={styles.stepBtn}
+                      >
+                        <Text style={styles.stepTxt}>-</Text>
+                      </TouchableOpacity>
+                      <TextInput
+                        value={l.quantity}
+                        onChangeText={(v) =>
+                          setLines((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: v } : r)))
+                        }
+                        keyboardType="numeric"
+                        style={[commonStyles.input, { flex: 1, textAlign: 'center' }]}
+                      />
+                      <TouchableOpacity
+                        onPress={() =>
+                          setLines((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, quantity: String((Number(r.quantity) || 0) + 1) } : r,
+                            ),
+                          )
+                        }
+                        style={styles.stepBtn}
+                      >
+                        <Text style={styles.stepTxt}>+</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.miniLbl}>Rate (₹)</Text>
@@ -637,8 +746,8 @@ export function PurchasesScreen({
         onSelect={(item) => {
           const prod = productMap.get(item.id);
           if (productPickerIdx !== null && prod) {
-            setLines((prev) =>
-              prev.map((r, i) =>
+            setLines((prev) => {
+              const copy = prev.map((r, i) =>
                 i === productPickerIdx
                   ? {
                       ...r,
@@ -647,11 +756,37 @@ export function PurchasesScreen({
                       taxPercent: String(prod.taxPercent || 18),
                     }
                   : r,
-              ),
-            );
+              );
+              if (productPickerIdx === copy.length - 1) {
+                copy.push({
+                  productId: '',
+                  quantity: '1',
+                  purchaseRate: '0',
+                  taxPercent: '18',
+                  batchNumber: '',
+                  expiryDate: '',
+                });
+              }
+              return copy;
+            });
           }
           setProductPickerIdx(null);
         }}
+      />
+
+      <SearchPickerModal
+        visible={multiAddOpen}
+        title="Tap Products to Add (+Qty)"
+        placeholder="Search product name or SKU..."
+        items={products.map((p) => ({
+          id: p.id,
+          title: p.name,
+          subtitle: `${p.sku} • Cost: ${formatInr(p.purchasePrice ?? p.dealerPrice)}`,
+        }))}
+        keepOpen
+        selectedCounts={lineCounts}
+        onClose={() => setMultiAddOpen(false)}
+        onSelect={(item) => quickAddBillLine(item.id)}
       />
     </ScrollView>
   );
@@ -697,4 +832,37 @@ const styles = StyleSheet.create({
   supName: { fontSize: 15, fontWeight: '700', color: COLORS.text, marginTop: 2 },
   metaTxt: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
   amtTxt: { fontSize: 15, fontWeight: '800', color: COLORS.text },
+  multiAddBtn: {
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  multiAddTxt: { fontSize: 11, fontWeight: '800', color: COLORS.primary },
+  quickDrop: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    backgroundColor: '#FFFFFF',
+    marginBottom: 8,
+    overflow: 'hidden',
+  },
+  quickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  stepBtn: {
+    width: 30,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepTxt: { fontSize: 16, fontWeight: '800', color: COLORS.text },
 });

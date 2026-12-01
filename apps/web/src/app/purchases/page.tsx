@@ -309,11 +309,48 @@ export default function PurchasesPage() {
 
   function selectBillProduct(idx: number, productId: string) {
     const prod = products.find((p) => p.id === productId);
-    updateBillLine(idx, {
-      productId,
-      scannedName: undefined,
-      purchaseRate: prod ? String(prod.purchasePrice) : '0',
-      taxPercent: prod ? String(prod.taxPercent) : '18',
+    setBillLines((prev) => {
+      const copy = [...prev];
+      copy[idx] = {
+        ...copy[idx],
+        productId,
+        scannedName: undefined,
+        purchaseRate: prod ? String(prod.purchasePrice) : '0',
+        taxPercent: prod ? String(prod.taxPercent) : '18',
+      };
+      if (productId && idx === copy.length - 1) {
+        copy.push(emptyBillLine());
+      }
+      return copy;
+    });
+  }
+
+  function quickAddBillProduct(productId: string) {
+    if (!productId) return;
+    const prod = products.find((p) => p.id === productId);
+    setBillLines((prev) => {
+      const existingIdx = prev.findIndex((l) => l.productId === productId);
+      if (existingIdx >= 0) {
+        return prev.map((l, i) =>
+          i === existingIdx ? { ...l, quantity: String((Number(l.quantity) || 0) + 1) } : l,
+        );
+      }
+      const nextRow: BillRowLine = {
+        ...emptyBillLine(),
+        productId,
+        quantity: '1',
+        purchaseRate: prod ? String(prod.purchasePrice) : '0',
+        taxPercent: prod ? String(prod.taxPercent) : '18',
+      };
+      const emptyIdx = prev.findIndex((l) => !l.productId && !l.scannedName);
+      if (emptyIdx >= 0) {
+        const copy = prev.map((l, i) => (i === emptyIdx ? nextRow : l));
+        if (!copy.some((l) => !l.productId && !l.scannedName)) {
+          copy.push(emptyBillLine());
+        }
+        return copy;
+      }
+      return [...prev, nextRow, emptyBillLine()];
     });
   }
 
@@ -1007,6 +1044,21 @@ export default function PurchasesPage() {
               </div>
             )}
 
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 text-xs">
+              <span className="font-semibold text-slate-600">
+                ⚡ Quick Add Product (Press Enter to add item & keep typing next item)
+              </span>
+              <div className="w-full sm:w-96">
+                <TallyCombobox
+                  options={productOptions}
+                  value=""
+                  resetOnSelect
+                  onChange={(val) => quickAddBillProduct(val)}
+                  placeholder="⚡ Quick Add Product / Scan SKU..."
+                />
+              </div>
+            </div>
+
             <div className="overflow-x-visible">
               <table className="min-w-full divide-y divide-slate-200 text-xs">
                 <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600">
@@ -1040,7 +1092,7 @@ export default function PurchasesPage() {
                         <td className="px-2 py-1.5 text-slate-500">{idx + 1}</td>
                         <td className="px-2 py-1.5">
                           <TallyCombobox
-                            required
+                            required={!billLines.some((l) => l.productId) && idx === 0}
                             options={productOptions}
                             value={line.productId}
                             onChange={(val) => selectBillProduct(idx, val)}

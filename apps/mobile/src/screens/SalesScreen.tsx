@@ -106,6 +106,8 @@ export function SalesScreen({
   const [retReason, setRetReason] = useState('');
 
   const [search, setSearch] = useState('');
+  const [quickProdQuery, setQuickProdQuery] = useState('');
+  const [multiAddOpen, setMultiAddOpen] = useState(false);
   const [dealerPickerMode, setDealerPickerMode] = useState<'sale' | 'return' | null>(null);
   const [orderPickerOpen, setOrderPickerOpen] = useState(false);
   const [productPickerIdx, setProductPickerIdx] = useState<number | null>(null);
@@ -395,6 +397,44 @@ export function SalesScreen({
     );
   }, [invoices, search]);
 
+  const quickProdMatches = useMemo(() => {
+    const q = quickProdQuery.trim().toLowerCase();
+    if (!q) return [];
+    return products
+      .filter((p) => `${p.name} ${p.sku} ${p.barcode ?? ''}`.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [products, quickProdQuery]);
+
+  const cartCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const r of cart) {
+      if (r.productId) {
+        map[r.productId] = (map[r.productId] ?? 0) + (Number(r.quantity) || 1);
+      }
+    }
+    return map;
+  }, [cart]);
+
+  function quickAddCartProduct(productId: string) {
+    setCart((prev) => {
+      const existingIdx = prev.findIndex((r) => r.productId === productId);
+      if (existingIdx >= 0) {
+        return prev.map((r, i) =>
+          i === existingIdx ? { ...r, quantity: String((Number(r.quantity) || 0) + 1) } : r,
+        );
+      }
+      const emptyIdx = prev.findIndex((r) => !r.productId);
+      if (emptyIdx >= 0) {
+        return prev.map((r, i) =>
+          i === emptyIdx
+            ? { productId, quantity: '1', freeQuantity: '0', discountPercent: '0' }
+            : r,
+        );
+      }
+      return [...prev, { productId, quantity: '1', freeQuantity: '0', discountPercent: '0' }];
+    });
+  }
+
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
       <SegmentedControl
@@ -506,7 +546,42 @@ export function SalesScreen({
             </View>
           )}
 
-          <Text style={[commonStyles.label, { marginTop: 14 }]}>Line Items</Text>
+          <View style={[styles.rowBetween, { marginTop: 14 }]}>
+            <Text style={commonStyles.label}>Line Items</Text>
+            <TouchableOpacity onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
+              <Text style={styles.multiAddTxt}>+ Multi-Add Products</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TextInput
+            value={quickProdQuery}
+            onChangeText={setQuickProdQuery}
+            placeholder="⚡ Type product name, SKU or barcode to 1-tap add..."
+            style={[commonStyles.input, { marginTop: 6, marginBottom: 4 }]}
+          />
+          {quickProdMatches.length > 0 && (
+            <View style={styles.quickDrop}>
+              {quickProdMatches.map((qp) => (
+                <TouchableOpacity
+                  key={qp.id}
+                  onPress={() => {
+                    quickAddCartProduct(qp.id);
+                    setQuickProdQuery('');
+                  }}
+                  style={styles.quickRow}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.text }}>{qp.name}</Text>
+                    <Text style={{ fontSize: 11, color: COLORS.muted }}>
+                      Stk: {qp.currentStock} • {formatInr(qp.dealerPrice || qp.sellingPrice)}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.primary }}>+ Add</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+
           {cart.map((row, idx) => {
             const prod = productMap.get(row.productId);
             return (
@@ -530,16 +605,44 @@ export function SalesScreen({
                   )}
                 </View>
                 <View style={styles.qtyRow}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1.4 }}>
                     <Text style={styles.miniLbl}>Qty</Text>
-                    <TextInput
-                      value={row.quantity}
-                      onChangeText={(v) =>
-                        setCart((p) => p.map((r, i) => (i === idx ? { ...r, quantity: v } : r)))
-                      }
-                      keyboardType="numeric"
-                      style={commonStyles.input}
-                    />
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <TouchableOpacity
+                        onPress={() =>
+                          setCart((p) =>
+                            p.map((r, i) =>
+                              i === idx
+                                ? { ...r, quantity: String(Math.max(1, (Number(r.quantity) || 1) - 1)) }
+                                : r,
+                            ),
+                          )
+                        }
+                        style={styles.stepBtn}
+                      >
+                        <Text style={styles.stepTxt}>-</Text>
+                      </TouchableOpacity>
+                      <TextInput
+                        value={row.quantity}
+                        onChangeText={(v) =>
+                          setCart((p) => p.map((r, i) => (i === idx ? { ...r, quantity: v } : r)))
+                        }
+                        keyboardType="numeric"
+                        style={[commonStyles.input, { flex: 1, textAlign: 'center' }]}
+                      />
+                      <TouchableOpacity
+                        onPress={() =>
+                          setCart((p) =>
+                            p.map((r, i) =>
+                              i === idx ? { ...r, quantity: String((Number(r.quantity) || 0) + 1) } : r,
+                            ),
+                          )
+                        }
+                        style={styles.stepBtn}
+                      >
+                        <Text style={styles.stepTxt}>+</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.miniLbl}>Free</Text>
@@ -760,12 +863,29 @@ export function SalesScreen({
         onClose={() => setProductPickerIdx(null)}
         onSelect={(item) => {
           if (productPickerIdx !== null) {
-            setCart((p) =>
-              p.map((r, i) => (i === productPickerIdx ? { ...r, productId: item.id } : r)),
-            );
+            setCart((p) => {
+              const copy = p.map((r, i) =>
+                i === productPickerIdx ? { ...r, productId: item.id } : r,
+              );
+              if (productPickerIdx === copy.length - 1) {
+                copy.push({ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' });
+              }
+              return copy;
+            });
           }
           setProductPickerIdx(null);
         }}
+      />
+
+      <SearchPickerModal
+        visible={multiAddOpen}
+        title="Tap Products to Add (+Qty)"
+        placeholder="Search product name, SKU or barcode..."
+        items={productPickerItems}
+        keepOpen
+        selectedCounts={cartCounts}
+        onClose={() => setMultiAddOpen(false)}
+        onSelect={(item) => quickAddCartProduct(item.id)}
       />
 
       <InvoiceSheetModal
@@ -861,4 +981,37 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   previewBtnTxt: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
+  multiAddBtn: {
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  multiAddTxt: { fontSize: 11, fontWeight: '800', color: COLORS.primary },
+  quickDrop: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    backgroundColor: '#FFFFFF',
+    marginBottom: 8,
+    overflow: 'hidden',
+  },
+  quickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  stepBtn: {
+    width: 30,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepTxt: { fontSize: 16, fontWeight: '800', color: COLORS.text },
 });

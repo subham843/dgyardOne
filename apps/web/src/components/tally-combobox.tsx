@@ -21,6 +21,7 @@ interface TallyComboboxProps {
   onQuickEdit?: (selectedValue: string) => void;
   createLabel?: string;
   autoAdvanceOnSelect?: boolean;
+  resetOnSelect?: boolean;
 }
 
 export function TallyCombobox({
@@ -34,6 +35,7 @@ export function TallyCombobox({
   onQuickEdit,
   createLabel = 'Create New',
   autoAdvanceOnSelect = true,
+  resetOnSelect = false,
 }: TallyComboboxProps) {
   const selectedOption = useMemo(
     () => options.find((o) => o.value === value) ?? null,
@@ -82,6 +84,12 @@ export function TallyCombobox({
 
   function selectOption(opt: TallyOption) {
     onChange(opt.value);
+    if (resetOnSelect) {
+      setQuery('');
+      setOpen(false);
+      setTimeout(() => inputRef.current?.focus(), 0);
+      return;
+    }
     setQuery(opt.label);
     setOpen(false);
     if (autoAdvanceOnSelect) {

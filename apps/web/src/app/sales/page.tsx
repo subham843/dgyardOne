@@ -255,6 +255,33 @@ export default function SalesPage() {
     [approvedOrders],
   );
 
+  function quickAddSalesProduct(productId: string) {
+    if (!productId) return;
+    setLines((prev) => {
+      const existingIdx = prev.findIndex((l) => l.productId === productId);
+      if (existingIdx >= 0) {
+        return prev.map((l, i) =>
+          i === existingIdx ? { ...l, quantity: l.quantity + 1 } : l,
+        );
+      }
+      const emptyIdx = prev.findIndex((l) => !l.productId);
+      if (emptyIdx >= 0) {
+        const next = prev.map((l, i) =>
+          i === emptyIdx ? { productId, quantity: 1, freeQuantity: 0, discountPercent: 0 } : l,
+        );
+        if (!next.some((l) => !l.productId)) {
+          next.push({ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 });
+        }
+        return next;
+      }
+      return [
+        ...prev,
+        { productId, quantity: 1, freeQuantity: 0, discountPercent: 0 },
+        { productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 },
+      ];
+    });
+  }
+
   function handleSelectOrder(orderId: string) {
     setSelectedOrderId(orderId);
     const ord = approvedOrders.find((o) => o.id === orderId);
@@ -640,21 +667,32 @@ export default function SalesPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-6 border-b border-slate-200 px-4 py-2 text-xs bg-white">
-            <label className="flex items-center gap-2 font-medium text-slate-700">
-              <input type="checkbox" checked={isGst} onChange={(e) => setIsGst(e.target.checked)} />
-              <span>GST Tax Invoice</span>
-            </label>
-            {selectedOrderId && (
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-4 py-2 text-xs bg-white">
+            <div className="flex flex-wrap items-center gap-6">
               <label className="flex items-center gap-2 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={isPartial}
-                  onChange={(e) => setIsPartial(e.target.checked)}
-                />
-                <span>Partial Dispatch</span>
+                <input type="checkbox" checked={isGst} onChange={(e) => setIsGst(e.target.checked)} />
+                <span>GST Tax Invoice</span>
               </label>
-            )}
+              {selectedOrderId && (
+                <label className="flex items-center gap-2 font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isPartial}
+                    onChange={(e) => setIsPartial(e.target.checked)}
+                  />
+                  <span>Partial Dispatch</span>
+                </label>
+              )}
+            </div>
+            <div className="w-full sm:w-96">
+              <TallyCombobox
+                options={productOptions}
+                value=""
+                resetOnSelect
+                onChange={(val) => quickAddSalesProduct(val)}
+                placeholder="⚡ Quick Add Product / Scan SKU (Enter adds instantly)..."
+              />
+            </div>
           </div>
 
           <div className="overflow-x-visible">
@@ -692,12 +730,15 @@ export default function SalesPage() {
                       <td className="px-2 py-1.5 text-slate-500">{idx + 1}</td>
                       <td className="px-2 py-1.5">
                         <TallyCombobox
-                          required
+                          required={!lines.some((l) => l.productId) && idx === 0}
                           options={productOptions}
                           value={line.productId}
                           onChange={(val) => {
                             const copy = [...lines];
                             copy[idx] = { ...copy[idx], productId: val };
+                            if (val && idx === copy.length - 1) {
+                              copy.push({ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 });
+                            }
                             setLines(copy);
                           }}
                           placeholder="Type product name or SKU..."

@@ -74,7 +74,7 @@ const MODULE_TITLES: Record<MobileModuleKey, string> = {
   deliveries: 'Delivery Queue',
   visits: 'Field Visits',
   attendance: 'Attendance',
-  payroll: 'Payroll & Salary',
+  payroll: 'Payroll',
   expenses: 'Expenses & Claims',
   accounts: 'Accounts & Finance',
   reports: 'Business Reports',

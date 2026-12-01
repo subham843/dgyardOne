@@ -82,7 +82,7 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
   {
     key: 'payroll',
-    label: 'Payroll & Holidays',
+    label: 'Payroll',
     href: '/payroll',
     anyOfPermissions: [
       PERMISSIONS.STAFF_VIEW,
