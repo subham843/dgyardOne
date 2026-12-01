@@ -114,7 +114,37 @@ export default function OrderBookingPage() {
     setCart((prev) => {
       const copy = [...prev];
       copy[idx] = { ...copy[idx], ...patch };
+      if (patch.productId && idx === copy.length - 1) {
+        copy.push({ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 });
+      }
       return copy;
+    });
+  }
+
+  function quickAddOrderProduct(productId: string) {
+    if (!productId) return;
+    setCart((prev) => {
+      const existingIdx = prev.findIndex((c) => c.productId === productId);
+      if (existingIdx >= 0) {
+        return prev.map((c, i) =>
+          i === existingIdx ? { ...c, quantity: c.quantity + 1 } : c,
+        );
+      }
+      const emptyIdx = prev.findIndex((c) => !c.productId);
+      if (emptyIdx >= 0) {
+        const next = prev.map((c, i) =>
+          i === emptyIdx ? { productId, quantity: 1, freeQuantity: 0, discountPercent: 0 } : c,
+        );
+        if (!next.some((c) => !c.productId)) {
+          next.push({ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 });
+        }
+        return next;
+      }
+      return [
+        ...prev,
+        { productId, quantity: 1, freeQuantity: 0, discountPercent: 0 },
+        { productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 },
+      ];
     });
   }
 
@@ -308,6 +338,21 @@ export default function OrderBookingPage() {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 text-xs">
+          <span className="font-semibold text-slate-600">
+            ⚡ Quick Add Product (Press Enter to add item & keep typing next item)
+          </span>
+          <div className="w-full sm:w-96">
+            <TallyCombobox
+              options={productOptions}
+              value=""
+              resetOnSelect
+              onChange={(val) => quickAddOrderProduct(val)}
+              placeholder="⚡ Quick Add Product / Scan SKU..."
+            />
+          </div>
+        </div>
+
         <div className="overflow-x-visible">
           <table className="min-w-full divide-y divide-slate-200 text-xs">
             <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600">
@@ -346,7 +391,7 @@ export default function OrderBookingPage() {
                     <td className="px-2 py-1.5 text-slate-500">{idx + 1}</td>
                     <td className="px-2 py-1.5">
                       <TallyCombobox
-                        required
+                        required={!cart.some((c) => c.productId) && idx === 0}
                         options={productOptions}
                         value={line.productId}
                         onChange={(val) => updateLine(idx, { productId: val })}

@@ -683,6 +683,14 @@ export default function OrdersPage() {
                                 setEditLines((prev) => {
                                   const copy = [...prev];
                                   copy[idx] = { ...copy[idx], productId: val };
+                                  if (val && idx === copy.length - 1) {
+                                    copy.push({
+                                      productId: '',
+                                      quantity: 1,
+                                      freeQuantity: 0,
+                                      discountPercent: 0,
+                                    });
+                                  }
                                   return copy;
                                 })
                               }
