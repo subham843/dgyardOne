@@ -1,43 +1,30 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
   Lock,
-  Server,
   ShieldCheck,
   Sparkles,
   User,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { getWebApiBaseUrl, setWebApiBaseUrl } from '@/lib/offline-sync';
 
 export default function LoginPage() {
   const { login } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showServerUrl, setShowServerUrl] = useState(false);
-  const [serverUrl, setServerUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    setServerUrl(getWebApiBaseUrl());
-  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      if (showServerUrl && serverUrl.trim()) {
-        setWebApiBaseUrl(serverUrl);
-      }
       await login(identifier, password);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in');
@@ -142,33 +129,6 @@ export default function LoginPage() {
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-          </div>
-
-          <div className="pt-0.5">
-            <button
-              type="button"
-              onClick={() => setShowServerUrl((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
-            >
-              <Server className="h-3.5 w-3.5" />
-              <span>API Server Connection</span>
-              {showServerUrl ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </button>
-            {showServerUrl && (
-              <div className="mt-2 animate-ios-fade-up">
-                <input
-                  type="url"
-                  value={serverUrl}
-                  onChange={(e) => setServerUrl(e.target.value)}
-                  placeholder="http://localhost:4000/api/v1"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 font-mono text-xs text-slate-700"
-                />
-              </div>
-            )}
           </div>
 
           <button
