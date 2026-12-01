@@ -5,8 +5,19 @@ import * as Notifications from 'expo-notifications';
 import { mobileApiFetch } from './api';
 import type { MobileModuleKey } from './types';
 
+export interface PushRegistrationStatus {
+  state: 'ACTIVE' | 'PERMISSION_DENIED' | 'UNSUPPORTED_DEVICE' | 'NEEDS_FIREBASE_FCM' | 'ERROR';
+  mode?: 'EXPO' | 'FCM_DIRECT';
+  detail: string;
+  tokenPreview?: string;
+}
+
 let handlerConfigured = false;
 let activeRegisteredToken: string | null = null;
+let lastPushStatus: PushRegistrationStatus = {
+  state: 'NEEDS_FIREBASE_FCM',
+  detail: 'Checking notification registration...',
+};
 
 const TARGET_TO_MODULE: Record<string, MobileModuleKey> = {
   orders: 'orders',
@@ -18,6 +29,7 @@ const TARGET_TO_MODULE: Record<string, MobileModuleKey> = {
   attendance: 'attendance',
   staff: 'staff',
   notifications: 'notifications',
+  settings: 'settings',
 };
 
 export function mapNotificationTargetToModule(targetScreen?: string | null): MobileModuleKey {
@@ -25,6 +37,10 @@ export function mapNotificationTargetToModule(targetScreen?: string | null): Mob
     return TARGET_TO_MODULE[targetScreen];
   }
   return 'notifications';
+}
+
+export function getPushRegistrationStatus(): PushRegistrationStatus {
+  return lastPushStatus;
 }
 
 export function configureForegroundNotifications() {
@@ -45,20 +61,53 @@ export function configureForegroundNotifications() {
   }
 }
 
+export async function ensureAndroidNotificationChannel() {
+  configureForegroundNotifications();
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('dgyard_alerts', {
+      name: 'CosmoTrack ERP Alerts',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#4F46E5',
+    });
+  }
+}
+
+export async function presentLocalAlertNotification(params: {
+  notificationId?: string | null;
+  title: string;
+  body: string;
+  eventType?: string;
+  targetScreen?: string | null;
+}) {
+  try {
+    await ensureAndroidNotificationChannel();
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: params.title,
+        body: params.body,
+        data: {
+          notificationId: params.notificationId ?? null,
+          eventType: params.eventType ?? 'SYSTEM_ALERT',
+          targetScreen: params.targetScreen ?? 'notifications',
+        },
+      },
+      trigger: Platform.OS === 'android' ? { channelId: 'dgyard_alerts' } : null,
+    });
+  } catch {
+    // Ignore if device notification permission was declined
+  }
+}
+
 export async function registerDevicePushToken(): Promise<string | null> {
   try {
-    configureForegroundNotifications();
-
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('dgyard_alerts', {
-        name: 'CosmoTrack ERP Alerts',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#4F46E5',
-      });
-    }
+    await ensureAndroidNotificationChannel();
 
     if (!Device.isDevice) {
+      lastPushStatus = {
+        state: 'UNSUPPORTED_DEVICE',
+        detail: 'Remote push requires a physical Android phone (emulator skipped).',
+      };
       return null;
     }
 
@@ -69,6 +118,10 @@ export async function registerDevicePushToken(): Promise<string | null> {
       finalStatus = requested.status;
     }
     if (finalStatus !== 'granted') {
+      lastPushStatus = {
+        state: 'PERMISSION_DENIED',
+        detail: 'Notification permission is denied in Android Settings.',
+      };
       return null;
     }
 
@@ -76,25 +129,65 @@ export async function registerDevicePushToken(): Promise<string | null> {
       Constants.expoConfig?.extra?.eas?.projectId ??
       (Constants as unknown as { easConfig?: { projectId?: string } }).easConfig?.projectId;
 
-    const pushRes = await Notifications.getExpoPushTokenAsync(
-      projectId ? { projectId } : undefined,
-    );
-    const token = pushRes.data;
-    if (!token) return null;
+    let token: string | null = null;
+    let mode: 'EXPO' | 'FCM_DIRECT' = 'FCM_DIRECT';
+    let platform = Platform.OS === 'android' ? 'android-fcm' : Platform.OS;
+
+    if (projectId) {
+      const pushRes = await Notifications.getExpoPushTokenAsync({ projectId });
+      token = pushRes.data;
+      mode = 'EXPO';
+      platform = Platform.OS;
+    } else {
+      const deviceRes = await Notifications.getDevicePushTokenAsync();
+      if (typeof deviceRes?.data === 'string' && deviceRes.data.length > 0) {
+        token = deviceRes.data;
+        mode = 'FCM_DIRECT';
+      }
+    }
+
+    if (!token) {
+      lastPushStatus = {
+        state: 'NEEDS_FIREBASE_FCM',
+        detail: 'Push token unavailable. Add Firebase google-services.json for closed-app push.',
+      };
+      return null;
+    }
 
     activeRegisteredToken = token;
     await mobileApiFetch('/notifications/push-token', {
       method: 'POST',
       body: JSON.stringify({
         token,
-        platform: Platform.OS,
+        platform,
         deviceName: Device.modelName || Device.deviceName || undefined,
       }),
-    }).catch(() => {});
+    });
+
+    lastPushStatus = {
+      state: 'ACTIVE',
+      mode,
+      detail:
+        mode === 'EXPO'
+          ? 'Remote background/closed-app push active via Expo Push.'
+          : 'Remote background/closed-app push active via Direct Android FCM.',
+      tokenPreview: `${token.slice(0, 18)}...`,
+    };
 
     return token;
-  } catch {
-    // Gracefully skip if Expo projectId or FCM google-services.json is not yet present
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isFirebaseMissing =
+      msg.includes('FirebaseApp') ||
+      msg.includes('projectId') ||
+      msg.includes('DEFAULT') ||
+      msg.includes('FIS_AUTH');
+    lastPushStatus = {
+      state: isFirebaseMissing ? 'NEEDS_FIREBASE_FCM' : 'ERROR',
+      detail: isFirebaseMissing
+        ? 'App open/background alerts active. Add Firebase google-services.json + backend key for closed-app push.'
+        : `Push setup error: ${msg.slice(0, 120)}`,
+    };
     return null;
   }
 }

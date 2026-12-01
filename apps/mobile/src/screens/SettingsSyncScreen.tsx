@@ -22,6 +22,12 @@ import {
   getCurrentMobileVersion,
 } from '../lib/app-updater';
 import {
+  getPushRegistrationStatus,
+  presentLocalAlertNotification,
+  registerDevicePushToken,
+  type PushRegistrationStatus,
+} from '../lib/push-notifications';
+import {
   deleteQueueItem,
   getCachedBusinessProfile,
   listSyncQueue,
@@ -70,6 +76,10 @@ export function SettingsSyncScreen({
 
   const [saving, setSaving] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [checkingPush, setCheckingPush] = useState(false);
+  const [pushStatus, setPushStatus] = useState<PushRegistrationStatus>(() =>
+    getPushRegistrationStatus(),
+  );
   const [availableApkUrl, setAvailableApkUrl] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -436,6 +446,54 @@ export function SettingsSyncScreen({
                 </View>
               ))
             )}
+          </View>
+
+          <View style={commonStyles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={commonStyles.cardTitle}>Push Notifications &amp; Closed-App Alerts</Text>
+              <StatusPill
+                label={pushStatus.state === 'ACTIVE' ? 'FCM ACTIVE' : pushStatus.state === 'PERMISSION_DENIED' ? 'DENIED' : 'IN-APP'}
+                tone={pushStatus.state === 'ACTIVE' ? 'emerald' : pushStatus.state === 'PERMISSION_DENIED' ? 'rose' : 'amber'}
+              />
+            </View>
+            <Text style={styles.sub}>{pushStatus.detail}</Text>
+            {pushStatus.tokenPreview ? (
+              <Text style={[styles.sub, { marginTop: 4, fontSize: 11 }]}>
+                Token: {pushStatus.tokenPreview}
+              </Text>
+            ) : null}
+            <View style={[styles.rowGap, { marginTop: 12 }]}>
+              <TouchableOpacity
+                disabled={checkingPush || !online}
+                onPress={async () => {
+                  setCheckingPush(true);
+                  try {
+                    await registerDevicePushToken();
+                    setPushStatus(getPushRegistrationStatus());
+                  } finally {
+                    setCheckingPush(false);
+                  }
+                }}
+                style={[commonStyles.primaryBtn, { flex: 1 }]}
+              >
+                <Text style={commonStyles.primaryBtnText}>
+                  {checkingPush ? 'Checking...' : 'Refresh Push'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() =>
+                  void presentLocalAlertNotification({
+                    title: 'CosmoTrack ERP Test Alert',
+                    body: 'Notification sound & heads-up alerts are working on this phone.',
+                    eventType: 'TEST_ALERT',
+                    targetScreen: 'notifications',
+                  })
+                }
+                style={[commonStyles.outlineBtn, { flex: 1 }]}
+              >
+                <Text style={commonStyles.outlineBtnText}>Test Alert</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           <View style={commonStyles.card}>

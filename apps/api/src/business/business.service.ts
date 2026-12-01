@@ -572,7 +572,7 @@ export class BusinessService {
         title: `App Update Available • v${payload.latestVersion}`,
         body:
           (payload.releaseNotes as string | null) ||
-          `A new version (v${payload.latestVersion}) of D.G.Yard One is ready. Open Settings or Update prompt to install.`,
+          `A new version (v${payload.latestVersion}) of CosmoTrack ERP is ready. Open Settings or Update prompt to install.`,
         targetScreen: 'settings',
       });
     }

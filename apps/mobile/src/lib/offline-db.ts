@@ -640,3 +640,27 @@ export async function getLocalAttendanceMark(): Promise<LocalAttendanceState> {
     return { checkInDate: null, checkInAt: null, checkOutDate: null, checkOutAt: null };
   }
 }
+
+export async function getSeenNotificationIds(memberId: string): Promise<string[] | null> {
+  const db = await getOfflineDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    `SELECT value FROM sync_meta WHERE key = ?`,
+    [`seenNotifications_${memberId}`],
+  );
+  if (!row?.value) return null;
+  try {
+    const parsed = JSON.parse(row.value);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSeenNotificationIds(memberId: string, ids: string[]): Promise<void> {
+  const db = await getOfflineDb();
+  const trimmed = Array.from(new Set(ids)).slice(-150);
+  await db.runAsync(
+    `INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)`,
+    [`seenNotifications_${memberId}`, JSON.stringify(trimmed)],
+  );
+}

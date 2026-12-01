@@ -1,9 +1,10 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import { executeBulkDelete } from '../common/utils/bulk-delete';
 import { buildDealerLedger } from '../collections/dealer-ledger';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -11,6 +12,7 @@ export class DealersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private canViewAll(user: AuthenticatedUser): boolean {
@@ -337,6 +339,27 @@ export class DealersService {
       entityId: dealer.id,
       newValues: { shopName: dealer.shopName, mobile: dealer.mobile },
     });
+
+    void this.notificationsService?.notifyRoles({
+      businessId: user.businessId,
+      roleCodes: ['OWNER', 'SALES_MANAGER', 'ACCOUNTANT'],
+      excludeMemberId: user.memberId,
+      eventType: 'DEALER_CREATED',
+      title: `New Party Added • ${dealer.shopName}`,
+      body: `${user.fullName || 'Staff'} added ${dealer.shopName} (${dealer.mobile}).`,
+      targetScreen: 'orders',
+    });
+
+    if (input.assignedSalespersonId && input.assignedSalespersonId !== user.memberId) {
+      void this.notificationsService?.notifySafe({
+        businessId: user.businessId,
+        memberId: input.assignedSalespersonId,
+        eventType: 'DEALER_ASSIGNED',
+        title: `New Party Assigned • ${dealer.shopName}`,
+        body: `${dealer.shopName} (${dealer.mobile}) has been assigned to you.`,
+        targetScreen: 'orders',
+      });
+    }
 
     return dealer;
   }

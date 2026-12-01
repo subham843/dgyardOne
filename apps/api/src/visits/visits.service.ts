@@ -37,11 +37,14 @@ export class VisitsService {
       },
     });
 
-    await this.notifications.createNotification({
+    await this.notifications.notifyRoles({
       businessId: user.businessId,
+      roleCodes: ['OWNER', 'SALES_MANAGER'],
+      excludeMemberId: user.memberId,
       eventType: 'DEALER_VISIT_STARTED',
-      title: 'Dealer Visit Started',
+      title: `Dealer Visit Started • ${dealer.shopName}`,
       body: `${user.fullName} checked in at ${dealer.shopName}.`,
+      targetScreen: 'staff',
     });
 
     return visit;
@@ -63,7 +66,7 @@ export class VisitsService {
       throw new ForbiddenException('Cannot end another user visit');
     }
 
-    return this.prisma.dealerVisit.update({
+    const updated = await this.prisma.dealerVisit.update({
       where: { id: visitId },
       data: {
         checkOutAt: new Date(),
@@ -76,6 +79,18 @@ export class VisitsService {
         notes: true,
       },
     });
+
+    void this.notifications.notifyRoles({
+      businessId: user.businessId,
+      roleCodes: ['OWNER', 'SALES_MANAGER'],
+      excludeMemberId: user.memberId,
+      eventType: 'DEALER_VISIT_COMPLETED',
+      title: `Dealer Visit Done • ${updated.dealer.shopName}`,
+      body: `${user.fullName} completed visit at ${updated.dealer.shopName}.`,
+      targetScreen: 'staff',
+    });
+
+    return updated;
   }
 
   async listVisits(

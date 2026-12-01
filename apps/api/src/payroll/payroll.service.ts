@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   computeMonthlyPayrollBreakdown,
@@ -18,6 +20,7 @@ export class PayrollService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private serializePayslip(p: any) {
@@ -406,6 +409,15 @@ export class PayrollService {
         netSalary: Number(existing.netSalary),
         paymentMode: input.paymentMode,
       },
+    });
+
+    void this.notificationsService?.notifySafe({
+      businessId: user.businessId,
+      memberId: existing.memberId,
+      eventType: 'PAYSLIP_PAID',
+      title: `Salary Paid • ₹${Number(existing.netSalary).toFixed(2)}`,
+      body: `Payroll for ${existing.payrollRun.month}/${existing.payrollRun.year} marked PAID via ${input.paymentMode}.`,
+      targetScreen: 'notifications',
     });
 
     return this.serializePayslip(updated);

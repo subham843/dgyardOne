@@ -176,11 +176,25 @@ export class AttendanceService {
       photoBase64: input.photoBase64,
     });
 
-    await this.notifications.createNotification({
+    const istTime = now.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
+
+    await this.notifications.notifyRoles({
       businessId: user.businessId,
+      roleCodes: ['OWNER', 'SALES_MANAGER', 'STORE_MANAGER'],
+      excludeMemberId: user.memberId,
       eventType: 'STAFF_CHECK_IN',
-      title: `Staff Check-In (${status})`,
-      body: `${user.fullName} checked in at ${now.toLocaleTimeString('en-IN')}.`,
+      title: `Staff Check-In (${status}) • ${user.fullName}`,
+      body: `${user.fullName} checked in at ${istTime}.`,
+      targetScreen: 'staff',
+    });
+
+    await this.notifications.notifySafe({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      eventType: 'SELF_CHECK_IN_CONFIRMED',
+      title: `Duty Checked In (${status})`,
+      body: `Check-In recorded at ${istTime}. Have a productive day!`,
+      targetScreen: 'attendance',
     });
 
     return { attendance, photo };
@@ -251,6 +265,30 @@ export class AttendanceService {
       retentionDays: business?.photoRetentionDays ?? 45,
       capturedAt: now,
       photoBase64: input.photoBase64,
+    });
+
+    const istTime = now.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
+    const workedHrs = Math.floor(workedMinutes / 60);
+    const workedMins = workedMinutes % 60;
+    const workedLabel = `${workedHrs}h ${workedMins}m`;
+
+    await this.notifications.notifyRoles({
+      businessId: user.businessId,
+      roleCodes: ['OWNER', 'SALES_MANAGER', 'STORE_MANAGER'],
+      excludeMemberId: user.memberId,
+      eventType: 'STAFF_CHECK_OUT',
+      title: `Staff Check-Out • ${user.fullName}`,
+      body: `${user.fullName} checked out at ${istTime} (Worked ${workedLabel}).`,
+      targetScreen: 'staff',
+    });
+
+    await this.notifications.notifySafe({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      eventType: 'SELF_CHECK_OUT_CONFIRMED',
+      title: 'Duty Checked Out',
+      body: `You checked out at ${istTime} (Worked ${workedLabel}). Notifications stay active for updates & assignments.`,
+      targetScreen: 'attendance',
     });
 
     return { attendance: updated, photo };

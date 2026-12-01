@@ -359,7 +359,7 @@ export class SalesService {
 
     void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'ACCOUNTANT', 'STORE_MANAGER'],
+      roleCodes: ['OWNER', 'ACCOUNTANT', 'STORE_MANAGER', 'SALES_MANAGER'],
       eventType: 'SALES_INVOICE_CREATED',
       title: `New Sales Bill • ${invoice.invoiceNumber}`,
       body: `${dealer.shopName} billed ₹${Number(totalAmount).toFixed(2)} by ${user.fullName || 'Staff'}.`,

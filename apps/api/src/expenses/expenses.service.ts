@@ -3,12 +3,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PaymentMode, type Prisma } from '@prisma/client';
 import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { SequenceService } from '../common/services/sequence.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -17,6 +19,7 @@ export class ExpensesService {
     private readonly prisma: PrismaService,
     private readonly sequenceService: SequenceService,
     private readonly auditService: AuditService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async resolveBranchId(businessId: string, preferred?: string | null): Promise<string> {
@@ -158,6 +161,16 @@ export class ExpensesService {
       newValues: { category: created.category, amount: Number(created.amount) },
     });
 
+    void this.notificationsService?.notifyRoles({
+      businessId: user.businessId,
+      roleCodes: ['OWNER', 'ACCOUNTANT', 'STORE_MANAGER'],
+      excludeMemberId: user.memberId,
+      eventType: 'EXPENSE_CREATED',
+      title: `New Expense • ₹${Number(created.amount).toFixed(2)}`,
+      body: `${user.fullName || 'Staff'} recorded ${created.category} (₹${Number(created.amount).toFixed(2)} via ${created.paymentMode}).`,
+      targetScreen: 'notifications',
+    });
+
     return { ...created, amount: Number(created.amount) };
   }
 
@@ -200,6 +213,17 @@ export class ExpensesService {
         status: 'PENDING',
       },
     });
+
+    void this.notificationsService?.notifyRoles({
+      businessId: user.businessId,
+      roleCodes: ['OWNER', 'ACCOUNTANT', 'SALES_MANAGER'],
+      excludeMemberId: user.memberId,
+      eventType: 'STAFF_EXPENSE_CLAIM',
+      title: `Staff Expense Claim • ₹${Number(created.amount).toFixed(2)}`,
+      body: `${user.fullName || 'Staff'} claimed ${created.category} (₹${Number(created.amount).toFixed(2)}).`,
+      targetScreen: 'notifications',
+    });
+
     return { ...created, amount: Number(created.amount) };
   }
 
@@ -242,6 +266,15 @@ export class ExpensesService {
       },
       { timeout: 20000, maxWait: 10000 },
     );
+
+    void this.notificationsService?.notifySafe({
+      businessId: user.businessId,
+      memberId: existing.memberId,
+      eventType: 'STAFF_EXPENSE_STATUS',
+      title: `Expense Claim ${status}`,
+      body: `Your ${existing.category} claim (₹${Number(existing.amount).toFixed(2)}) is marked ${status}.`,
+      targetScreen: 'notifications',
+    });
 
     return { ...updated, amount: Number(updated.amount) };
   }

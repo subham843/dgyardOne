@@ -1,6 +1,13 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import crypto from 'node:crypto';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { UserRoleCode } from '@dgyard/shared';
 import { PrismaService } from '../prisma/prisma.service';
+
+interface FirebaseServiceAccount {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+}
 
 export interface NotificationPayload {
   businessId: string;
@@ -13,6 +20,10 @@ export interface NotificationPayload {
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+  private fcmTokenCache: { accessToken: string; expiresAtMs: number; projectId: string } | null =
+    null;
+
   constructor(private readonly prisma: PrismaService) {}
 
   async createNotification(params: NotificationPayload) {
@@ -182,6 +193,17 @@ export class NotificationsService {
     deviceName?: string;
   }) {
     const cleanToken = params.token.trim();
+
+    // If a phone changed logged-in accounts without explicit Sign Out, avoid notifying the old account here.
+    await this.prisma.devicePushToken.updateMany({
+      where: {
+        token: cleanToken,
+        memberId: { not: params.memberId },
+        isActive: true,
+      },
+      data: { isActive: false },
+    });
+
     return this.prisma.devicePushToken.upsert({
       where: {
         memberId_token: {
@@ -214,6 +236,232 @@ export class NotificationsService {
     return { success: true };
   }
 
+  private getFirebaseServiceAccount(): FirebaseServiceAccount | null {
+    const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+    const b64Json = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64?.trim();
+    const candidate = rawJson || (b64Json ? Buffer.from(b64Json, 'base64').toString('utf8') : '');
+    if (candidate) {
+      try {
+        const parsed = JSON.parse(candidate) as Partial<FirebaseServiceAccount>;
+        if (parsed.project_id && parsed.client_email && parsed.private_key) {
+          return {
+            project_id: parsed.project_id,
+            client_email: parsed.client_email,
+            private_key: parsed.private_key.replace(/\\n/g, '\n'),
+          };
+        }
+      } catch (err) {
+        this.logger.warn(`Invalid FIREBASE_SERVICE_ACCOUNT JSON: ${String(err)}`);
+      }
+    }
+
+    const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
+    const privateKey = process.env.FIREBASE_PRIVATE_KEY?.trim();
+    if (projectId && clientEmail && privateKey) {
+      return {
+        project_id: projectId,
+        client_email: clientEmail,
+        private_key: privateKey.replace(/\\n/g, '\n'),
+      };
+    }
+
+    return null;
+  }
+
+  private async getFcmAccessToken(
+    sa: FirebaseServiceAccount,
+  ): Promise<{ accessToken: string; projectId: string } | null> {
+    const nowMs = Date.now();
+    if (
+      this.fcmTokenCache &&
+      this.fcmTokenCache.projectId === sa.project_id &&
+      nowMs < this.fcmTokenCache.expiresAtMs - 60_000
+    ) {
+      return {
+        accessToken: this.fcmTokenCache.accessToken,
+        projectId: this.fcmTokenCache.projectId,
+      };
+    }
+
+    const nowSec = Math.floor(nowMs / 1000);
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const payload = Buffer.from(
+      JSON.stringify({
+        iss: sa.client_email,
+        scope: 'https://www.googleapis.com/auth/firebase.messaging',
+        aud: 'https://oauth2.googleapis.com/token',
+        iat: nowSec,
+        exp: nowSec + 3600,
+      }),
+    ).toString('base64url');
+
+    const unsigned = `${header}.${payload}`;
+    const signature = crypto
+      .createSign('RSA-SHA256')
+      .update(unsigned)
+      .sign(sa.private_key, 'base64url');
+    const assertion = `${unsigned}.${signature}`;
+
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion,
+      }).toString(),
+    });
+    if (!res.ok) {
+      this.logger.warn(`FCM OAuth token request failed with status ${res.status}`);
+      return null;
+    }
+
+    const data = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!data.access_token) return null;
+
+    this.fcmTokenCache = {
+      accessToken: data.access_token,
+      expiresAtMs: nowMs + (data.expires_in ?? 3500) * 1000,
+      projectId: sa.project_id,
+    };
+    return { accessToken: data.access_token, projectId: sa.project_id };
+  }
+
+  private async sendExpoPushBatch(
+    tokens: string[],
+    payload: {
+      notificationId?: string;
+      title: string;
+      body: string;
+      eventType: string;
+      targetScreen: string | null;
+    },
+  ) {
+    for (let i = 0; i < tokens.length; i += 100) {
+      const batch = tokens.slice(i, i + 100);
+      const res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Accept-encoding': 'gzip, deflate',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(
+          batch.map((to) => ({
+            to,
+            sound: 'default',
+            priority: 'high',
+            channelId: 'dgyard_alerts',
+            title: payload.title,
+            body: payload.body,
+            data: {
+              notificationId: payload.notificationId ?? null,
+              eventType: payload.eventType,
+              targetScreen: payload.targetScreen ?? 'notifications',
+            },
+          })),
+        ),
+      });
+
+      if (!res.ok) continue;
+      const json = (await res.json().catch(() => null)) as {
+        data?: Array<{ status?: string; details?: { error?: string } }>;
+      } | null;
+
+      if (Array.isArray(json?.data)) {
+        const invalidTokens: string[] = [];
+        json.data.forEach((ticket, idx) => {
+          if (
+            ticket?.status === 'error' &&
+            ticket.details?.error === 'DeviceNotRegistered' &&
+            batch[idx]
+          ) {
+            invalidTokens.push(batch[idx]);
+          }
+        });
+        if (invalidTokens.length > 0) {
+          await this.prisma.devicePushToken.updateMany({
+            where: { token: { in: invalidTokens } },
+            data: { isActive: false },
+          });
+        }
+      }
+    }
+  }
+
+  private async sendFcmDirectBatch(
+    tokens: string[],
+    payload: {
+      notificationId?: string;
+      title: string;
+      body: string;
+      eventType: string;
+      targetScreen: string | null;
+    },
+  ) {
+    const sa = this.getFirebaseServiceAccount();
+    if (!sa || tokens.length === 0) return;
+
+    const auth = await this.getFcmAccessToken(sa);
+    if (!auth) return;
+
+    const invalidTokens: string[] = [];
+    await Promise.all(
+      tokens.map(async (deviceToken) => {
+        try {
+          const res = await fetch(
+            `https://fcm.googleapis.com/v1/projects/${auth.projectId}/messages:send`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${auth.accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                message: {
+                  token: deviceToken,
+                  notification: {
+                    title: payload.title,
+                    body: payload.body,
+                  },
+                  data: {
+                    notificationId: payload.notificationId ?? '',
+                    eventType: payload.eventType,
+                    targetScreen: payload.targetScreen ?? 'notifications',
+                  },
+                  android: {
+                    priority: 'HIGH',
+                    notification: {
+                      channel_id: 'dgyard_alerts',
+                      sound: 'default',
+                    },
+                  },
+                },
+              }),
+            },
+          );
+          if (!res.ok) {
+            const errBody = await res.text().catch(() => '');
+            if (errBody.includes('UNREGISTERED') || errBody.includes('INVALID_ARGUMENT')) {
+              invalidTokens.push(deviceToken);
+            } else {
+              this.logger.warn(`FCM direct push failed (${res.status}): ${errBody.slice(0, 200)}`);
+            }
+          }
+        } catch (err) {
+          this.logger.warn(`FCM push network error: ${String(err)}`);
+        }
+      }),
+    );
+
+    if (invalidTokens.length > 0) {
+      await this.prisma.devicePushToken.updateMany({
+        where: { token: { in: invalidTokens } },
+        data: { isActive: false },
+      });
+    }
+  }
+
   private async pushToMembers(
     businessId: string,
     memberIds: string[] | null,
@@ -235,69 +483,22 @@ export class NotificationsService {
         select: { token: true },
       });
 
-      const tokens = Array.from(
-        new Set(
-          rows
-            .map((r) => r.token)
-            .filter(
-              (t) => t.startsWith('ExponentPushToken[') || t.startsWith('ExpoPushToken['),
-            ),
-        ),
+      const uniqueTokens = Array.from(new Set(rows.map((r) => r.token.trim()).filter(Boolean)));
+      if (uniqueTokens.length === 0) return;
+
+      const expoTokens = uniqueTokens.filter(
+        (t) => t.startsWith('ExponentPushToken[') || t.startsWith('ExpoPushToken['),
       );
-      if (tokens.length === 0) return;
+      const fcmTokens = uniqueTokens.filter(
+        (t) => !t.startsWith('ExponentPushToken[') && !t.startsWith('ExpoPushToken['),
+      );
 
-      for (let i = 0; i < tokens.length; i += 100) {
-        const batch = tokens.slice(i, i + 100);
-        const res = await fetch('https://exp.host/--/api/v2/push/send', {
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Accept-encoding': 'gzip, deflate',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(
-            batch.map((to) => ({
-              to,
-              sound: 'default',
-              priority: 'high',
-              channelId: 'dgyard_alerts',
-              title: payload.title,
-              body: payload.body,
-              data: {
-                notificationId: payload.notificationId ?? null,
-                eventType: payload.eventType,
-                targetScreen: payload.targetScreen ?? 'notifications',
-              },
-            })),
-          ),
-        });
-
-        if (!res.ok) continue;
-        const json = (await res.json().catch(() => null)) as {
-          data?: Array<{ status?: string; details?: { error?: string } }>;
-        } | null;
-
-        if (Array.isArray(json?.data)) {
-          const invalidTokens: string[] = [];
-          json.data.forEach((ticket, idx) => {
-            if (
-              ticket?.status === 'error' &&
-              ticket.details?.error === 'DeviceNotRegistered' &&
-              batch[idx]
-            ) {
-              invalidTokens.push(batch[idx]);
-            }
-          });
-          if (invalidTokens.length > 0) {
-            await this.prisma.devicePushToken.updateMany({
-              where: { token: { in: invalidTokens } },
-              data: { isActive: false },
-            });
-          }
-        }
-      }
+      await Promise.all([
+        expoTokens.length > 0 ? this.sendExpoPushBatch(expoTokens, payload) : Promise.resolve(),
+        fcmTokens.length > 0 ? this.sendFcmDirectBatch(fcmTokens, payload) : Promise.resolve(),
+      ]);
     } catch (err) {
-      console.warn('Expo push delivery skipped due to error:', err);
+      this.logger.warn(`Push delivery skipped due to error: ${String(err)}`);
     }
   }
 

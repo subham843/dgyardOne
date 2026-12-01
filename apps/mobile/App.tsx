@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   BackHandler,
   Dimensions,
   Image,
@@ -43,6 +44,7 @@ import {
 } from './src/lib/app-updater';
 import {
   configureForegroundNotifications,
+  presentLocalAlertNotification,
   registerDevicePushToken,
   subscribeToNotificationResponses,
   unregisterDevicePushToken,
@@ -52,7 +54,9 @@ import {
   getCachedBusinessProfile,
   getLocalAttendanceMark,
   getPendingQueueCount,
+  getSeenNotificationIds,
   getSyncSettings,
+  saveSeenNotificationIds,
   setAutoSyncSetting,
 } from './src/lib/offline-db';
 import { runFullSync } from './src/lib/sync-engine';
@@ -164,12 +168,66 @@ export default function App() {
       const activeUser = targetUser ?? user;
       if (!activeUser || !online || isOfflineToken) return;
       try {
-        const rows = await mobileApiFetch<Array<{ id: string; readAt: string | null }>>(
-          '/notifications',
-        );
-        if (Array.isArray(rows)) {
-          setUnreadCount(rows.filter((n) => !n.readAt).length);
+        const rows = await mobileApiFetch<
+          Array<{
+            id: string;
+            eventType: string;
+            title: string;
+            body: string;
+            targetScreen?: string | null;
+            readAt: string | null;
+            createdAt: string;
+          }>
+        >('/notifications');
+        if (!Array.isArray(rows)) return;
+
+        const unread = rows.filter((n) => !n.readAt);
+        setUnreadCount(unread.length);
+
+        const seenIds = await getSeenNotificationIds(activeUser.memberId);
+        const nowMs = Date.now();
+        let freshAlerts = [];
+
+        if (seenIds === null) {
+          freshAlerts = unread.filter(
+            (n) => nowMs - new Date(n.createdAt).getTime() <= 120_000,
+          );
+        } else {
+          const seenSet = new Set(seenIds);
+          freshAlerts = unread.filter((n) => !seenSet.has(n.id));
         }
+
+        if (freshAlerts.length > 0) {
+          const toPresent = freshAlerts.slice(0, 3).reverse();
+          for (const alert of toPresent) {
+            await presentLocalAlertNotification({
+              notificationId: alert.id,
+              title: alert.title,
+              body: alert.body,
+              eventType: alert.eventType,
+              targetScreen: alert.targetScreen ?? null,
+            });
+          }
+
+          if (
+            freshAlerts.some(
+              (a) =>
+                a.eventType === 'CUSTOM_ANNOUNCEMENT' &&
+                a.title.toLowerCase().includes('app update'),
+            )
+          ) {
+            void checkMobileUpdates().then((res) => {
+              if (res.otaReady || res.apkUpdate) {
+                setUpdatePrompt(res);
+              }
+            });
+          }
+        }
+
+        await saveSeenNotificationIds(activeUser.memberId, [
+          ...(seenIds ?? []),
+          ...rows.map((r) => r.id),
+        ]);
       } catch {
         // Ignore transient network errors for background badge polling
       }
@@ -363,9 +421,21 @@ export default function App() {
     const timer = setInterval(() => {
       void refreshAttendanceGate(user, false);
       void refreshUnreadNotifications(user);
-    }, 30_000);
-    return () => clearInterval(timer);
-  }, [user, refreshAttendanceGate, refreshUnreadNotifications]);
+    }, 15_000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void refreshUnreadNotifications(user);
+        void refreshAttendanceGate(user, false);
+        if (online && !isOfflineToken) {
+          void registerDevicePushToken();
+        }
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      appStateSub.remove();
+    };
+  }, [user, online, isOfflineToken, refreshAttendanceGate, refreshUnreadNotifications]);
 
   useEffect(() => {
     if (user && activeModule !== 'notifications') {

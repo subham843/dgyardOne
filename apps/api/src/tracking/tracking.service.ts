@@ -30,11 +30,14 @@ export class TrackingService {
     });
 
     if (!locationConsent) {
-      await this.notifications.createNotification({
+      await this.notifications.notifyRoles({
         businessId: user.businessId,
+        roleCodes: ['OWNER', 'SALES_MANAGER'],
+        excludeMemberId: user.memberId,
         eventType: 'LOCATION_SHARING_STOPPED',
-        title: 'Location Sharing Stopped',
+        title: `Location Sharing Stopped • ${user.fullName}`,
         body: `${user.fullName} disabled location sharing.`,
+        targetScreen: 'staff',
       });
     }
 
