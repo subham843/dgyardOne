@@ -62,6 +62,17 @@ export function normalizeSyncErrorMessage(err: unknown): string {
       if (typeof m === 'string') return m;
     }
   }
-  if (err instanceof Error) return err.message;
+  if (err instanceof Error) {
+    const msg = err.message || '';
+    if (msg.includes('prisma.') && msg.includes('invocation:')) {
+      const lastMeaningful = msg
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .pop();
+      return lastMeaningful ? `Unable to sync entry (${lastMeaningful.slice(0, 140)})` : 'Unable to sync entry';
+    }
+    return msg;
+  }
   return 'Sync processing error';
 }

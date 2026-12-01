@@ -176,6 +176,13 @@ export class OrdersService {
 
     const branchId = await this.resolveBranchId(user.businessId, input.branchId ?? user.branchId);
 
+    const normalizedSource: OrderSource =
+      input.orderSource === 'PHONE' ||
+      input.orderSource === 'COUNTER' ||
+      input.orderSource === 'MARKET_VISIT'
+        ? input.orderSource
+        : 'MARKET_VISIT';
+
     const order = await this.prisma.$transaction(async (tx) => {
       const orderNumber = await this.sequenceService.nextNumber(
         tx,
@@ -192,7 +199,7 @@ export class OrdersService {
           bookedById: user.memberId,
           approvedById: requestedStatus === 'APPROVED' ? user.memberId : null,
           orderNumber,
-          orderSource: input.orderSource,
+          orderSource: normalizedSource,
           status: requestedStatus as OrderStatus,
           orderDate: input.orderDate ? new Date(input.orderDate) : new Date(),
           subtotal: computed.subtotal,

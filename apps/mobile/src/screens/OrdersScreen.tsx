@@ -201,7 +201,7 @@ export function OrdersScreen({
     const clientRequestId = generateClientRequestId('ord');
     const payload = {
       dealerId,
-      orderSource: 'SALES_REP',
+      orderSource: 'MARKET_VISIT',
       remarks: remarks.trim() || undefined,
       items,
       clientRequestId,

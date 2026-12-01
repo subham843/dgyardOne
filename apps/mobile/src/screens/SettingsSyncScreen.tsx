@@ -14,25 +14,22 @@ import {
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { PERMISSIONS } from '@dgyard/shared';
-import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
-import { getApiBaseUrl, mobileApiFetch, setApiBaseUrl } from '../lib/api';
+import { SegmentedControl, StatusPill } from '../components/IosUi';
+import { mobileApiFetch } from '../lib/api';
 import {
   applyOtaReload,
   checkMobileUpdates,
   getCurrentMobileVersion,
 } from '../lib/app-updater';
 import {
-  getPushRegistrationStatus,
-  presentLocalAlertNotification,
-  registerDevicePushToken,
-  type PushRegistrationStatus,
-} from '../lib/push-notifications';
-import {
-  deleteQueueItem,
   getCachedBusinessProfile,
   listSyncQueue,
   saveCachedBusinessProfile,
 } from '../lib/offline-db';
+import {
+  getPushRegistrationStatus,
+  type PushRegistrationStatus,
+} from '../lib/push-notifications';
 import { COLORS, RADIUS, commonStyles } from '../lib/theme';
 import type {
   MobileBusinessProfile,
@@ -40,6 +37,13 @@ import type {
   SyncQueueRow,
   SyncSettings,
 } from '../lib/types';
+
+function getUserInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export function SettingsSyncScreen({
   user,
@@ -63,7 +67,7 @@ export function SettingsSyncScreen({
   const canManage = user.permissions.includes(PERMISSIONS.SETTINGS_MANAGE);
   const canView = user.permissions.includes(PERMISSIONS.SETTINGS_VIEW) || canManage;
 
-  const [tab, setTab] = useState<'sync' | 'branding'>(canView ? 'branding' : 'sync');
+  const [tab, setTab] = useState<'profile' | 'branding'>('profile');
   const [profile, setProfile] = useState<MobileBusinessProfile>({
     name: user.business.name,
     tagline: user.business.tagline ?? '',
@@ -72,11 +76,9 @@ export function SettingsSyncScreen({
   const [customW, setCustomW] = useState('210');
   const [customH, setCustomH] = useState('297');
   const [queue, setQueue] = useState<SyncQueueRow[]>([]);
-  const [apiUrl, setApiUrl] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [checkingPush, setCheckingPush] = useState(false);
   const [pushStatus, setPushStatus] = useState<PushRegistrationStatus>(() =>
     getPushRegistrationStatus(),
   );
@@ -85,13 +87,9 @@ export function SettingsSyncScreen({
   const [err, setErr] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    const [q, savedUrl, cachedBiz] = await Promise.all([
-      listSyncQueue(),
-      getApiBaseUrl(),
-      getCachedBusinessProfile(),
-    ]);
+    const [q, cachedBiz] = await Promise.all([listSyncQueue(), getCachedBusinessProfile()]);
     setQueue(q);
-    setApiUrl(savedUrl);
+    setPushStatus(getPushRegistrationStatus());
     if (cachedBiz) setProfile((prev) => ({ ...prev, ...cachedBiz }));
 
     if (online) {
@@ -99,7 +97,7 @@ export function SettingsSyncScreen({
         const endpoint = canView ? '/business/settings' : '/business/preferences';
         const live = await mobileApiFetch<MobileBusinessProfile>(endpoint);
         if (live) {
-          setProfile(live);
+          setProfile((prev) => ({ ...prev, ...live }));
           await saveCachedBusinessProfile(live);
           if (live.invoicePageSize?.toUpperCase().startsWith('CUSTOM:')) {
             const parts = live.invoicePageSize.slice(7).split('x');
@@ -196,6 +194,9 @@ export function SettingsSyncScreen({
     ? 'CUSTOM'
     : profile.invoicePageSize || 'A4';
 
+  const hasFailedUploads = queue.some((q) => q.status === 'FAILED');
+  const notificationsBlocked = pushStatus.state === 'PERMISSION_DENIED';
+
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
       {canView && (
@@ -203,8 +204,8 @@ export function SettingsSyncScreen({
           value={tab}
           onChange={setTab}
           options={[
-            { key: 'branding', label: 'Logo & Business' },
-            { key: 'sync', label: `Sync Queue (${queue.length})` },
+            { key: 'profile', label: 'My Profile & App' },
+            { key: 'branding', label: 'Business Setup' },
           ]}
         />
       )}
@@ -219,6 +220,182 @@ export function SettingsSyncScreen({
           <Text style={commonStyles.successText}>{msg}</Text>
         </View>
       ) : null}
+
+      {tab === 'profile' && (
+        <View style={{ gap: 12 }}>
+          {/* Employee / User Profile Card */}
+          <View style={commonStyles.card}>
+            <View style={styles.profileHeader}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarTxt}>{getUserInitials(user.fullName)}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.profileName}>{user.fullName}</Text>
+                <Text style={styles.profileBiz}>{user.business.name}</Text>
+              </View>
+              <StatusPill label={user.roleName} tone="indigo" />
+            </View>
+
+            <View style={styles.infoList}>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLbl}>Mobile</Text>
+                <Text style={styles.infoVal}>{user.mobile}</Text>
+              </View>
+              {user.email ? (
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLbl}>Email</Text>
+                  <Text style={styles.infoVal}>{user.email}</Text>
+                </View>
+              ) : null}
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLbl}>Branch</Text>
+                <Text style={styles.infoVal}>
+                  {user.branch ? `${user.branch.name} (${user.branch.code})` : 'Head Office'}
+                </Text>
+              </View>
+              {user.godown ? (
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLbl}>Warehouse</Text>
+                  <Text style={styles.infoVal}>
+                    {user.godown.name} ({user.godown.code})
+                  </Text>
+                </View>
+              ) : null}
+              <View style={[styles.infoRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                <Text style={styles.infoLbl}>Shift Hours</Text>
+                <Text style={styles.infoVal}>
+                  {profile.workingHoursStart || '09:00'} – {profile.workingHoursEnd || '20:00'} IST
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Notification Preferences Card */}
+          <View style={commonStyles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={commonStyles.cardTitle}>Alerts &amp; Notifications</Text>
+              <StatusPill
+                label={notificationsBlocked ? 'OFF' : 'ON'}
+                tone={notificationsBlocked ? 'rose' : 'emerald'}
+              />
+            </View>
+            <Text style={styles.sub}>
+              {notificationsBlocked
+                ? 'Notifications are turned off on this phone. Enable them in phone settings to receive order and attendance alerts.'
+                : 'Order updates, attendance reminders, and important company notices are enabled.'}
+            </Text>
+            {notificationsBlocked && (
+              <TouchableOpacity
+                onPress={() => void Linking.openSettings()}
+                style={[commonStyles.outlineBtn, { marginTop: 10 }]}
+              >
+                <Text style={commonStyles.outlineBtnText}>Open Phone Notification Settings</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Cloud Backup & Sync Card */}
+          <View style={commonStyles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={commonStyles.cardTitle}>Cloud Data Sync</Text>
+              <StatusPill
+                label={queue.length === 0 ? 'SYNCED' : `${queue.length} PENDING`}
+                tone={queue.length === 0 ? 'emerald' : 'amber'}
+              />
+            </View>
+            <Text style={styles.sub}>
+              {queue.length === 0
+                ? 'All your work is safely synced with the company workspace.'
+                : `${queue.length} offline entry(s) waiting to upload automatically when internet is available.`}
+            </Text>
+            <Text style={[styles.sub, { marginTop: 4 }]}>
+              Last Updated:{' '}
+              {syncSettings.lastSyncAt
+                ? new Date(syncSettings.lastSyncAt).toLocaleString('en-IN')
+                : 'Just now'}
+            </Text>
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLbl}>Auto Sync Over Internet</Text>
+              <Switch value={syncSettings.autoSync} onValueChange={(v) => void onToggleAutoSync(v)} />
+            </View>
+            {queue.length > 0 && (
+              <TouchableOpacity
+                onPress={async () => {
+                  await onSyncNow(hasFailedUploads);
+                  await onQueueUpdated();
+                  await loadAll();
+                }}
+                disabled={syncing || !online}
+                style={[commonStyles.primaryBtn, { marginTop: 12, opacity: syncing || !online ? 0.6 : 1 }]}
+              >
+                <Text style={commonStyles.primaryBtnText}>
+                  {syncing ? 'Syncing...' : hasFailedUploads ? 'Upload Pending Entries' : 'Sync Now'}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* App Version & Updates Card */}
+          <View style={commonStyles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={commonStyles.cardTitle}>App Version &amp; Updates</Text>
+              <StatusPill label={`v${getCurrentMobileVersion()}`} tone="indigo" />
+            </View>
+            <Text style={styles.sub}>
+              CosmoTrack ERP • Power By D.G.Yard
+            </Text>
+            <View style={[styles.rowGap, { marginTop: 12 }]}>
+              <TouchableOpacity
+                disabled={checkingUpdate || !online}
+                onPress={async () => {
+                  setCheckingUpdate(true);
+                  setErr(null);
+                  setMsg(null);
+                  setAvailableApkUrl(null);
+                  try {
+                    const res = await checkMobileUpdates();
+                    if (res.otaReady) {
+                      setMsg('New update downloaded. Restarting app...');
+                      await applyOtaReload();
+                    } else if (res.apkUpdate) {
+                      setAvailableApkUrl(res.apkUpdate.apkUrl);
+                      setMsg(
+                        `Version ${res.apkUpdate.latestVersion} is available! ${res.apkUpdate.releaseNotes ?? ''}`.trim(),
+                      );
+                    } else {
+                      setMsg(`You are using the latest version (v${res.currentVersion}).`);
+                    }
+                  } finally {
+                    setCheckingUpdate(false);
+                  }
+                }}
+                style={[commonStyles.primaryBtn, { flex: 1, opacity: checkingUpdate || !online ? 0.6 : 1 }]}
+              >
+                <Text style={commonStyles.primaryBtnText}>
+                  {checkingUpdate ? 'Checking...' : 'Check for Update'}
+                </Text>
+              </TouchableOpacity>
+              {availableApkUrl && (
+                <TouchableOpacity
+                  onPress={() => void Linking.openURL(availableApkUrl)}
+                  style={[commonStyles.outlineBtn, { flex: 1 }]}
+                >
+                  <Text style={commonStyles.outlineBtnText}>Download Update</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+
+          {/* Privacy & Security Summary */}
+          <View style={commonStyles.card}>
+            <Text style={commonStyles.cardTitle}>Security &amp; Data Privacy</Text>
+            <Text style={styles.sub}>
+              Your account session, field attendance and business entries are encrypted in transit and
+              stored securely within your organization workspace.
+            </Text>
+          </View>
+        </View>
+      )}
 
       {tab === 'branding' && canView && (
         <View style={{ gap: 12 }}>
@@ -383,184 +560,6 @@ export function SettingsSyncScreen({
         </View>
       )}
 
-      {tab === 'sync' && (
-        <View style={{ gap: 12 }}>
-          <View style={commonStyles.card}>
-            <View style={styles.rowBetween}>
-              <Text style={commonStyles.cardTitle}>Two-Way Offline Sync Center</Text>
-              <StatusPill label={online ? 'ONLINE' : 'OFFLINE'} tone={online ? 'emerald' : 'amber'} />
-            </View>
-            <Text style={styles.sub}>
-              Last Sync:{' '}
-              {syncSettings.lastSyncAt
-                ? new Date(syncSettings.lastSyncAt).toLocaleString('en-IN')
-                : 'Not yet synced'}
-            </Text>
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLbl}>Auto Sync When Connected</Text>
-              <Switch value={syncSettings.autoSync} onValueChange={(v) => void onToggleAutoSync(v)} />
-            </View>
-            <View style={[styles.rowGap, { marginTop: 12 }]}>
-              <TouchableOpacity
-                onPress={() => void onSyncNow(false)}
-                disabled={syncing || !online}
-                style={[commonStyles.primaryBtn, { flex: 1 }]}
-              >
-                <Text style={commonStyles.primaryBtnText}>{syncing ? 'Syncing...' : 'Sync Now'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => void onSyncNow(true)}
-                disabled={syncing || !online}
-                style={[commonStyles.outlineBtn, { flex: 1 }]}
-              >
-                <Text style={commonStyles.outlineBtnText}>Retry Failed</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={commonStyles.card}>
-            <Text style={commonStyles.cardTitle}>Pending Offline Queue ({queue.length})</Text>
-            {queue.length === 0 ? (
-              <EmptyNotice title="All local entries synced" subtitle="No pending records waiting on this phone." />
-            ) : (
-              queue.map((item) => (
-                <View key={item.id} style={styles.qRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.qTitle}>
-                      {item.actionType} • {item.status}
-                    </Text>
-                    {item.errorMessage ? (
-                      <Text style={{ fontSize: 11, color: COLORS.rose }}>{item.errorMessage}</Text>
-                    ) : null}
-                  </View>
-                  <TouchableOpacity
-                    onPress={() =>
-                      void deleteQueueItem(item.id).then(async () => {
-                        await onQueueUpdated();
-                        await loadAll();
-                      })
-                    }
-                  >
-                    <Text style={{ color: COLORS.rose, fontWeight: '700', fontSize: 12 }}>Delete</Text>
-                  </TouchableOpacity>
-                </View>
-              ))
-            )}
-          </View>
-
-          <View style={commonStyles.card}>
-            <View style={styles.rowBetween}>
-              <Text style={commonStyles.cardTitle}>Push Notifications &amp; Closed-App Alerts</Text>
-              <StatusPill
-                label={pushStatus.state === 'ACTIVE' ? 'FCM ACTIVE' : pushStatus.state === 'PERMISSION_DENIED' ? 'DENIED' : 'IN-APP'}
-                tone={pushStatus.state === 'ACTIVE' ? 'emerald' : pushStatus.state === 'PERMISSION_DENIED' ? 'rose' : 'amber'}
-              />
-            </View>
-            <Text style={styles.sub}>{pushStatus.detail}</Text>
-            {pushStatus.tokenPreview ? (
-              <Text style={[styles.sub, { marginTop: 4, fontSize: 11 }]}>
-                Token: {pushStatus.tokenPreview}
-              </Text>
-            ) : null}
-            <View style={[styles.rowGap, { marginTop: 12 }]}>
-              <TouchableOpacity
-                disabled={checkingPush || !online}
-                onPress={async () => {
-                  setCheckingPush(true);
-                  try {
-                    await registerDevicePushToken();
-                    setPushStatus(getPushRegistrationStatus());
-                  } finally {
-                    setCheckingPush(false);
-                  }
-                }}
-                style={[commonStyles.primaryBtn, { flex: 1 }]}
-              >
-                <Text style={commonStyles.primaryBtnText}>
-                  {checkingPush ? 'Checking...' : 'Refresh Push'}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() =>
-                  void presentLocalAlertNotification({
-                    title: 'CosmoTrack ERP Test Alert',
-                    body: 'Notification sound & heads-up alerts are working on this phone.',
-                    eventType: 'TEST_ALERT',
-                    targetScreen: 'notifications',
-                  })
-                }
-                style={[commonStyles.outlineBtn, { flex: 1 }]}
-              >
-                <Text style={commonStyles.outlineBtnText}>Test Alert</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={commonStyles.card}>
-            <View style={styles.rowBetween}>
-              <Text style={commonStyles.cardTitle}>App Version &amp; Updates</Text>
-              <StatusPill label={`v${getCurrentMobileVersion()}`} tone="indigo" />
-            </View>
-            <Text style={styles.sub}>
-              OTA instant updates and direct APK release checks are enabled.
-            </Text>
-            <View style={[styles.rowGap, { marginTop: 12 }]}>
-              <TouchableOpacity
-                disabled={checkingUpdate || !online}
-                onPress={async () => {
-                  setCheckingUpdate(true);
-                  setErr(null);
-                  setMsg(null);
-                  setAvailableApkUrl(null);
-                  try {
-                    const res = await checkMobileUpdates();
-                    if (res.otaReady) {
-                      setMsg('Instant update downloaded. Restarting app...');
-                      await applyOtaReload();
-                    } else if (res.apkUpdate) {
-                      setAvailableApkUrl(res.apkUpdate.apkUrl);
-                      setMsg(
-                        `New v${res.apkUpdate.latestVersion} available! ${res.apkUpdate.releaseNotes ?? ''}`.trim(),
-                      );
-                    } else {
-                      setMsg(`You are on the latest version (v${res.currentVersion}).`);
-                    }
-                  } finally {
-                    setCheckingUpdate(false);
-                  }
-                }}
-                style={[commonStyles.primaryBtn, { flex: 1 }]}
-              >
-                <Text style={commonStyles.primaryBtnText}>
-                  {checkingUpdate ? 'Checking...' : 'Check for Update'}
-                </Text>
-              </TouchableOpacity>
-              {availableApkUrl && (
-                <TouchableOpacity
-                  onPress={() => void Linking.openURL(availableApkUrl)}
-                  style={[commonStyles.outlineBtn, { flex: 1 }]}
-                >
-                  <Text style={commonStyles.outlineBtnText}>Download APK</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-
-          <View style={commonStyles.card}>
-            <Text style={commonStyles.cardTitle}>Backend Server Endpoint</Text>
-            <TextInput value={apiUrl} onChangeText={setApiUrl} autoCapitalize="none" style={commonStyles.input} />
-            <TouchableOpacity
-              onPress={() =>
-                void setApiBaseUrl(apiUrl).then(() => setMsg('API Server URL updated locally.'))
-              }
-              style={[commonStyles.outlineBtn, { marginTop: 10 }]}
-            >
-              <Text style={commonStyles.outlineBtnText}>Save Endpoint URL</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
       <TouchableOpacity onPress={() => void onLogout()} style={styles.logoutBtn}>
         <Text style={styles.logoutTxt}>Sign Out</Text>
       </TouchableOpacity>
@@ -569,6 +568,34 @@ export function SettingsSyncScreen({
 }
 
 const styles = StyleSheet.create({
+  profileHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarTxt: { fontSize: 16, fontWeight: '800', color: COLORS.primary },
+  profileName: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  profileBiz: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  infoList: {
+    marginTop: 14,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  infoLbl: { fontSize: 12, color: COLORS.muted, fontWeight: '600' },
+  infoVal: { fontSize: 12, color: COLORS.text, fontWeight: '700' },
   logoRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   logoBox: {
     width: 96,
@@ -601,7 +628,7 @@ const styles = StyleSheet.create({
   rmLogoTxt: { color: COLORS.rose, fontSize: 12, fontWeight: '700' },
   rowGap: { flexDirection: 'row', gap: 10 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sub: { fontSize: 12, color: COLORS.muted },
+  sub: { fontSize: 12, color: COLORS.muted, lineHeight: 17 },
   switchRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -612,15 +639,6 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.border,
   },
   switchLbl: { fontSize: 13, fontWeight: '600', color: COLORS.text },
-  qRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  qTitle: { fontSize: 12, fontWeight: '700', color: COLORS.text },
   logoutBtn: {
     backgroundColor: COLORS.roseSoft,
     borderWidth: 1,

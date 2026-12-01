@@ -110,7 +110,7 @@ const MODULE_TITLES: Record<MobileModuleKey, string> = {
   staff: 'Staff Directory',
   tracking: 'Live GPS Tracking',
   notifications: 'Notifications',
-  settings: 'Settings, Logo & Sync',
+  settings: 'Profile & Settings',
 };
 
 const CORE_DOCK_TABS: MobileModuleKey[] = ['home', 'sales', 'products', 'orders', 'apps'];

@@ -441,9 +441,14 @@ export class SyncService {
 
       case 'CREATE_ORDER': {
         this.assertPermission(user, PERMISSIONS.ORDERS_BOOK);
+        const rawSource = typeof payload.orderSource === 'string' ? payload.orderSource : '';
+        const orderSource: OrderSource =
+          rawSource === 'PHONE' || rawSource === 'COUNTER' || rawSource === 'MARKET_VISIT'
+            ? rawSource
+            : 'MARKET_VISIT';
         const created = await this.ordersService.createOrder(user, {
           ...(payload as Omit<Parameters<OrdersService['createOrder']>[1], 'orderSource'>),
-          orderSource: (payload.orderSource as OrderSource) || 'MOBILE_APP',
+          orderSource,
           clientRequestId,
         });
         return { entityId: created.id, documentNumber: created.orderNumber };

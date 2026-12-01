@@ -202,8 +202,12 @@ export function AppsLauncherScreen({
     },
     {
       key: 'settings',
-      title: 'Settings, Logo & Sync',
-      subtitle: `Logo, Page Size • ${pendingCount} Queued`,
+      title: perms.includes(PERMISSIONS.SETTINGS_MANAGE) ? 'Profile & Business Setup' : 'Profile & Settings',
+      subtitle: perms.includes(PERMISSIONS.SETTINGS_MANAGE)
+        ? 'Profile, Company Logo & App Updates'
+        : pendingCount > 0
+          ? `Profile, Sync (${pendingCount} pending) & Updates`
+          : 'Profile, Alerts & App Updates',
       badge: 'SET',
       bg: '#E2E8F0',
       fg: COLORS.dark,
