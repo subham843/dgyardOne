@@ -2,18 +2,16 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
+import { getIstDateString } from '@dgyard/shared';
 import { mobileApiFetch } from '../lib/api';
-import { enqueueOfflineAction } from '../lib/offline-db';
-import { compressAttendancePhoto } from '../lib/photo-compress';
+import { performSelfieGpsAttendance } from '../lib/attendance-actions';
+import { getLocalAttendanceMark, type LocalAttendanceState } from '../lib/offline-db';
 import { isDeviceOnline } from '../lib/sync-engine';
 import { COLORS, commonStyles } from '../lib/theme';
 import type { MobileSessionUser } from '../lib/types';
@@ -29,13 +27,15 @@ interface AttendanceRow {
 export function AttendanceScreen({
   user,
   onQueueUpdated,
+  onAttendanceUpdated,
 }: {
   user: MobileSessionUser;
   onQueueUpdated: () => Promise<void>;
+  onAttendanceUpdated?: () => Promise<void>;
 }) {
   const [todayRecord, setTodayRecord] = useState<AttendanceRow | null>(null);
+  const [localMark, setLocalMark] = useState<LocalAttendanceState | null>(null);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
-  const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ latitude: number; longitude: number; accuracy?: number } | null>(
     null,
   );
@@ -44,6 +44,8 @@ export function AttendanceScreen({
   const [success, setSuccess] = useState<string | null>(null);
 
   const loadToday = useCallback(async () => {
+    const local = await getLocalAttendanceMark();
+    setLocalMark(local);
     try {
       const online = await isDeviceOnline();
       if (!online) return;
@@ -59,77 +61,22 @@ export function AttendanceScreen({
     void loadToday();
   }, [loadToday]);
 
-  async function captureSelfieAndGps(): Promise<{
-    photo: string | null;
-    loc: { latitude: number; longitude: number; accuracy?: number };
-  }> {
-    const locPerm = await Location.requestForegroundPermissionsAsync();
-    if (locPerm.status !== 'granted') {
-      throw new Error('Location permission is required for Check-In / Check-Out.');
-    }
-    const pos = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.High,
-    });
-    const loc = {
-      latitude: pos.coords.latitude,
-      longitude: pos.coords.longitude,
-      accuracy: pos.coords.accuracy ?? undefined,
-    };
-    setCoords(loc);
-
-    const camPerm = await ImagePicker.requestCameraPermissionsAsync();
-    if (camPerm.status !== 'granted') {
-      throw new Error('Camera permission is required for selfie attendance.');
-    }
-
-    const shot = await ImagePicker.launchCameraAsync({
-      cameraType: ImagePicker.CameraType.front,
-      quality: 0.7,
-      allowsEditing: false,
-    });
-    if (shot.canceled || !shot.assets[0]) {
-      throw new Error('Selfie capture cancelled.');
-    }
-
-    const compressed = await compressAttendancePhoto(shot.assets[0].uri);
-    setPreviewUri(compressed.uri);
-    setPhotoBase64(compressed.base64DataUri);
-    return { photo: compressed.base64DataUri, loc };
-  }
+  const todayIst = getIstDateString();
+  const isCheckedIn = Boolean(todayRecord?.checkInAt) || localMark?.checkInDate === todayIst;
+  const isCheckedOut = Boolean(todayRecord?.checkOutAt) || localMark?.checkOutDate === todayIst;
 
   async function submitAttendance(type: 'CHECK_IN' | 'CHECK_OUT') {
     setBusy(true);
     setError(null);
     setSuccess(null);
     try {
-      const { photo, loc } = await captureSelfieAndGps();
-      const payload = {
-        latitude: loc.latitude,
-        longitude: loc.longitude,
-        accuracy: loc.accuracy,
-        ...(type === 'CHECK_IN' ? { deviceInfo: `Android-${Platform.Version}` } : {}),
-        ...(photo ? { photoBase64: photo } : {}),
-      };
-
-      const online = await isDeviceOnline();
-      if (online) {
-        await mobileApiFetch(
-          type === 'CHECK_IN' ? '/attendance/check-in' : '/attendance/check-out',
-          {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          },
-        );
-        setSuccess(type === 'CHECK_IN' ? 'Checked In with Selfie & GPS!' : 'Checked Out successfully!');
-        await loadToday();
-      } else {
-        await enqueueOfflineAction(
-          type === 'CHECK_IN' ? 'ATTENDANCE_CHECK_IN' : 'ATTENDANCE_CHECK_OUT',
-          payload,
-        );
-        setSuccess(`Device offline: ${type === 'CHECK_IN' ? 'Check-In' : 'Check-Out'} queued for sync.`);
-      }
+      const res = await performSelfieGpsAttendance(type);
+      setPreviewUri(res.previewUri);
+      setCoords(res.coords);
+      setSuccess(res.message);
+      await loadToday();
       await onQueueUpdated();
+      await onAttendanceUpdated?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Attendance failed');
     } finally {
@@ -155,17 +102,19 @@ export function AttendanceScreen({
         <Text style={styles.meta}>
           Status:{' '}
           <Text style={{ fontWeight: '800', color: COLORS.text }}>
-            {todayRecord?.status ?? 'Not Checked In Yet'}
+            {todayRecord?.status ?? (isCheckedIn ? 'CHECKED_IN' : 'Not Checked In Yet')}
           </Text>
         </Text>
-        {todayRecord?.checkInAt ? (
+        {(todayRecord?.checkInAt || (localMark?.checkInDate === todayIst && localMark?.checkInAt)) ? (
           <Text style={styles.meta}>
-            Check-In: {new Date(todayRecord.checkInAt).toLocaleTimeString('en-IN')}
+            Check-In:{' '}
+            {new Date(todayRecord?.checkInAt || localMark!.checkInAt!).toLocaleTimeString('en-IN')}
           </Text>
         ) : null}
-        {todayRecord?.checkOutAt ? (
+        {(todayRecord?.checkOutAt || (localMark?.checkOutDate === todayIst && localMark?.checkOutAt)) ? (
           <Text style={styles.meta}>
-            Check-Out: {new Date(todayRecord.checkOutAt).toLocaleTimeString('en-IN')}
+            Check-Out:{' '}
+            {new Date(todayRecord?.checkOutAt || localMark!.checkOutAt!).toLocaleTimeString('en-IN')}
           </Text>
         ) : null}
         <Text style={[styles.meta, { marginTop: 6, fontSize: 11 }]}>
@@ -179,8 +128,7 @@ export function AttendanceScreen({
           <Image source={{ uri: previewUri }} style={styles.preview} />
           {coords ? (
             <Text style={[styles.meta, { marginTop: 6 }]}>
-              GPS: {coords.latitude.toFixed(5)}, {coords.longitude.toFixed(5)}
-              {photoBase64 ? ' • WebP Compressed Ready' : ''}
+              GPS: {coords.latitude.toFixed(5)}, {coords.longitude.toFixed(5)} • WebP Compressed Ready
             </Text>
           ) : null}
         </View>
@@ -189,13 +137,13 @@ export function AttendanceScreen({
       <View style={styles.btnRow}>
         <TouchableOpacity
           onPress={() => void submitAttendance('CHECK_IN')}
-          disabled={busy || Boolean(todayRecord?.checkInAt)}
+          disabled={busy || isCheckedIn}
           style={[
             commonStyles.primaryBtn,
             {
               flex: 1,
               backgroundColor: COLORS.emerald,
-              opacity: busy || todayRecord?.checkInAt ? 0.5 : 1,
+              opacity: busy || isCheckedIn ? 0.5 : 1,
             },
           ]}
         >
@@ -208,14 +156,13 @@ export function AttendanceScreen({
 
         <TouchableOpacity
           onPress={() => void submitAttendance('CHECK_OUT')}
-          disabled={busy || !todayRecord?.checkInAt || Boolean(todayRecord?.checkOutAt)}
+          disabled={busy || !isCheckedIn || isCheckedOut}
           style={[
             commonStyles.primaryBtn,
             {
               flex: 1,
               backgroundColor: COLORS.amber,
-              opacity:
-                busy || !todayRecord?.checkInAt || todayRecord?.checkOutAt ? 0.5 : 1,
+              opacity: busy || !isCheckedIn || isCheckedOut ? 0.5 : 1,
             },
           ]}
         >

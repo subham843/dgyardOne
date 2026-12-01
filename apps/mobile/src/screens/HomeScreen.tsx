@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
+import { PERMISSIONS, hasAnyPermission, type StaffAttendancePhase } from '@dgyard/shared';
 import {
   KpiMetricCard,
   SectionTitle,
@@ -56,6 +56,10 @@ export function HomeScreen({
   pendingCount,
   syncSettings,
   syncing,
+  attendancePhase,
+  workingHoursStart = '09:00',
+  workingHoursEnd = '20:00',
+  onTriggerAttendancePrompt,
   onSyncNow,
   onToggleAutoSync,
   onNavigate,
@@ -65,6 +69,10 @@ export function HomeScreen({
   pendingCount: number;
   syncSettings: SyncSettings;
   syncing: boolean;
+  attendancePhase?: StaffAttendancePhase;
+  workingHoursStart?: string;
+  workingHoursEnd?: string;
+  onTriggerAttendancePrompt?: (mode: 'CHECK_IN' | 'CHECK_OUT') => void;
   onSyncNow: () => Promise<void>;
   onToggleAutoSync: (enabled: boolean) => Promise<void>;
   onNavigate: (tab: MobileModuleKey) => void;
@@ -240,6 +248,65 @@ export function HomeScreen({
           <Text style={styles.heroCacheItem}>{cacheStats.invoices} Bills Cached</Text>
         </View>
       </View>
+
+      {/* Staff Attendance Status Banner (Check-In Pending / End-of-Shift Check-Out Card) */}
+      {attendancePhase?.isStaff && (
+        <View
+          style={[
+            styles.attBannerCard,
+            attendancePhase.promptType === 'CHECK_OUT'
+              ? { borderColor: '#FCD34D', backgroundColor: '#FFFBEB' }
+              : attendancePhase.promptType === 'CHECK_IN'
+                ? { borderColor: '#C7D2FE', backgroundColor: '#EEF2FF' }
+                : { borderColor: '#A7F3D0', backgroundColor: '#ECFDF5' },
+          ]}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.attBannerTitle}>
+              {attendancePhase.promptType === 'CHECK_IN'
+                ? 'Duty Check-In Pending'
+                : attendancePhase.promptType === 'CHECK_OUT'
+                  ? `Shift Ended (${workingHoursEnd}) — Check Out Due`
+                  : attendancePhase.checkedOut
+                    ? 'Duty Completed Today ✓'
+                    : `On Duty (${workingHoursStart} – ${workingHoursEnd})`}
+            </Text>
+            <Text style={styles.attBannerSub}>
+              {attendancePhase.promptType === 'CHECK_IN'
+                ? 'Mark your Selfie + GPS Check-In to start your shift.'
+                : attendancePhase.promptType === 'CHECK_OUT'
+                  ? 'Working hours have ended. Capture selfie & GPS to Check Out.'
+                  : attendancePhase.checkedOut
+                    ? 'Both Check-In and Check-Out recorded for today.'
+                    : `Check-Out option unlocks on dashboard after ${workingHoursEnd} IST.`}
+            </Text>
+          </View>
+          {attendancePhase.promptType === 'CHECK_IN' ||
+          attendancePhase.promptType === 'CHECK_OUT' ? (
+            <TouchableOpacity
+              onPress={() => onTriggerAttendancePrompt?.(attendancePhase.promptType as 'CHECK_IN' | 'CHECK_OUT')}
+              style={[
+                styles.attActionBtn,
+                {
+                  backgroundColor:
+                    attendancePhase.promptType === 'CHECK_OUT' ? COLORS.amber : COLORS.primary,
+                },
+              ]}
+            >
+              <Text style={styles.attActionTxt}>
+                {attendancePhase.promptType === 'CHECK_OUT' ? 'Check Out' : 'Check In'}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              onPress={() => onNavigate('attendance')}
+              style={[styles.attActionBtn, { backgroundColor: COLORS.emerald }]}
+            >
+              <Text style={styles.attActionTxt}>View</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {/* Date Range Segmented Control */}
       <SegmentedControl
@@ -435,4 +502,20 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.border,
   },
   switchLabel: { fontSize: 13, fontWeight: '600', color: COLORS.text },
+  attBannerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    padding: 14,
+  },
+  attBannerTitle: { fontSize: 14, fontWeight: '800', color: COLORS.text },
+  attBannerSub: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2, lineHeight: 16 },
+  attActionBtn: {
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  attActionTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
 });

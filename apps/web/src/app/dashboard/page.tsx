@@ -7,8 +7,11 @@ import {
   ArrowUpRight,
   Boxes,
   CalendarClock,
+  CheckCircle2,
   Clock,
   Compass,
+  LogIn,
+  LogOut,
   Package,
   Receipt,
   ShoppingBag,
@@ -19,8 +22,15 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import {
+  getIstDateString,
+  isStaffAttendanceEligible,
+  resolveStaffAttendancePhase,
+  type StaffAttendancePhase,
+} from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, apiFetchWithOfflineQueue } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-context';
 
 type RangePreset = 'today' | 'yesterday' | 'this_week' | 'this_month' | 'custom';
 
@@ -58,12 +68,166 @@ function formatInr(val: number): string {
 }
 
 export default function DashboardPage() {
+  const { user } = useAuth();
   const [preset, setPreset] = useState<RangePreset>('today');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const [shiftHours, setShiftHours] = useState({ start: '09:00', end: '20:00' });
+  const [attPhase, setAttPhase] = useState<StaffAttendancePhase>({
+    isStaff: false,
+    checkedIn: false,
+    checkedOut: false,
+    workingHoursEnded: false,
+    promptType: 'NONE',
+  });
+  const [attModal, setAttModal] = useState<'CHECK_IN' | 'CHECK_OUT' | null>(null);
+  const [attBusy, setAttBusy] = useState(false);
+  const [attError, setAttError] = useState<string | null>(null);
+  const [attNotice, setAttNotice] = useState<string | null>(null);
+
+  const evaluateStaffAttendance = useCallback(async () => {
+    if (!isStaffAttendanceEligible(user)) {
+      setAttPhase({
+        isStaff: false,
+        checkedIn: false,
+        checkedOut: false,
+        workingHoursEnded: false,
+        promptType: 'NONE',
+      });
+      return;
+    }
+
+    let localIn: string | null = null;
+    let localOut: string | null = null;
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(`dgyard_web_att_${user!.memberId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { checkInDate?: string; checkOutDate?: string };
+          localIn = parsed.checkInDate ?? null;
+          localOut = parsed.checkOutDate ?? null;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    let endHHMM = '20:00';
+    let startHHMM = '09:00';
+    let todayRecord: { checkInAt?: string | null; checkOutAt?: string | null } | null = null;
+    try {
+      const [attRes, prefRes] = await Promise.allSettled([
+        apiFetch<{
+          records: Array<{ memberId: string; checkInAt: string | null; checkOutAt: string | null }>;
+        }>('/attendance/dashboard'),
+        apiFetch<{ workingHoursStart?: string; workingHoursEnd?: string }>('/business/preferences'),
+      ]);
+      if (attRes.status === 'fulfilled') {
+        todayRecord = attRes.value.records.find((r) => r.memberId === user!.memberId) ?? null;
+      }
+      if (prefRes.status === 'fulfilled') {
+        startHHMM = prefRes.value.workingHoursStart || startHHMM;
+        endHHMM = prefRes.value.workingHoursEnd || endHHMM;
+      }
+    } catch {
+      // Offline fallback continues cleanly
+    }
+
+    setShiftHours({ start: startHHMM, end: endHHMM });
+    const phase = resolveStaffAttendancePhase({
+      user,
+      todayRecord,
+      localCheckInDate: localIn,
+      localCheckOutDate: localOut,
+      workingHoursEnd: endHHMM,
+    });
+    setAttPhase(phase);
+
+    if (typeof window !== 'undefined') {
+      const todayIst = getIstDateString();
+      if (
+        phase.promptType === 'CHECK_IN' &&
+        sessionStorage.getItem(`att_in_dismissed_${todayIst}`) !== '1'
+      ) {
+        setAttModal('CHECK_IN');
+      } else if (
+        phase.promptType === 'CHECK_OUT' &&
+        sessionStorage.getItem(`att_out_shown_${todayIst}`) !== '1'
+      ) {
+        sessionStorage.setItem(`att_out_shown_${todayIst}`, '1');
+        setAttModal('CHECK_OUT');
+      }
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void evaluateStaffAttendance();
+    const timer = window.setInterval(() => {
+      void evaluateStaffAttendance();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [evaluateStaffAttendance]);
+
+  async function handleWebAttendance(mode: 'CHECK_IN' | 'CHECK_OUT') {
+    if (!user) return;
+    setAttBusy(true);
+    setAttError(null);
+    setAttNotice(null);
+    try {
+      const coords = await new Promise<{ latitude: number; longitude: number }>((resolve) => {
+        if (typeof navigator !== 'undefined' && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) =>
+              resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+            () => resolve({ latitude: 0, longitude: 0 }),
+            { timeout: 5000 },
+          );
+        } else {
+          resolve({ latitude: 0, longitude: 0 });
+        }
+      });
+
+      const res = await apiFetchWithOfflineQueue(
+        mode === 'CHECK_IN' ? '/attendance/check-in' : '/attendance/check-out',
+        'POST',
+        {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          ...(mode === 'CHECK_IN' ? { deviceInfo: 'D.G.Yard One Web/Desktop' } : {}),
+        },
+        mode === 'CHECK_IN' ? 'Staff Check-In' : 'Staff Check-Out',
+      );
+
+      const todayIst = getIstDateString();
+      if (typeof window !== 'undefined') {
+        const key = `dgyard_web_att_${user.memberId}`;
+        const prev = JSON.parse(localStorage.getItem(key) || '{}') as Record<string, string>;
+        const next =
+          mode === 'CHECK_IN'
+            ? { ...prev, checkInDate: todayIst }
+            : { ...prev, checkInDate: prev.checkInDate || todayIst, checkOutDate: todayIst };
+        localStorage.setItem(key, JSON.stringify(next));
+      }
+
+      setAttModal(null);
+      setAttNotice(
+        res.queuedOffline
+          ? `${mode === 'CHECK_IN' ? 'Check-In' : 'Check-Out'} queued offline for sync.`
+          : mode === 'CHECK_IN'
+            ? 'Duty Check-In recorded successfully.'
+            : 'Duty Check-Out recorded successfully.',
+      );
+      await evaluateStaffAttendance();
+    } catch (err) {
+      setAttError(err instanceof Error ? err.message : 'Attendance failed');
+    } finally {
+      setAttBusy(false);
+    }
+  }
 
   const loadSummary = useCallback(async () => {
     if (preset === 'custom' && (!from || !to)) return;
@@ -244,6 +408,86 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Staff Attendance Check-In / End-of-Shift Check-Out Banner */}
+      {attNotice && (
+        <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+          {attNotice}
+        </div>
+      )}
+      {attPhase.isStaff && (
+        <div
+          className={`mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 shadow-sm ${
+            attPhase.promptType === 'CHECK_OUT'
+              ? 'border-amber-200 bg-amber-50/90'
+              : attPhase.promptType === 'CHECK_IN'
+                ? 'border-indigo-200 bg-indigo-50/90'
+                : 'border-emerald-200 bg-emerald-50/80'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                attPhase.promptType === 'CHECK_OUT'
+                  ? 'bg-amber-500 text-white'
+                  : attPhase.promptType === 'CHECK_IN'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-emerald-600 text-white'
+              }`}
+            >
+              {attPhase.promptType === 'CHECK_OUT' ? (
+                <LogOut className="h-5 w-5" />
+              ) : attPhase.promptType === 'CHECK_IN' ? (
+                <LogIn className="h-5 w-5" />
+              ) : (
+                <CheckCircle2 className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <div className="text-sm font-bold text-slate-900">
+                {attPhase.promptType === 'CHECK_IN'
+                  ? 'Duty Check-In Required'
+                  : attPhase.promptType === 'CHECK_OUT'
+                    ? `Working Hours Completed (${shiftHours.end}) — Check Out Due`
+                    : attPhase.checkedOut
+                      ? 'Today Duty Completed'
+                      : `On Duty (${shiftHours.start} – ${shiftHours.end} IST)`}
+              </div>
+              <div className="text-xs text-slate-600">
+                {attPhase.promptType === 'CHECK_IN'
+                  ? 'Mark your attendance Check-In to start today’s shift.'
+                  : attPhase.promptType === 'CHECK_OUT'
+                    ? 'Working hours have ended. Please mark your Duty Check-Out.'
+                    : attPhase.checkedOut
+                      ? 'Check-In and Check-Out recorded for today.'
+                      : `Check-Out will prompt on your dashboard after ${shiftHours.end} IST.`}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {(attPhase.promptType === 'CHECK_IN' || attPhase.promptType === 'CHECK_OUT') && (
+              <button
+                type="button"
+                onClick={() => setAttModal(attPhase.promptType as 'CHECK_IN' | 'CHECK_OUT')}
+                className={`rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm ${
+                  attPhase.promptType === 'CHECK_OUT'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
+              >
+                {attPhase.promptType === 'CHECK_OUT' ? 'Check Out Now' : 'Check In Now'}
+              </button>
+            )}
+            <Link
+              href="/attendance"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Attendance Page
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* iOS Segmented Control Date Bar */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-2.5 shadow-sm backdrop-blur-xl">
         <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100/90 p-1">
@@ -320,6 +564,62 @@ export default function DashboardPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {attModal && user && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl border border-white/80 bg-white p-6 shadow-2xl animate-ios-scale-in">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+              {attModal === 'CHECK_IN' ? <LogIn className="h-6 w-6" /> : <LogOut className="h-6 w-6 text-amber-600" />}
+            </div>
+            <h3 className="text-lg font-extrabold text-slate-900">
+              {attModal === 'CHECK_IN'
+                ? 'Good Morning! Mark Duty Check-In'
+                : 'Shift Ended — Mark Duty Check-Out'}
+            </h3>
+            <p className="mt-1 text-xs text-slate-600">
+              {attModal === 'CHECK_IN'
+                ? `Hi ${user.fullName}, please record your Check-In before starting today’s work (${shiftHours.start} – ${shiftHours.end} IST).`
+                : `Hi ${user.fullName}, working hours (${shiftHours.end} IST) have ended. Please mark your Duty Check-Out now.`}
+            </p>
+            {attError && (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                {attError}
+              </div>
+            )}
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={attBusy}
+                onClick={() => void handleWebAttendance(attModal)}
+                className={`w-full rounded-xl py-2.5 text-xs font-bold text-white shadow-sm disabled:opacity-60 ${
+                  attModal === 'CHECK_OUT'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
+              >
+                {attBusy
+                  ? 'Saving Attendance...'
+                  : attModal === 'CHECK_IN'
+                    ? 'Check In Now'
+                    : 'Check Out Now'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const todayIst = getIstDateString();
+                  if (attModal === 'CHECK_IN') {
+                    sessionStorage.setItem(`att_in_dismissed_${todayIst}`, '1');
+                  }
+                  setAttModal(null);
+                }}
+                className="w-full rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Remind Later
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </ErpShell>

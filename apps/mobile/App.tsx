@@ -12,7 +12,14 @@ import {
   View,
 } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
+import {
+  PERMISSIONS,
+  hasAnyPermission,
+  isStaffAttendanceEligible,
+  resolveStaffAttendancePhase,
+  type StaffAttendancePhase,
+} from '@dgyard/shared';
+import { AttendancePromptModal } from './src/components/AttendancePromptModal';
 import {
   OFFLINE_MOBILE_TOKEN,
   clearStoredSession,
@@ -20,6 +27,8 @@ import {
   mobileApiFetch,
 } from './src/lib/api';
 import {
+  getCachedBusinessProfile,
+  getLocalAttendanceMark,
   getPendingQueueCount,
   getSyncSettings,
   setAutoSyncSetting,
@@ -99,6 +108,18 @@ export default function App() {
   const lastBackPressRef = useRef<number>(0);
   const [exitToast, setExitToast] = useState(false);
 
+  const [attendancePhase, setAttendancePhase] = useState<StaffAttendancePhase>({
+    isStaff: false,
+    checkedIn: false,
+    checkedOut: false,
+    workingHoursEnded: false,
+    promptType: 'NONE',
+  });
+  const [workingHours, setWorkingHours] = useState({ start: '09:00', end: '20:00' });
+  const [attModalMode, setAttModalMode] = useState<'CHECK_IN' | 'CHECK_OUT' | null>(null);
+  const checkInDismissedRef = useRef(false);
+  const checkOutShownRef = useRef(false);
+
   const [online, setOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const [syncSettings, setSyncSettings] = useState<SyncSettings>({
@@ -148,6 +169,74 @@ export default function App() {
     return () => sub.remove();
   }, [handleBackNavigation]);
 
+  const refreshAttendanceGate = useCallback(
+    async (targetUser: MobileSessionUser | null, openCheckInLandFirst = false) => {
+      if (!isStaffAttendanceEligible(targetUser)) {
+        setAttendancePhase({
+          isStaff: false,
+          checkedIn: false,
+          checkedOut: false,
+          workingHoursEnded: false,
+          promptType: 'NONE',
+        });
+        setAttModalMode(null);
+        return;
+      }
+
+      const [localMark, cachedBiz] = await Promise.all([
+        getLocalAttendanceMark(),
+        getCachedBusinessProfile(),
+      ]);
+      let start = cachedBiz?.workingHoursStart || '09:00';
+      let end = cachedBiz?.workingHoursEnd || '20:00';
+      let todayRecord: { checkInAt?: string | null; checkOutAt?: string | null } | null = null;
+
+      if (online && !isOfflineToken) {
+        try {
+          const [attRes, prefRes] = await Promise.allSettled([
+            mobileApiFetch<{
+              records: Array<{ memberId: string; checkInAt: string | null; checkOutAt: string | null }>;
+            }>('/attendance/dashboard'),
+            mobileApiFetch<{ workingHoursStart?: string; workingHoursEnd?: string }>(
+              '/business/preferences',
+            ),
+          ]);
+          if (attRes.status === 'fulfilled') {
+            todayRecord =
+              attRes.value.records.find((r) => r.memberId === targetUser!.memberId) ?? null;
+          }
+          if (prefRes.status === 'fulfilled') {
+            start = prefRes.value.workingHoursStart || start;
+            end = prefRes.value.workingHoursEnd || end;
+          }
+        } catch {
+          // Offline fallback continues cleanly
+        }
+      }
+
+      setWorkingHours({ start, end });
+      const phase = resolveStaffAttendancePhase({
+        user: targetUser,
+        todayRecord,
+        localCheckInDate: localMark.checkInDate,
+        localCheckOutDate: localMark.checkOutDate,
+        workingHoursEnd: end,
+      });
+      setAttendancePhase(phase);
+
+      if (phase.promptType === 'CHECK_IN' && !checkInDismissedRef.current) {
+        if (openCheckInLandFirst) {
+          setActiveModule('attendance');
+        }
+        setAttModalMode('CHECK_IN');
+      } else if (phase.promptType === 'CHECK_OUT' && !checkOutShownRef.current) {
+        checkOutShownRef.current = true;
+        setAttModalMode('CHECK_OUT');
+      }
+    },
+    [online, isOfflineToken],
+  );
+
   const refreshSyncMeta = useCallback(async () => {
     const [cnt, settings, session] = await Promise.all([
       getPendingQueueCount(),
@@ -182,13 +271,22 @@ export default function App() {
         if (session.accessToken && session.user) {
           setUser(session.user);
           setIsOfflineToken(session.accessToken === OFFLINE_MOBILE_TOKEN);
+          await refreshAttendanceGate(session.user, true);
         }
         await refreshSyncMeta();
       } finally {
         setBooting(false);
       }
     })();
-  }, [refreshSyncMeta]);
+  }, [refreshSyncMeta, refreshAttendanceGate]);
+
+  useEffect(() => {
+    if (!user) return;
+    const timer = setInterval(() => {
+      void refreshAttendanceGate(user, false);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [user, refreshAttendanceGate]);
 
   useEffect(() => {
     const unsub = NetInfo.addEventListener((state) => {
@@ -243,9 +341,12 @@ export default function App() {
         <LoginScreen
           onLoggedIn={(u) => {
             historyRef.current = [];
+            checkInDismissedRef.current = false;
+            checkOutShownRef.current = false;
             setUser(u);
             setActiveModule('home');
             void refreshSyncMeta();
+            void refreshAttendanceGate(u, true);
           }}
         />
       </SafeAreaView>
@@ -352,6 +453,10 @@ export default function App() {
             pendingCount={pendingCount}
             syncSettings={syncSettings}
             syncing={syncing}
+            attendancePhase={attendancePhase}
+            workingHoursStart={workingHours.start}
+            workingHoursEnd={workingHours.end}
+            onTriggerAttendancePrompt={(mode) => setAttModalMode(mode)}
             onSyncNow={() => triggerSync(false)}
             onToggleAutoSync={handleToggleAutoSync}
             onNavigate={navigateTo}
@@ -408,7 +513,11 @@ export default function App() {
           />
         )}
         {activeModule === 'attendance' && (
-          <AttendanceScreen user={user} onQueueUpdated={refreshSyncMeta} />
+          <AttendanceScreen
+            user={user}
+            onQueueUpdated={refreshSyncMeta}
+            onAttendanceUpdated={() => refreshAttendanceGate(user, false)}
+          />
         )}
         {activeModule === 'expenses' && <ExpensesScreen online={online} />}
         {activeModule === 'accounts' && <AccountsScreen online={online} />}
@@ -441,6 +550,33 @@ export default function App() {
           />
         )}
       </View>
+
+      {attModalMode && (
+        <AttendancePromptModal
+          visible
+          mode={attModalMode}
+          staffName={user.fullName}
+          workingHoursStart={workingHours.start}
+          workingHoursEnd={workingHours.end}
+          onCompleted={async (doneType) => {
+            setAttModalMode(null);
+            await refreshSyncMeta();
+            await refreshAttendanceGate(user, false);
+            if (doneType === 'CHECK_IN') {
+              setActiveModule('home');
+            }
+          }}
+          onOpenAttendanceTab={() => {
+            if (attModalMode === 'CHECK_IN') checkInDismissedRef.current = true;
+            setAttModalMode(null);
+            navigateTo('attendance');
+          }}
+          onDismiss={() => {
+            if (attModalMode === 'CHECK_IN') checkInDismissedRef.current = true;
+            setAttModalMode(null);
+          }}
+        />
+      )}
 
       {exitToast && (
         <View style={styles.toastWrap}>

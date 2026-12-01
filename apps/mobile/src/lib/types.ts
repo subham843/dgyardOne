@@ -33,6 +33,8 @@ export interface MobileBusinessProfile {
   enableMfgDate?: boolean;
   enableExpiryDate?: boolean;
   allowNegativeStock?: boolean;
+  workingHoursStart?: string;
+  workingHoursEnd?: string;
 }
 
 export interface CachedDealer {

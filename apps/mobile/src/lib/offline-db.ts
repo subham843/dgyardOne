@@ -591,3 +591,52 @@ export async function getCachedBusinessProfile(): Promise<MobileBusinessProfile 
     return null;
   }
 }
+
+export interface LocalAttendanceState {
+  checkInDate: string | null;
+  checkInAt: string | null;
+  checkOutDate: string | null;
+  checkOutAt: string | null;
+}
+
+export async function saveLocalAttendanceMark(
+  type: 'CHECK_IN' | 'CHECK_OUT',
+  dateStr: string,
+  timestampIso = new Date().toISOString(),
+): Promise<void> {
+  const db = await getOfflineDb();
+  const current = await getLocalAttendanceMark();
+  const next: LocalAttendanceState =
+    type === 'CHECK_IN'
+      ? {
+          checkInDate: dateStr,
+          checkInAt: timestampIso,
+          checkOutDate: current.checkOutDate === dateStr ? current.checkOutDate : null,
+          checkOutAt: current.checkOutDate === dateStr ? current.checkOutAt : null,
+        }
+      : {
+          ...current,
+          checkInDate: current.checkInDate ?? dateStr,
+          checkOutDate: dateStr,
+          checkOutAt: timestampIso,
+        };
+  await db.runAsync(
+    `INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('localAttendance', ?)`,
+    [JSON.stringify(next)],
+  );
+}
+
+export async function getLocalAttendanceMark(): Promise<LocalAttendanceState> {
+  const db = await getOfflineDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    `SELECT value FROM sync_meta WHERE key = 'localAttendance'`,
+  );
+  if (!row?.value) {
+    return { checkInDate: null, checkInAt: null, checkOutDate: null, checkOutAt: null };
+  }
+  try {
+    return JSON.parse(row.value) as LocalAttendanceState;
+  } catch {
+    return { checkInDate: null, checkInAt: null, checkOutDate: null, checkOutAt: null };
+  }
+}
