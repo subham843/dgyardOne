@@ -1,6 +1,15 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { z } from 'zod';
-import { PERMISSIONS } from '@dgyard/shared';
+import { hasAnyPermission, PERMISSIONS, USER_ROLES } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -18,6 +27,30 @@ const removePushTokenSchema = z.object({
   token: z.string().min(8).max(400),
 });
 
+const sendCustomNotificationSchema = z.object({
+  audience: z.enum(['ALL', 'ROLES', 'MEMBERS']),
+  roleCodes: z.array(z.enum(USER_ROLES)).optional(),
+  memberIds: z.array(z.string().uuid()).optional(),
+  title: z.string().min(2).max(120),
+  body: z.string().min(2).max(500),
+  targetScreen: z
+    .enum([
+      'home',
+      'orders',
+      'deliveries',
+      'sales',
+      'collections',
+      'purchases',
+      'inventory',
+      'attendance',
+      'staff',
+      'notifications',
+      'settings',
+    ])
+    .nullable()
+    .optional(),
+});
+
 @Controller('notifications')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class NotificationsController {
@@ -27,6 +60,33 @@ export class NotificationsController {
   @RequirePermissions(PERMISSIONS.NOTIFICATIONS_VIEW)
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationsService.listForUser(user.businessId, user.memberId);
+  }
+
+  @Post('send')
+  sendCustom(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(sendCustomNotificationSchema))
+    body: z.infer<typeof sendCustomNotificationSchema>,
+  ) {
+    if (
+      !hasAnyPermission(user.permissions, [
+        PERMISSIONS.SETTINGS_MANAGE,
+        PERMISSIONS.STAFF_MANAGE,
+        PERMISSIONS.ORDERS_APPROVE,
+      ])
+    ) {
+      throw new ForbiddenException('Only Owner or Managers can send custom notifications');
+    }
+
+    return this.notificationsService.sendCustomNotification({
+      businessId: user.businessId,
+      audience: body.audience,
+      roleCodes: body.roleCodes,
+      memberIds: body.memberIds,
+      title: body.title,
+      body: body.body,
+      targetScreen: body.targetScreen ?? null,
+    });
   }
 
   @Post('push-token')

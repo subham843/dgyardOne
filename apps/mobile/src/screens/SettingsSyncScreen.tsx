@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
   ScrollView,
   StyleSheet,
   Switch,
@@ -15,6 +16,11 @@ import * as ImagePicker from 'expo-image-picker';
 import { PERMISSIONS } from '@dgyard/shared';
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { getApiBaseUrl, mobileApiFetch, setApiBaseUrl } from '../lib/api';
+import {
+  applyOtaReload,
+  checkMobileUpdates,
+  getCurrentMobileVersion,
+} from '../lib/app-updater';
 import {
   deleteQueueItem,
   getCachedBusinessProfile,
@@ -63,6 +69,8 @@ export function SettingsSyncScreen({
   const [apiUrl, setApiUrl] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [availableApkUrl, setAvailableApkUrl] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -428,6 +436,56 @@ export function SettingsSyncScreen({
                 </View>
               ))
             )}
+          </View>
+
+          <View style={commonStyles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={commonStyles.cardTitle}>App Version &amp; Updates</Text>
+              <StatusPill label={`v${getCurrentMobileVersion()}`} tone="indigo" />
+            </View>
+            <Text style={styles.sub}>
+              OTA instant updates and direct APK release checks are enabled.
+            </Text>
+            <View style={[styles.rowGap, { marginTop: 12 }]}>
+              <TouchableOpacity
+                disabled={checkingUpdate || !online}
+                onPress={async () => {
+                  setCheckingUpdate(true);
+                  setErr(null);
+                  setMsg(null);
+                  setAvailableApkUrl(null);
+                  try {
+                    const res = await checkMobileUpdates();
+                    if (res.otaReady) {
+                      setMsg('Instant update downloaded. Restarting app...');
+                      await applyOtaReload();
+                    } else if (res.apkUpdate) {
+                      setAvailableApkUrl(res.apkUpdate.apkUrl);
+                      setMsg(
+                        `New v${res.apkUpdate.latestVersion} available! ${res.apkUpdate.releaseNotes ?? ''}`.trim(),
+                      );
+                    } else {
+                      setMsg(`You are on the latest version (v${res.currentVersion}).`);
+                    }
+                  } finally {
+                    setCheckingUpdate(false);
+                  }
+                }}
+                style={[commonStyles.primaryBtn, { flex: 1 }]}
+              >
+                <Text style={commonStyles.primaryBtnText}>
+                  {checkingUpdate ? 'Checking...' : 'Check for Update'}
+                </Text>
+              </TouchableOpacity>
+              {availableApkUrl && (
+                <TouchableOpacity
+                  onPress={() => void Linking.openURL(availableApkUrl)}
+                  style={[commonStyles.outlineBtn, { flex: 1 }]}
+                >
+                  <Text style={commonStyles.outlineBtnText}>Download APK</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
 
           <View style={commonStyles.card}>

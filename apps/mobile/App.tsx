@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   Dimensions,
+  Linking,
+  Modal,
   Platform,
   SafeAreaView,
   StatusBar,
@@ -33,6 +35,12 @@ import {
   getStoredSession,
   mobileApiFetch,
 } from './src/lib/api';
+import {
+  applyOtaReload,
+  checkMobileUpdates,
+  getCurrentMobileVersion,
+  type MobileUpdateCheckResult,
+} from './src/lib/app-updater';
 import {
   configureForegroundNotifications,
   registerDevicePushToken,
@@ -144,6 +152,8 @@ export default function App() {
   });
   const [syncing, setSyncing] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [updatePrompt, setUpdatePrompt] = useState<MobileUpdateCheckResult | null>(null);
+  const updateCheckedRef = useRef(false);
   const [lottieSuccess, setLottieSuccess] = useState<{ title: string; subtitle?: string } | null>(
     null,
   );
@@ -337,6 +347,14 @@ export default function App() {
   useEffect(() => {
     if (!user || !online || isOfflineToken) return;
     void registerDevicePushToken();
+    if (!updateCheckedRef.current) {
+      updateCheckedRef.current = true;
+      void checkMobileUpdates().then((res) => {
+        if (res.otaReady || res.apkUpdate) {
+          setUpdatePrompt(res);
+        }
+      });
+    }
   }, [user, online, isOfflineToken]);
 
   useEffect(() => {
@@ -754,6 +772,65 @@ export default function App() {
         onDone={() => setLottieSuccess(null)}
       />
 
+      <Modal
+        visible={updatePrompt !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!updatePrompt?.apkUpdate?.forceUpdate) setUpdatePrompt(null);
+        }}
+      >
+        <View style={styles.updateBackdrop}>
+          <View style={styles.updateCard}>
+            <Text style={styles.updateBadge}>
+              {updatePrompt?.otaReady ? 'INSTANT UPDATE READY' : 'APP UPDATE AVAILABLE'}
+            </Text>
+            <Text style={styles.updateTitle}>
+              {updatePrompt?.otaReady
+                ? 'New UI & Fixes Downloaded'
+                : `Version ${updatePrompt?.apkUpdate?.latestVersion ?? ''} Ready`}
+            </Text>
+            <Text style={styles.updateSub}>
+              {updatePrompt?.otaReady
+                ? `Installed v${getCurrentMobileVersion()}. Tap below to reload and apply instant improvements.`
+                : updatePrompt?.apkUpdate?.releaseNotes ||
+                  `You are running v${updatePrompt?.currentVersion ?? '0.1.0'}. Download the latest D.G.Yard One APK build.`}
+            </Text>
+            <View style={styles.updateBtns}>
+              {!updatePrompt?.apkUpdate?.forceUpdate && (
+                <TouchableOpacity
+                  onPress={() => setUpdatePrompt(null)}
+                  style={styles.updateLaterBtn}
+                >
+                  <Text style={styles.updateLaterTxt}>Later</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                onPress={() => {
+                  if (updatePrompt?.otaReady) {
+                    void applyOtaReload();
+                  } else if (updatePrompt?.apkUpdate?.apkUrl) {
+                    void Linking.openURL(updatePrompt.apkUpdate.apkUrl);
+                  } else {
+                    setUpdatePrompt(null);
+                    navigateTo('settings');
+                  }
+                }}
+                style={styles.updateNowBtn}
+              >
+                <Text style={styles.updateNowTxt}>
+                  {updatePrompt?.otaReady
+                    ? 'Restart App'
+                    : updatePrompt?.apkUpdate?.apkUrl
+                      ? 'Download APK'
+                      : 'Open Settings'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {exitToast && (
         <View style={styles.toastWrap}>
           <Text style={styles.toastTxt}>Press Back again to exit D.G.Yard One</Text>
@@ -914,5 +991,69 @@ const styles = StyleSheet.create({
   },
   dockTextActive: {
     color: COLORS.primary,
+  },
+  updateBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  updateCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 20,
+    ...SHADOWS.floating,
+  },
+  updateBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.primarySoft,
+    color: COLORS.primary,
+    fontSize: 10,
+    fontWeight: '800',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+  },
+  updateTitle: {
+    marginTop: 10,
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  updateSub: {
+    marginTop: 6,
+    fontSize: 13,
+    color: COLORS.muted,
+    lineHeight: 19,
+  },
+  updateBtns: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+  },
+  updateLaterBtn: {
+    flex: 1,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  updateLaterTxt: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.muted,
+  },
+  updateNowBtn: {
+    flex: 1,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.primary,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  updateNowTxt: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });

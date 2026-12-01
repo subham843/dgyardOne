@@ -75,7 +75,17 @@ interface RestorePreview {
   restored?: Record<string, number>;
 }
 
-type SettingsTab = 'general' | 'backup' | 'audit';
+type SettingsTab = 'general' | 'app_update' | 'backup' | 'audit';
+
+interface MobileAppReleaseState {
+  latestVersion: string;
+  minVersion: string;
+  apkUrl: string;
+  releaseNotes: string;
+  forceUpdate: boolean;
+  notifyAllUsers: boolean;
+  updatedAt?: string | null;
+}
 
 export default function SettingsPage() {
   const { user } = useAuth();
@@ -84,6 +94,16 @@ export default function SettingsPage() {
 
   const [tab, setTab] = useState<SettingsTab>('general');
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
+  const [appRelease, setAppRelease] = useState<MobileAppReleaseState>({
+    latestVersion: '0.1.0',
+    minVersion: '',
+    apkUrl: '',
+    releaseNotes: '',
+    forceUpdate: false,
+    notifyAllUsers: true,
+    updatedAt: null,
+  });
+  const [releaseSaving, setReleaseSaving] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [auditFilter, setAuditFilter] = useState('');
 
@@ -97,8 +117,29 @@ export default function SettingsPage() {
 
   const loadSettings = useCallback(async () => {
     try {
-      const data = await apiFetch<BusinessSettings>('/business/settings');
+      const [data, rel] = await Promise.all([
+        apiFetch<BusinessSettings>('/business/settings'),
+        apiFetch<{
+          latestVersion: string;
+          minVersion: string | null;
+          apkUrl: string | null;
+          releaseNotes: string | null;
+          forceUpdate: boolean;
+          updatedAt: string | null;
+        }>('/business/app-release').catch(() => null),
+      ]);
       setSettings(data);
+      if (rel) {
+        setAppRelease((prev) => ({
+          ...prev,
+          latestVersion: rel.latestVersion || '0.1.0',
+          minVersion: rel.minVersion ?? '',
+          apkUrl: rel.apkUrl ?? '',
+          releaseNotes: rel.releaseNotes ?? '',
+          forceUpdate: Boolean(rel.forceUpdate),
+          updatedAt: rel.updatedAt ?? null,
+        }));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load settings');
     }
@@ -292,6 +333,17 @@ export default function SettingsPage() {
         >
           General &amp; Inventory
         </button>
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => setTab('app_update')}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+              tab === 'app_update' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Mobile App Updates
+          </button>
+        )}
         {canManage && (
           <button
             type="button"
@@ -773,6 +825,169 @@ export default function SettingsPage() {
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'app_update' && canManage && (
+        <div className="max-w-2xl space-y-5">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setReleaseSaving(true);
+              setError(null);
+              setMessage(null);
+              try {
+                const res = await apiFetch<{
+                  latestVersion: string;
+                  minVersion: string | null;
+                  apkUrl: string | null;
+                  releaseNotes: string | null;
+                  forceUpdate: boolean;
+                  updatedAt: string | null;
+                }>('/business/app-release', {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    latestVersion: appRelease.latestVersion.trim(),
+                    minVersion: appRelease.minVersion.trim() || null,
+                    apkUrl: appRelease.apkUrl.trim() || null,
+                    releaseNotes: appRelease.releaseNotes.trim() || null,
+                    forceUpdate: appRelease.forceUpdate,
+                    notifyAllUsers: appRelease.notifyAllUsers,
+                  }),
+                });
+                setAppRelease((prev) => ({
+                  ...prev,
+                  updatedAt: res.updatedAt ?? prev.updatedAt,
+                }));
+                setMessage(
+                  appRelease.notifyAllUsers
+                    ? `Mobile app release v${res.latestVersion} saved & update alert pushed to all staff.`
+                    : `Mobile app release v${res.latestVersion} saved.`,
+                );
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to save app release');
+              } finally {
+                setReleaseSaving(false);
+              }
+            }}
+            className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+          >
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                Android APK Release &amp; Force Update
+              </h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Publish a new APK version link here. Staff mobile apps check this on launch and
+                display an instant Update Popup.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Latest App Version (e.g. 0.2.0)
+                </label>
+                <input
+                  value={appRelease.latestVersion}
+                  onChange={(e) =>
+                    setAppRelease((p) => ({ ...p, latestVersion: e.target.value }))
+                  }
+                  placeholder="0.2.0"
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Minimum Supported Version (Optional)
+                </label>
+                <input
+                  value={appRelease.minVersion}
+                  onChange={(e) => setAppRelease((p) => ({ ...p, minVersion: e.target.value }))}
+                  placeholder="0.1.0"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Direct Android APK Download URL
+              </label>
+              <input
+                type="url"
+                value={appRelease.apkUrl}
+                onChange={(e) => setAppRelease((p) => ({ ...p, apkUrl: e.target.value }))}
+                placeholder="https://drive.google.com/... or https://your-domain.com/dgyard.apk"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Release Notes (What&apos;s New)
+              </label>
+              <textarea
+                rows={2}
+                value={appRelease.releaseNotes}
+                onChange={(e) => setAppRelease((p) => ({ ...p, releaseNotes: e.target.value }))}
+                placeholder="e.g. Faster billing, push notifications & smooth animations."
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="space-y-2 pt-1 text-xs">
+              <label className="flex items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={appRelease.forceUpdate}
+                  onChange={(e) =>
+                    setAppRelease((p) => ({ ...p, forceUpdate: e.target.checked }))
+                  }
+                />
+                Require mandatory update (hide Skip button on older builds)
+              </label>
+              <label className="flex items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={appRelease.notifyAllUsers}
+                  onChange={(e) =>
+                    setAppRelease((p) => ({ ...p, notifyAllUsers: e.target.checked }))
+                  }
+                />
+                Send Push Notification alert to all staff phones when saved
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-[11px] text-slate-500">
+                {appRelease.updatedAt
+                  ? `Last published: ${new Date(appRelease.updatedAt).toLocaleString('en-IN')}`
+                  : 'No custom APK release published yet'}
+              </span>
+              <button
+                type="submit"
+                disabled={releaseSaving}
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {releaseSaving ? 'Publishing...' : 'Publish App Release'}
+              </button>
+            </div>
+          </form>
+
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 text-xs text-slate-700">
+            <div className="font-bold text-indigo-900">
+              Silent OTA Updates (`expo-updates` Enabled)
+            </div>
+            <p className="mt-1 leading-relaxed text-slate-600">
+              For UI tweaks and JavaScript fixes without changing native plugins, run{' '}
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-indigo-800">
+                eas update --branch preview
+              </code>{' '}
+              inside <code className="font-mono">apps/mobile</code> to push instant over-the-air
+              updates automatically when staff open the app.
+            </p>
           </div>
         </div>
       )}

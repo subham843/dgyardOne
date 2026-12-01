@@ -3,6 +3,13 @@
     "name": "D.G.Yard One",
     "slug": "dgyard-cosmetic-erp",
     "version": "0.1.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
@@ -18,6 +25,7 @@
     "plugins": [
       "expo-secure-store",
       "expo-sqlite",
+      "expo-updates",
       [
         "expo-notifications",
         {

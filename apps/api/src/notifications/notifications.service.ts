@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { UserRoleCode } from '@dgyard/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -97,6 +97,81 @@ export class NotificationsService {
       console.warn('Non-blocking role notification failed:', err);
       return { count: 0 };
     }
+  }
+
+  async sendCustomNotification(params: {
+    businessId: string;
+    audience: 'ALL' | 'ROLES' | 'MEMBERS';
+    roleCodes?: UserRoleCode[];
+    memberIds?: string[];
+    title: string;
+    body: string;
+    targetScreen?: string | null;
+  }) {
+    let recipientIds: string[] = [];
+
+    if (params.audience === 'ALL') {
+      const members = await this.prisma.businessMember.findMany({
+        where: { businessId: params.businessId, isActive: true },
+        select: { id: true },
+      });
+      recipientIds = members.map((m) => m.id);
+    } else if (params.audience === 'ROLES') {
+      if (!params.roleCodes || params.roleCodes.length === 0) {
+        throw new BadRequestException('Select at least one role to notify');
+      }
+      const members = await this.prisma.businessMember.findMany({
+        where: {
+          businessId: params.businessId,
+          isActive: true,
+          role: { code: { in: params.roleCodes } },
+        },
+        select: { id: true },
+      });
+      recipientIds = members.map((m) => m.id);
+    } else {
+      if (!params.memberIds || params.memberIds.length === 0) {
+        throw new BadRequestException('Select at least one staff member to notify');
+      }
+      const members = await this.prisma.businessMember.findMany({
+        where: {
+          businessId: params.businessId,
+          isActive: true,
+          id: { in: params.memberIds },
+        },
+        select: { id: true },
+      });
+      recipientIds = members.map((m) => m.id);
+    }
+
+    const uniqueIds = Array.from(new Set(recipientIds));
+    if (uniqueIds.length === 0) {
+      throw new BadRequestException('No matching active staff members found');
+    }
+
+    const cleanTitle = params.title.trim();
+    const cleanBody = params.body.trim();
+    const cleanTarget = params.targetScreen || null;
+
+    await this.prisma.notification.createMany({
+      data: uniqueIds.map((memberId) => ({
+        businessId: params.businessId,
+        memberId,
+        eventType: 'CUSTOM_ANNOUNCEMENT',
+        title: cleanTitle,
+        body: cleanBody,
+        targetScreen: cleanTarget,
+      })),
+    });
+
+    void this.pushToMembers(params.businessId, uniqueIds, {
+      title: cleanTitle,
+      body: cleanBody,
+      eventType: 'CUSTOM_ANNOUNCEMENT',
+      targetScreen: cleanTarget,
+    });
+
+    return { sentCount: uniqueIds.length };
   }
 
   async registerPushToken(params: {

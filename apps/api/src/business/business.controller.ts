@@ -53,6 +53,15 @@ const restoreBackupSchema = z.object({
   backup: z.record(z.string(), z.unknown()),
 });
 
+const appReleaseSchema = z.object({
+  latestVersion: z.string().min(1).max(30),
+  minVersion: z.string().max(30).nullable().optional(),
+  apkUrl: z.string().url().or(z.literal('')).nullable().optional(),
+  releaseNotes: z.string().max(500).nullable().optional(),
+  forceUpdate: z.boolean().optional(),
+  notifyAllUsers: z.boolean().optional(),
+});
+
 @Controller('business')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class BusinessController {
@@ -103,6 +112,21 @@ export class BusinessController {
   @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
   exportBackup(@CurrentUser() user: AuthenticatedUser) {
     return this.businessService.exportBackup(user.businessId, user.memberId);
+  }
+
+  @Get('app-release')
+  getAppRelease(@CurrentUser() user: AuthenticatedUser) {
+    return this.businessService.getAppRelease(user.businessId);
+  }
+
+  @Patch('app-release')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  updateAppRelease(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(appReleaseSchema))
+    body: z.infer<typeof appReleaseSchema>,
+  ) {
+    return this.businessService.updateAppRelease(user.businessId, user.memberId, body);
   }
 
   @Post('restore')

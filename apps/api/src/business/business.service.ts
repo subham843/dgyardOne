@@ -3,16 +3,19 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import type { AccountType } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
+import type { AccountType, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class BusinessService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   async getPreferences(businessId: string) {
@@ -500,5 +503,87 @@ export class BusinessService {
     });
 
     return { mode: 'MERGE', summary, restored };
+  }
+
+  async getAppRelease(businessId: string) {
+    const setting = await this.prisma.appSetting.findUnique({
+      where: { businessId_key: { businessId, key: 'MOBILE_APP_RELEASE' } },
+    });
+    if (!setting) {
+      return {
+        latestVersion: '0.1.0',
+        minVersion: null,
+        apkUrl: null,
+        releaseNotes: null,
+        forceUpdate: false,
+        updatedAt: null,
+      };
+    }
+    const val = (setting.value ?? {}) as Record<string, unknown>;
+    return {
+      latestVersion: typeof val.latestVersion === 'string' ? val.latestVersion : '0.1.0',
+      minVersion: typeof val.minVersion === 'string' ? val.minVersion : null,
+      apkUrl: typeof val.apkUrl === 'string' ? val.apkUrl : null,
+      releaseNotes: typeof val.releaseNotes === 'string' ? val.releaseNotes : null,
+      forceUpdate: Boolean(val.forceUpdate),
+      updatedAt: setting.updatedAt,
+    };
+  }
+
+  async updateAppRelease(
+    businessId: string,
+    actorMemberId: string,
+    input: {
+      latestVersion: string;
+      minVersion?: string | null;
+      apkUrl?: string | null;
+      releaseNotes?: string | null;
+      forceUpdate?: boolean;
+      notifyAllUsers?: boolean;
+    },
+  ) {
+    const payload: Prisma.InputJsonObject = {
+      latestVersion: input.latestVersion.trim(),
+      minVersion: input.minVersion?.trim() || null,
+      apkUrl: input.apkUrl?.trim() || null,
+      releaseNotes: input.releaseNotes?.trim() || null,
+      forceUpdate: Boolean(input.forceUpdate),
+    };
+
+    const saved = await this.prisma.appSetting.upsert({
+      where: { businessId_key: { businessId, key: 'MOBILE_APP_RELEASE' } },
+      create: { businessId, key: 'MOBILE_APP_RELEASE', value: payload },
+      update: { value: payload },
+    });
+
+    await this.auditService.record({
+      businessId,
+      memberId: actorMemberId,
+      action: 'MOBILE_APP_RELEASE_UPDATED',
+      entityType: 'AppSetting',
+      entityId: saved.id,
+      newValues: { ...payload },
+    });
+
+    if (input.notifyAllUsers) {
+      void this.notificationsService?.sendCustomNotification({
+        businessId,
+        audience: 'ALL',
+        title: `App Update Available • v${payload.latestVersion}`,
+        body:
+          (payload.releaseNotes as string | null) ||
+          `A new version (v${payload.latestVersion}) of D.G.Yard One is ready. Open Settings or Update prompt to install.`,
+        targetScreen: 'settings',
+      });
+    }
+
+    return {
+      latestVersion: payload.latestVersion as string,
+      minVersion: payload.minVersion as string | null,
+      apkUrl: payload.apkUrl as string | null,
+      releaseNotes: payload.releaseNotes as string | null,
+      forceUpdate: Boolean(payload.forceUpdate),
+      updatedAt: saved.updatedAt,
+    };
   }
 }
