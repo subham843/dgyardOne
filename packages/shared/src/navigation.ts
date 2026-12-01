@@ -161,13 +161,6 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
     anyOfPermissions: [PERMISSIONS.DELIVERY_VIEW],
   },
   {
-    key: 'notifications',
-    label: 'Notifications',
-    href: '/notifications',
-    group: 'TEAM',
-    anyOfPermissions: [PERMISSIONS.DASHBOARD_VIEW],
-  },
-  {
     key: 'settings',
     label: 'Settings',
     href: '/settings',

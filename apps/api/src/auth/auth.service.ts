@@ -1,11 +1,12 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import type { PermissionCode, UserRoleCode } from '@dgyard/shared';
-import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
 import {
   assertLoginAllowed,
   clearFailedLogins,
@@ -27,6 +28,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly auditService: AuditService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private hashToken(token: string): string {
@@ -99,6 +101,16 @@ export class AuthService {
       entityId: profile.id,
       ipAddress: input.ipAddress,
     });
+
+    if (membership.role.code !== 'OWNER') {
+      const platformLabel = input.platform?.trim() || input.deviceName?.trim() || 'App';
+      void this.notificationsService?.notifySafe({
+        businessId: membership.businessId,
+        eventType: 'STAFF_LOGIN',
+        title: `Staff Login • ${profile.fullName}`,
+        body: `${profile.fullName} (${membership.role.name}) logged in via ${platformLabel}.`,
+      });
+    }
 
     const permissions = membership.role.rolePermissions.map(
       (rp) => rp.permission.code as PermissionCode,

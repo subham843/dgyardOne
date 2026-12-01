@@ -131,7 +131,26 @@ export default function App() {
     lastSyncAt: null,
   });
   const [syncing, setSyncing] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const syncInFlight = useRef(false);
+
+  const refreshUnreadNotifications = useCallback(
+    async (targetUser?: MobileSessionUser | null) => {
+      const activeUser = targetUser ?? user;
+      if (!activeUser || !online || isOfflineToken) return;
+      try {
+        const rows = await mobileApiFetch<Array<{ id: string; readAt: string | null }>>(
+          '/notifications',
+        );
+        if (Array.isArray(rows)) {
+          setUnreadCount(rows.filter((n) => !n.readAt).length);
+        }
+      } catch {
+        // Ignore transient network errors for background badge polling
+      }
+    },
+    [user, online, isOfflineToken],
+  );
 
   const navigateTo = useCallback((next: MobileModuleKey) => {
     setActiveModule((curr) => {
@@ -289,11 +308,19 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
+    void refreshUnreadNotifications(user);
     const timer = setInterval(() => {
       void refreshAttendanceGate(user, false);
-    }, 60_000);
+      void refreshUnreadNotifications(user);
+    }, 30_000);
     return () => clearInterval(timer);
-  }, [user, refreshAttendanceGate]);
+  }, [user, refreshAttendanceGate, refreshUnreadNotifications]);
+
+  useEffect(() => {
+    if (user && activeModule !== 'notifications') {
+      void refreshUnreadNotifications(user);
+    }
+  }, [user, activeModule, refreshUnreadNotifications]);
 
   // Continuous live GPS tracking from Check-In until Check-Out
   useEffect(() => {
@@ -482,6 +509,24 @@ export default function App() {
             </Text>
           </View>
         </View>
+
+        <TouchableOpacity
+          onPress={() => navigateTo('notifications')}
+          style={[
+            styles.bellBtn,
+            activeModule === 'notifications' && styles.bellBtnActive,
+          ]}
+          accessibilityLabel="Open Notifications"
+        >
+          <Text style={styles.bellIcon}>🔔</Text>
+          {unreadCount > 0 && (
+            <View style={styles.bellBadge}>
+              <Text style={styles.bellBadgeTxt}>
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
 
         <TouchableOpacity
           onPress={() => {
@@ -734,6 +779,35 @@ const styles = StyleSheet.create({
   },
   syncDot: { width: 7, height: 7, borderRadius: 4 },
   syncPillText: { fontSize: 11, fontWeight: '800' },
+  bellBtn: {
+    position: 'relative',
+    width: 36,
+    height: 34,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBtnActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
+  },
+  bellIcon: { fontSize: 16 },
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: COLORS.rose,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadgeTxt: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
   body: { flex: 1 },
   toastWrap: {
     position: 'absolute',

@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { OrderStatus, type Prisma } from '@prisma/client';
 import { calculateLineTotals, PERMISSIONS } from '@dgyard/shared';
@@ -10,6 +11,7 @@ import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { SequenceService } from '../common/services/sequence.service';
 import { allocateFefoBatches } from '../inventory/fefo-allocator';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -18,6 +20,7 @@ export class SalesService {
     private readonly prisma: PrismaService,
     private readonly sequenceService: SequenceService,
     private readonly auditService: AuditService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async resolveBranchId(businessId: string, preferred?: string | null): Promise<string> {
@@ -352,6 +355,13 @@ export class SalesService {
         salesOrderId: input.salesOrderId ?? null,
         totalAmount,
       },
+    });
+
+    void this.notificationsService?.notifySafe({
+      businessId: user.businessId,
+      eventType: 'SALES_INVOICE_CREATED',
+      title: `New Sales Bill • ${invoice.invoiceNumber}`,
+      body: `${dealer.shopName} billed ₹${Number(totalAmount).toFixed(2)} by ${user.fullName || 'Staff'}.`,
     });
 
     return invoice;

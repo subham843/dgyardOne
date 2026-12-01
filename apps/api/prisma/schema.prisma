@@ -1081,10 +1081,14 @@ model Delivery {
   businessId       String         @map("business_id") @db.Uuid
   salesInvoiceId   String         @map("sales_invoice_id") @db.Uuid
   assignedStaffId  String?        @map("assigned_staff_id") @db.Uuid
+  deliveryMode     String         @default("STAFF_DELIVERY") @map("delivery_mode")
   status           DeliveryStatus @default(PENDING_DELIVERY)
   dispatchedAt     DateTime?      @map("dispatched_at")
   deliveredAt      DateTime?      @map("delivered_at")
   proofStorageKey  String?        @map("proof_storage_key")
+  transportName    String?        @map("transport_name")
+  trackingNumber   String?        @map("tracking_number")
+  receiverName     String?        @map("receiver_name")
   remarks          String?
   createdAt        DateTime       @default(now()) @map("created_at")
   updatedAt        DateTime       @updatedAt @map("updated_at")

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PaymentMode, type Prisma } from '@prisma/client';
 import {
@@ -15,6 +16,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentScannerService } from '../common/services/document-scanner.service';
 import { SequenceService } from '../common/services/sequence.service';
 import { allocateFefoBatches } from '../inventory/fefo-allocator';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -24,6 +26,7 @@ export class PurchasesService {
     private readonly sequenceService: SequenceService,
     private readonly auditService: AuditService,
     private readonly scanner: DocumentScannerService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async resolveBranchId(businessId: string, preferred?: string | null): Promise<string> {
@@ -679,6 +682,13 @@ export class PurchasesService {
         supplierInvoiceNumber: bill.supplierInvoiceNumber,
         totalAmount,
       },
+    });
+
+    void this.notificationsService?.notifySafe({
+      businessId,
+      eventType: 'PURCHASE_BILL_CREATED',
+      title: `Purchase Bill • ${bill.billNumber}`,
+      body: `Supplier invoice ${bill.supplierInvoiceNumber || bill.billNumber} posted for ₹${Number(totalAmount).toFixed(2)}.`,
     });
 
     return bill;

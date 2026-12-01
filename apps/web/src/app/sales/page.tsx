@@ -1,7 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { calculateLineTotals } from '@dgyard/shared';
+import {
+  calculateLineTotals,
+  DELIVERY_MODES,
+  DELIVERY_STATUSES,
+  PERMISSIONS,
+  type DeliveryMode,
+  type DeliveryStatus,
+} from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { InvoicePrintView } from '@/components/invoice-print-view';
 import {
@@ -152,9 +159,28 @@ export default function SalesPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
   const [approvedOrders, setApprovedOrders] = useState<ApprovedOrder[]>([]);
+  const [staffList, setStaffList] = useState<
+    Array<{ id: string; roleCode?: string; profile: { fullName: string; mobile?: string } }>
+  >([]);
   const [printInvoice, setPrintInvoice] = useState<SalesInvoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  // Post-Sale Delivery Assignment Popup
+  const [deliveryModal, setDeliveryModal] = useState<{
+    invoiceId: string;
+    invoiceNumber: string;
+    dealerName: string;
+    totalAmount: number;
+  } | null>(null);
+  const [delivMode, setDelivMode] = useState<DeliveryMode>('STAFF_DELIVERY');
+  const [delivStaffId, setDelivStaffId] = useState('');
+  const [delivStatus, setDelivStatus] = useState<DeliveryStatus>('ASSIGNED');
+  const [delivTransport, setDelivTransport] = useState('');
+  const [delivTracking, setDelivTracking] = useState('');
+  const [delivReceiver, setDelivReceiver] = useState('');
+  const [delivRemarks, setDelivRemarks] = useState('');
+  const [delivSaving, setDelivSaving] = useState(false);
 
   // Quick Master Modals state
   const [dealerModal, setDealerModal] = useState<QuickDealerInitial | null>(null);
@@ -198,20 +224,28 @@ export default function SalesPage() {
     if (cDlr) setDealers(cDlr);
     if (cProd) setProducts(cProd);
     try {
-      const [invRows, retRows, dealerRows, prodRows, gdnRows, ordRes, prefs] = await Promise.all([
-        apiFetch<SalesInvoice[]>('/sales/invoices'),
-        apiFetch<SalesReturnRow[]>('/sales/returns'),
-        apiFetch<Dealer[]>('/dealers'),
-        apiFetch<Product[]>('/masters/products?activeOnly=true'),
-        apiFetch<Godown[]>('/inventory/godowns'),
-        apiFetch<{ orders: ApprovedOrder[] }>('/orders?status=APPROVED'),
-        apiFetch<InvoiceBusinessProfile & { enableBatchNumber: boolean }>('/business/preferences'),
-      ]);
+      const canViewStaff = user?.permissions.includes(PERMISSIONS.STAFF_VIEW) ?? false;
+      const [invRows, retRows, dealerRows, prodRows, gdnRows, ordRes, prefs, stRows] =
+        await Promise.all([
+          apiFetch<SalesInvoice[]>('/sales/invoices'),
+          apiFetch<SalesReturnRow[]>('/sales/returns'),
+          apiFetch<Dealer[]>('/dealers'),
+          apiFetch<Product[]>('/masters/products?activeOnly=true'),
+          apiFetch<Godown[]>('/inventory/godowns'),
+          apiFetch<{ orders: ApprovedOrder[] }>('/orders?status=APPROVED'),
+          apiFetch<InvoiceBusinessProfile & { enableBatchNumber: boolean }>('/business/preferences'),
+          canViewStaff
+            ? apiFetch<
+                Array<{ id: string; roleCode?: string; profile: { fullName: string; mobile?: string } }>
+              >('/staff').catch(() => [])
+            : Promise.resolve([]),
+        ]);
       setInvoices(invRows);
       setReturnsList(retRows);
       setDealers(dealerRows);
       setProducts(prodRows);
       setGodowns(gdnRows);
+      setStaffList(Array.isArray(stRows) ? stRows : []);
       setEnableBatchNumber(Boolean(prefs?.enableBatchNumber));
       if (prefs) setBusinessProfile(prefs);
       if (!godownId && gdnRows[0]) setGodownId(gdnRows[0].id);
@@ -232,6 +266,9 @@ export default function SalesPage() {
     () =>
       dealers.map((d) => ({
         value: d.id,
+        label: d.shopName,
+        sublabel: `${d.mobile} • Due ₹${d.outstanding.toFixed(0)}`,
+        keywords: `${d.name} ${d.gstin ?? ''}`,
         label: d.shopName || d.name || 'Dealer',
         sublabel: `${d.mobile || ''} • Due ₹${Number(d.outstanding ?? 0).toFixed(0)}`,
         keywords: `${d.name || ''} ${d.gstin ?? ''}`,
@@ -244,6 +281,8 @@ export default function SalesPage() {
       products.map((p) => ({
         value: p.id,
         label: p.name,
+        sublabel: `Stk: ${p.currentStock} • ₹${(p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice).toFixed(0)}`,
+        keywords: `${p.sku} ${p.hsnCode ?? ''}`,
         sublabel: `Stk: ${Number(p.currentStock ?? 0)} • ₹${Number(
           Number(p.dealerPrice ?? 0) > 0 ? p.dealerPrice : p.sellingPrice ?? 0,
         ).toFixed(0)}`,
@@ -397,8 +436,23 @@ export default function SalesPage() {
         setSuccess(
           paidVal > 0
             ? `Invoice ${res.data.invoiceNumber} created & ₹${paidVal.toFixed(0)} (${collectMode}) received.`
-            : `Invoice ${res.data.invoiceNumber} created, stock updated & delivery queued.`,
+            : `Invoice ${res.data.invoiceNumber} created, stock updated & ready for dispatch.`,
         );
+        if (res.data?.id) {
+          setDelivMode('STAFF_DELIVERY');
+          setDelivStaffId(staffList[0]?.id ?? '');
+          setDelivStatus(staffList[0]?.id ? 'ASSIGNED' : 'PENDING_DELIVERY');
+          setDelivTransport('');
+          setDelivTracking('');
+          setDelivReceiver(partyName);
+          setDelivRemarks('');
+          setDeliveryModal({
+            invoiceId: res.data.id,
+            invoiceNumber: res.data.invoiceNumber,
+            dealerName: partyName,
+            totalAmount: Number(res.data.totalAmount || 0),
+          });
+        }
         await loadAll();
       }
     } catch (err) {
@@ -416,6 +470,7 @@ export default function SalesPage() {
     collectMode,
     collectAmount,
     dealers,
+    staffList,
     loadAll,
   ]);
 
@@ -674,6 +729,7 @@ export default function SalesPage() {
               </div>
               {selectedDealer && (
                 <div className="mt-1 text-xs font-semibold text-amber-700">
+                  Due Balance: ₹{selectedDealer.outstanding.toFixed(2)}
                   Due Balance: ₹{Number(selectedDealer.outstanding ?? 0).toFixed(2)}
                 </div>
               )}
@@ -1004,6 +1060,8 @@ export default function SalesPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
+                    <div className="font-medium text-slate-900">{inv.dealer.shopName}</div>
+                    <div className="text-xs text-slate-500">{inv.dealer.mobile}</div>
                     <div className="font-medium text-slate-900">{inv.dealer?.shopName ?? 'Customer'}</div>
                     <div className="text-xs text-slate-500">{inv.dealer?.mobile ?? ''}</div>
                   </td>
@@ -1011,17 +1069,21 @@ export default function SalesPage() {
                     {new Date(inv.invoiceDate).toLocaleDateString('en-IN')}
                   </td>
                   <td className="px-4 py-3 text-right font-semibold">
+                    ₹{inv.totalAmount.toFixed(2)}
                     ₹{Number(inv.totalAmount ?? 0).toFixed(2)}
                     {(inv.returnedAmount ?? 0) > 0 && (
                       <div className="text-[11px] font-medium text-rose-700">
+                        Ret: -₹{(inv.returnedAmount ?? 0).toFixed(2)}
                         Ret: -₹{Number(inv.returnedAmount ?? 0).toFixed(2)}
                       </div>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right text-emerald-700">
+                    ₹{inv.paidAmount.toFixed(2)}
                     ₹{Number(inv.paidAmount ?? 0).toFixed(2)}
                   </td>
                   <td className="px-4 py-3 text-right font-semibold text-amber-700">
+                    ₹{inv.balanceAmount.toFixed(2)}
                     ₹{Number(inv.balanceAmount ?? 0).toFixed(2)}
                   </td>
                   <td className="px-4 py-3 text-xs font-medium">{inv.status}</td>
@@ -1563,6 +1625,219 @@ export default function SalesPage() {
             void loadAll();
           }}
         />
+      )}
+
+      {deliveryModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          onClick={() => setDeliveryModal(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl animate-ios-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Assign Delivery • {deliveryModal.invoiceNumber}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {deliveryModal.dealerName} • ₹{Number(deliveryModal.totalAmount || 0).toFixed(2)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeliveryModal(null)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
+              >
+                Skip
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3.5">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Select Delivery Option
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {DELIVERY_MODES.map((m) => {
+                    const labels: Record<DeliveryMode, string> = {
+                      STAFF_DELIVERY: 'Staff Delivery',
+                      SELF_PICKUP: 'Self Pickup',
+                      TRANSPORT: 'Transport / LR',
+                    };
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          setDelivMode(m);
+                          if (m === 'SELF_PICKUP') setDelivStatus('DELIVERED');
+                          else if (m === 'TRANSPORT') setDelivStatus('DISPATCHED');
+                          else setDelivStatus(delivStaffId ? 'ASSIGNED' : 'PENDING_DELIVERY');
+                        }}
+                        className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
+                          delivMode === m
+                            ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {labels[m]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {delivMode === 'STAFF_DELIVERY' && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Assign Delivery Staff
+                  </label>
+                  <select
+                    value={delivStaffId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDelivStaffId(val);
+                      if (val && delivStatus === 'PENDING_DELIVERY') setDelivStatus('ASSIGNED');
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="">-- Select Staff Member --</option>
+                    {staffList.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.profile.fullName}
+                        {st.roleCode ? ` (${st.roleCode.replaceAll('_', ' ')})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {delivMode === 'SELF_PICKUP' && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Picked Up By (Customer / Representative)
+                  </label>
+                  <input
+                    value={delivReceiver}
+                    onChange={(e) => setDelivReceiver(e.target.value)}
+                    placeholder="Customer name"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              )}
+
+              {delivMode === 'TRANSPORT' && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Transporter / Courier Name
+                    </label>
+                    <input
+                      value={delivTransport}
+                      onChange={(e) => setDelivTransport(e.target.value)}
+                      placeholder="e.g. VRL / DTDC / Auto"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      LR / Tracking Number
+                    </label>
+                    <input
+                      value={delivTracking}
+                      onChange={(e) => setDelivTracking(e.target.value)}
+                      placeholder="Optional LR No."
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Delivery Status
+                  </label>
+                  <select
+                    value={delivStatus}
+                    onChange={(e) => setDelivStatus(e.target.value as DeliveryStatus)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {DELIVERY_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s.replaceAll('_', ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Delivery Note / Remarks
+                  </label>
+                  <input
+                    value={delivRemarks}
+                    onChange={(e) => setDelivRemarks(e.target.value)}
+                    placeholder="Optional note..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeliveryModal(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Decide Later
+              </button>
+              <button
+                type="button"
+                disabled={delivSaving}
+                onClick={async () => {
+                  setDelivSaving(true);
+                  setError(null);
+                  try {
+                    await apiFetch(`/deliveries/by-invoice/${deliveryModal.invoiceId}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        deliveryMode: delivMode,
+                        assignedStaffId: delivMode === 'STAFF_DELIVERY' ? delivStaffId || null : null,
+                        status: delivStatus,
+                        transportName: delivMode === 'TRANSPORT' ? delivTransport || null : null,
+                        trackingNumber: delivMode === 'TRANSPORT' ? delivTracking || null : null,
+                        receiverName: delivMode === 'SELF_PICKUP' ? delivReceiver || null : null,
+                        remarks: delivRemarks || null,
+                      }),
+                    });
+                    const modeLabel =
+                      delivMode === 'SELF_PICKUP'
+                        ? 'Self Pickup'
+                        : delivMode === 'TRANSPORT'
+                          ? `Transport (${delivTransport || 'Dispatched'})`
+                          : 'Staff Delivery';
+                    setSuccess(
+                      `Invoice ${deliveryModal.invoiceNumber} • ${modeLabel} (${delivStatus.replaceAll('_', ' ')}) saved.`,
+                    );
+                    setDeliveryModal(null);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error ? err.message : 'Failed to save delivery assignment',
+                    );
+                  } finally {
+                    setDelivSaving(false);
+                  }
+                }}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {delivSaving ? 'Saving...' : 'Save Delivery Option'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </ErpShell>
   );

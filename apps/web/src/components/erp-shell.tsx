@@ -43,6 +43,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  apiFetch,
   isOfflineSessionToken,
   pullWebLocalSnapshot,
   syncPendingWebQueue,
@@ -118,6 +119,73 @@ export function ErpShell({
   const [offlineAuthNotice, setOfflineAuthNotice] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
+  const [bellOpen, setBellOpen] = useState(false);
+  const [notifications, setNotifications] = useState<
+    Array<{
+      id: string;
+      eventType: string;
+      title: string;
+      body: string;
+      readAt: string | null;
+      createdAt: string;
+    }>
+  >([]);
+
+  const loadNotifications = React.useCallback(async () => {
+    if (!user || isOfflineSessionToken()) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    try {
+      const rows = await apiFetch<
+        Array<{
+          id: string;
+          eventType: string;
+          title: string;
+          body: string;
+          readAt: string | null;
+          createdAt: string;
+        }>
+      >('/notifications');
+      setNotifications(Array.isArray(rows) ? rows : []);
+    } catch {
+      // Ignore background notification fetch failures
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    void loadNotifications();
+    const timer = window.setInterval(() => {
+      void loadNotifications();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [user, loadNotifications]);
+
+  useEffect(() => {
+    if (bellOpen) void loadNotifications();
+  }, [bellOpen, loadNotifications]);
+
+  const unreadCount = notifications.filter((n) => !n.readAt).length;
+
+  async function markNotificationRead(id: string) {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)),
+    );
+    try {
+      await apiFetch(`/notifications/${id}/read`, { method: 'PATCH' });
+    } catch {
+      // Ignore transient failure
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    const now = new Date().toISOString();
+    setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? now })));
+    try {
+      await apiFetch('/notifications/mark-all-read', { method: 'POST' });
+    } catch {
+      // Ignore transient failure
+    }
+  }
 
   const refreshSyncState = React.useCallback(() => {
     setSyncQueue(getWebSyncQueue());
@@ -414,6 +482,93 @@ export function ErpShell({
                 <span>New Bill</span>
               </Link>
             )}
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setBellOpen((prev) => !prev)}
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 shadow-sm hover:border-indigo-300 hover:text-indigo-600"
+                aria-label="Notifications"
+                title="Activity Notifications"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white shadow-sm">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {bellOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setBellOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="absolute right-0 top-11 z-50 w-80 sm:w-96 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-ios-scale-in">
+                    <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">Notifications</div>
+                        <div className="text-[11px] text-slate-500">
+                          {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
+                        </div>
+                      </div>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void markAllNotificationsRead()}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+                      {notifications.length === 0 ? (
+                        <div className="px-4 py-8 text-center text-xs text-slate-500">
+                          No activity notifications yet.
+                        </div>
+                      ) : (
+                        notifications.slice(0, 12).map((n) => (
+                          <div
+                            key={n.id}
+                            onClick={() => {
+                              if (!n.readAt) void markNotificationRead(n.id);
+                            }}
+                            className={`cursor-pointer px-4 py-2.5 transition-colors hover:bg-slate-50 ${
+                              n.readAt ? 'bg-white' : 'bg-indigo-50/45'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="text-xs font-semibold text-slate-900">{n.title}</div>
+                              {!n.readAt && (
+                                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-indigo-600" />
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                              {n.body}
+                            </div>
+                            <div className="mt-1 text-[10px] text-slate-400">
+                              {new Date(n.createdAt).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-center">
+                      <Link
+                        href="/notifications"
+                        onClick={() => setBellOpen(false)}
+                        className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                      >
+                        View all notifications →
+                      </Link>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
 
             <div className="flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/90 p-1 pl-2.5 text-xs shadow-sm">
               <button

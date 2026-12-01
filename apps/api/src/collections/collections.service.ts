@@ -3,12 +3,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ChequeStatus, InvoiceStatus, PaymentMode, type Prisma } from '@prisma/client';
 import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { SequenceService } from '../common/services/sequence.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -17,6 +19,7 @@ export class CollectionsService {
     private readonly prisma: PrismaService,
     private readonly sequenceService: SequenceService,
     private readonly auditService: AuditService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async resolveBranchId(businessId: string, preferred?: string | null): Promise<string> {
@@ -290,6 +293,13 @@ export class CollectionsService {
         mode: payment.paymentMode,
         amount: input.amount,
       },
+    });
+
+    void this.notificationsService?.notifySafe({
+      businessId: user.businessId,
+      eventType: 'PAYMENT_COLLECTED',
+      title: `Payment Received • ${payment.receiptNumber}`,
+      body: `${dealer.shopName} paid ₹${Number(input.amount).toFixed(2)} via ${payment.paymentMode} (Collected by ${user.fullName || 'Staff'}).`,
     });
 
     return { ...payment, amount: Number(payment.amount), deduplicated: false };

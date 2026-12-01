@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { OrderSource, OrderStatus, type Prisma } from '@prisma/client';
 import {
@@ -14,6 +15,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { SequenceService } from '../common/services/sequence.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { canTransitionOrderStatus } from './order-workflow';
 
@@ -23,6 +25,7 @@ export class OrdersService {
     private readonly prisma: PrismaService,
     private readonly sequenceService: SequenceService,
     private readonly auditService: AuditService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async resolveBranchId(businessId: string, preferred?: string | null): Promise<string> {
@@ -220,6 +223,14 @@ export class OrdersService {
         status: order.status,
         totalAmount: Number(order.totalAmount),
       },
+    });
+
+    const staffName = order.bookedBy?.profile?.fullName || user.fullName || 'Staff';
+    void this.notificationsService?.notifySafe({
+      businessId: user.businessId,
+      eventType: 'ORDER_BOOKED',
+      title: `New Order • ${order.orderNumber}`,
+      body: `${staffName} booked ${order.dealer.shopName} for ₹${Number(order.totalAmount).toFixed(2)} (${order.orderSource.replaceAll('_', ' ')}).`,
     });
 
     return { ...order, deduplicated: false };
@@ -579,6 +590,13 @@ export class OrdersService {
       entityId: orderId,
       oldValues: { status: currentStatus },
       newValues: { status: nextStatus, remarks },
+    });
+
+    void this.notificationsService?.notifySafe({
+      businessId: user.businessId,
+      eventType: 'ORDER_STATUS_UPDATED',
+      title: `Order ${nextStatus.replaceAll('_', ' ')} • ${order.orderNumber}`,
+      body: `Order ${order.orderNumber} updated from ${currentStatus.replaceAll('_', ' ')} to ${nextStatus.replaceAll('_', ' ')} by ${user.fullName || 'Team'}.`,
     });
 
     return updated;

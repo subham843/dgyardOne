@@ -201,15 +201,6 @@ export function AppsLauncherScreen({
       visible: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE]),
     },
     {
-      key: 'notifications',
-      title: 'Notifications',
-      subtitle: 'Stock, Order & Pay Alerts',
-      badge: 'ALT',
-      bg: COLORS.amberSoft,
-      fg: COLORS.amber,
-      visible: true,
-    },
-    {
       key: 'settings',
       title: 'Settings, Logo & Sync',
       subtitle: `Logo, Page Size • ${pendingCount} Queued`,

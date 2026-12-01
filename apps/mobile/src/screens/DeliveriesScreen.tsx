@@ -1,138 +1,394 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import {
+  DELIVERY_MODES,
+  DELIVERY_STATUSES,
+  type DeliveryMode,
+  type DeliveryStatus,
+} from '@dgyard/shared';
 import { EmptyNotice, StatusPill } from '../components/IosUi';
 import { mobileApiFetch } from '../lib/api';
-import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
+import { COLORS, RADIUS, SHADOWS, commonStyles, formatInr } from '../lib/theme';
 
 interface DeliveryRow {
   id: string;
-  deliveryNumber: string;
-  status: string;
-  dispatchedAt: string | null;
-  deliveredAt: string | null;
+  invoiceId: string;
+  invoiceNumber: string;
+  invoiceAmount: number;
+  deliveryMode: DeliveryMode;
+  status: DeliveryStatus;
+  assignedStaffId: string | null;
+  assignedStaffName: string | null;
+  transportName: string | null;
+  trackingNumber: string | null;
+  receiverName: string | null;
   remarks: string | null;
-  salesInvoice: {
-    invoiceNumber: string;
-    totalAmount: number;
-    dealer: { shopName: string; mobile: string };
+  dealer: {
+    id: string;
+    shopName: string;
+    mobile: string;
   };
-  assignedTo?: { profile: { fullName: string } } | null;
 }
 
+interface StaffOption {
+  id: string;
+  profile: { fullName: string };
+}
+
+const MODE_LABELS: Record<DeliveryMode, string> = {
+  STAFF_DELIVERY: 'Staff Delivery',
+  SELF_PICKUP: 'Self Pickup',
+  TRANSPORT: 'Transport / LR',
+};
+
 export function DeliveriesScreen({ online }: { online: boolean }) {
-  const [rows, setRows] = useState<DeliveryRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [deliveries, setDeliveries] = useState<DeliveryRow[]>([]);
+  const [staff, setStaff] = useState<StaffOption[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+
+  const [editing, setEditing] = useState<DeliveryRow | null>(null);
+  const [modeDraft, setModeDraft] = useState<DeliveryMode>('STAFF_DELIVERY');
+  const [staffDraft, setStaffDraft] = useState('');
+  const [statusDraft, setStatusDraft] = useState<DeliveryStatus>('PENDING_DELIVERY');
+  const [transportDraft, setTransportDraft] = useState('');
+  const [trackingDraft, setTrackingDraft] = useState('');
+  const [receiverDraft, setReceiverDraft] = useState('');
+  const [remarksDraft, setRemarksDraft] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const loadDeliveries = useCallback(async () => {
-    if (!online) return;
+    if (!online) {
+      setLoading(false);
+      setError('Connect to internet to view live dispatch & delivery status.');
+      return;
+    }
     setLoading(true);
+    setError(null);
     try {
-      const data = await mobileApiFetch<DeliveryRow[]>('/deliveries');
-      setRows(data);
+      const [rows, stRows] = await Promise.all([
+        mobileApiFetch<DeliveryRow[]>('/deliveries'),
+        mobileApiFetch<StaffOption[]>('/staff').catch(() => []),
+      ]);
+      setDeliveries(Array.isArray(rows) ? rows : []);
+      setStaff(Array.isArray(stRows) ? stRows : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load deliveries');
     } finally {
       setLoading(false);
     }
-  }, [online]);
+  }, []);
 
   useEffect(() => {
     void loadDeliveries();
   }, [loadDeliveries]);
 
-  async function updateStatus(id: string, status: 'DISPATCHED' | 'IN_TRANSIT' | 'DELIVERED') {
+  async function patchDelivery(
+    id: string,
+    patch: {
+      deliveryMode?: DeliveryMode;
+      assignedStaffId?: string | null;
+      status?: DeliveryStatus;
+      transportName?: string | null;
+      trackingNumber?: string | null;
+      receiverName?: string | null;
+      remarks?: string | null;
+    },
+  ) {
     setError(null);
-    setSuccess(null);
     try {
       await mobileApiFetch(`/deliveries/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(patch),
       });
-      setSuccess(`Delivery status updated to ${status}.`);
       await loadDeliveries();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update delivery');
+      setError(err instanceof Error ? err.message : 'Unable to update delivery');
+    }
+  }
+
+  function openAssignModal(d: DeliveryRow) {
+    setEditing(d);
+    setModeDraft(d.deliveryMode || 'STAFF_DELIVERY');
+    setStaffDraft(d.assignedStaffId || '');
+    setStatusDraft(d.status);
+    setTransportDraft(d.transportName || '');
+    setTrackingDraft(d.trackingNumber || '');
+    setReceiverDraft(d.receiverName || d.dealer.shopName || '');
+    setRemarksDraft(d.remarks || '');
+  }
+
+  async function saveModal() {
+    if (!editing) return;
+    setSaving(true);
+    try {
+      await patchDelivery(editing.id, {
+        deliveryMode: modeDraft,
+        assignedStaffId: modeDraft === 'STAFF_DELIVERY' ? staffDraft || null : null,
+        status: statusDraft,
+        transportName: modeDraft === 'TRANSPORT' ? transportDraft || null : null,
+        trackingNumber: modeDraft === 'TRANSPORT' ? trackingDraft || null : null,
+        receiverName: modeDraft === 'SELF_PICKUP' ? receiverDraft || null : null,
+        remarks: remarksDraft || null,
+      });
+      setEditing(null);
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
-    <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      {error ? (
+    <ScrollView
+      style={commonStyles.screen}
+      contentContainerStyle={commonStyles.content}
+      refreshControl={
+        <RefreshControl refreshing={loading} onRefresh={() => void loadDeliveries()} />
+      }
+    >
+      {error && (
         <View style={commonStyles.errorBanner}>
           <Text style={commonStyles.errorText}>{error}</Text>
         </View>
-      ) : null}
-      {success ? (
-        <View style={commonStyles.successBanner}>
-          <Text style={commonStyles.successText}>{success}</Text>
-        </View>
-      ) : null}
+      )}
 
-      {loading ? (
-        <ActivityIndicator color={COLORS.primary} />
-      ) : rows.length === 0 ? (
+      {deliveries.length === 0 && !loading ? (
         <EmptyNotice
-          title="No deliveries queued"
-          subtitle={online ? 'Deliveries appear here once sales invoices are posted.' : 'Connect online to sync deliveries.'}
+          title="No deliveries scheduled"
+          subtitle="Sales invoice dispatches appear here."
         />
       ) : (
-        rows.map((d) => (
-          <View key={d.id} style={commonStyles.card}>
-            <View style={styles.rowBetween}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.dlvNo}>
-                  {d.deliveryNumber} • {d.salesInvoice.invoiceNumber}
-                </Text>
-                <Text style={styles.shop}>{d.salesInvoice.dealer.shopName}</Text>
-                <Text style={styles.sub}>
-                  {formatInr(d.salesInvoice.totalAmount)} • {d.assignedTo?.profile.fullName || 'Unassigned'}
-                </Text>
-                {d.deliveredAt ? (
-                  <Text style={styles.sub}>Delivered: {formatShortDate(d.deliveredAt)}</Text>
-                ) : null}
-              </View>
-              <StatusPill
-                label={d.status}
-                tone={
-                  d.status === 'DELIVERED'
-                    ? 'emerald'
-                    : d.status === 'IN_TRANSIT' || d.status === 'DISPATCHED'
-                      ? 'sky'
-                      : 'amber'
-                }
-              />
-            </View>
+        deliveries.map((d) => {
+          const mode = d.deliveryMode || 'STAFF_DELIVERY';
+          const statusTone =
+            d.status === 'DELIVERED'
+              ? 'emerald'
+              : d.status === 'FAILED' || d.status === 'RETURNED'
+                ? 'rose'
+                : d.status === 'OUT_FOR_DELIVERY' || d.status === 'DISPATCHED'
+                  ? 'sky'
+                  : 'amber';
 
-            {online && d.status !== 'DELIVERED' && d.status !== 'CANCELLED' && (
+          return (
+            <View key={d.id} style={commonStyles.card}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.dlvNo}>
+                    {d.invoiceNumber} • {MODE_LABELS[mode]}
+                  </Text>
+                  <Text style={styles.shop}>{d.dealer.shopName}</Text>
+                  <Text style={styles.sub}>
+                    {formatInr(d.invoiceAmount)} •{' '}
+                    {mode === 'STAFF_DELIVERY'
+                      ? `Staff: ${d.assignedStaffName || 'Unassigned'}`
+                      : mode === 'SELF_PICKUP'
+                        ? `Pickup: ${d.receiverName || 'Customer Counter'}`
+                        : `Transport: ${d.transportName || 'Courier'}${
+                            d.trackingNumber ? ` (${d.trackingNumber})` : ''
+                          }`}
+                  </Text>
+                  {d.remarks ? <Text style={styles.remarks}>{d.remarks}</Text> : null}
+                </View>
+                <StatusPill label={d.status.replaceAll('_', ' ')} tone={statusTone} />
+              </View>
+
               <View style={styles.actions}>
-                {d.status !== 'IN_TRANSIT' && (
+                <TouchableOpacity
+                  onPress={() => openAssignModal(d)}
+                  style={[styles.btn, { backgroundColor: COLORS.primarySoft }]}
+                >
+                  <Text style={[styles.btnTxt, { color: COLORS.primary }]}>Assign / Mode</Text>
+                </TouchableOpacity>
+                {d.status !== 'OUT_FOR_DELIVERY' && d.status !== 'DELIVERED' && (
                   <TouchableOpacity
-                    onPress={() => void updateStatus(d.id, 'IN_TRANSIT')}
+                    onPress={() => void patchDelivery(d.id, { status: 'OUT_FOR_DELIVERY' })}
                     style={[styles.btn, { backgroundColor: COLORS.skySoft }]}
                   >
-                    <Text style={[styles.btnTxt, { color: COLORS.sky }]}>Mark In Transit</Text>
+                    <Text style={[styles.btnTxt, { color: COLORS.sky }]}>Out for Delivery</Text>
                   </TouchableOpacity>
                 )}
+                {d.status !== 'DELIVERED' && (
+                  <TouchableOpacity
+                    onPress={() => void patchDelivery(d.id, { status: 'DELIVERED' })}
+                    style={[styles.btn, { backgroundColor: COLORS.emeraldSoft }]}
+                  >
+                    <Text style={[styles.btnTxt, { color: COLORS.emerald }]}>Delivered</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          );
+        })
+      )}
+
+      <Modal
+        visible={editing !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditing(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <Text style={styles.modalTitle}>
+                Dispatch Options • {editing?.invoiceNumber}
+              </Text>
+              <Text style={styles.modalSub}>
+                {editing?.dealer.shopName} • {formatInr(editing?.invoiceAmount ?? 0)}
+              </Text>
+
+              <Text style={commonStyles.label}>Delivery Option</Text>
+              <View style={styles.chipRow}>
+                {DELIVERY_MODES.map((m) => (
+                  <TouchableOpacity
+                    key={m}
+                    onPress={() => {
+                      setModeDraft(m);
+                      if (m === 'SELF_PICKUP') setStatusDraft('DELIVERED');
+                      else if (m === 'TRANSPORT' && statusDraft === 'PENDING_DELIVERY') {
+                        setStatusDraft('DISPATCHED');
+                      }
+                    }}
+                    style={[styles.chip, modeDraft === m && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipTxt, modeDraft === m && styles.chipTxtActive]}>
+                      {MODE_LABELS[m]}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {modeDraft === 'STAFF_DELIVERY' && (
+                <>
+                  <Text style={[commonStyles.label, { marginTop: 10 }]}>Assign Delivery Staff</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={styles.chipRow}>
+                      <TouchableOpacity
+                        onPress={() => setStaffDraft('')}
+                        style={[styles.chip, !staffDraft && styles.chipActive]}
+                      >
+                        <Text style={[styles.chipTxt, !staffDraft && styles.chipTxtActive]}>
+                          Unassigned
+                        </Text>
+                      </TouchableOpacity>
+                      {staff.map((st) => (
+                        <TouchableOpacity
+                          key={st.id}
+                          onPress={() => {
+                            setStaffDraft(st.id);
+                            if (statusDraft === 'PENDING_DELIVERY') setStatusDraft('ASSIGNED');
+                          }}
+                          style={[styles.chip, staffDraft === st.id && styles.chipActive]}
+                        >
+                          <Text
+                            style={[
+                              styles.chipTxt,
+                              staffDraft === st.id && styles.chipTxtActive,
+                            ]}
+                          >
+                            {st.profile.fullName}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </>
+              )}
+
+              {modeDraft === 'SELF_PICKUP' && (
+                <>
+                  <Text style={[commonStyles.label, { marginTop: 10 }]}>
+                    Receiver / Customer Name
+                  </Text>
+                  <TextInput
+                    value={receiverDraft}
+                    onChangeText={setReceiverDraft}
+                    placeholder="Customer pickup name"
+                    style={commonStyles.input}
+                  />
+                </>
+              )}
+
+              {modeDraft === 'TRANSPORT' && (
+                <View style={{ marginTop: 10, gap: 8 }}>
+                  <View>
+                    <Text style={commonStyles.label}>Transporter / Courier</Text>
+                    <TextInput
+                      value={transportDraft}
+                      onChangeText={setTransportDraft}
+                      placeholder="e.g. VRL / DTDC / Auto"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                  <View>
+                    <Text style={commonStyles.label}>LR / Tracking Number</Text>
+                    <TextInput
+                      value={trackingDraft}
+                      onChangeText={setTrackingDraft}
+                      placeholder="Optional tracking number"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                </View>
+              )}
+
+              <Text style={[commonStyles.label, { marginTop: 10 }]}>Delivery Status</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.chipRow}>
+                  {DELIVERY_STATUSES.map((s) => (
+                    <TouchableOpacity
+                      key={s}
+                      onPress={() => setStatusDraft(s)}
+                      style={[styles.chip, statusDraft === s && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipTxt, statusDraft === s && styles.chipTxtActive]}>
+                        {s.replaceAll('_', ' ')}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
+
+              <Text style={[commonStyles.label, { marginTop: 10 }]}>Remarks</Text>
+              <TextInput
+                value={remarksDraft}
+                onChangeText={setRemarksDraft}
+                placeholder="Optional dispatch note..."
+                style={commonStyles.input}
+              />
+
+              <View style={styles.modalActions}>
                 <TouchableOpacity
-                  onPress={() => void updateStatus(d.id, 'DELIVERED')}
-                  style={[styles.btn, { backgroundColor: COLORS.emeraldSoft }]}
+                  onPress={() => setEditing(null)}
+                  style={[commonStyles.outlineBtn, { flex: 1 }]}
                 >
-                  <Text style={[styles.btnTxt, { color: COLORS.emerald }]}>Mark Delivered</Text>
+                  <Text style={commonStyles.outlineBtnText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => void saveModal()}
+                  disabled={saving}
+                  style={[commonStyles.primaryBtn, { flex: 1 }]}
+                >
+                  {saving ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={commonStyles.primaryBtnText}>Save Dispatch</Text>
+                  )}
                 </TouchableOpacity>
               </View>
-            )}
+            </ScrollView>
           </View>
-        ))
-      )}
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -142,6 +398,7 @@ const styles = StyleSheet.create({
   dlvNo: { fontSize: 12, fontWeight: '800', color: COLORS.primary },
   shop: { fontSize: 15, fontWeight: '700', color: COLORS.text, marginTop: 2 },
   sub: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  remarks: { fontSize: 11, color: COLORS.textSecondary, fontStyle: 'italic', marginTop: 3 },
   actions: {
     marginTop: 10,
     paddingTop: 10,
@@ -151,5 +408,33 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   btn: { flex: 1, borderRadius: RADIUS.md, paddingVertical: 8, alignItems: 'center' },
-  btnTxt: { fontSize: 12, fontWeight: '700' },
+  btnTxt: { fontSize: 11, fontWeight: '800' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 18,
+    maxHeight: '86%',
+    ...SHADOWS.floating,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  modalSub: { fontSize: 12, color: COLORS.muted, marginTop: 2, marginBottom: 12 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: COLORS.bg,
+  },
+  chipActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  chipTxt: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
+  chipTxtActive: { color: COLORS.primary },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 16, paddingBottom: 8 },
 });

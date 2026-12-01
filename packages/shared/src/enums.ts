@@ -69,6 +69,13 @@ export const DELIVERY_STATUSES = [
 ] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 
+export const DELIVERY_MODES = [
+  'STAFF_DELIVERY',
+  'SELF_PICKUP',
+  'TRANSPORT',
+] as const;
+export type DeliveryMode = (typeof DELIVERY_MODES)[number];
+
 export const STOCK_MOVEMENT_TYPES = [
   'PURCHASE_IN',
   'PURCHASE_RETURN_OUT',

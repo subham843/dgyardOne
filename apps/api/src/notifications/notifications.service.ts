@@ -23,6 +23,21 @@ export class NotificationsService {
     });
   }
 
+  async notifySafe(params: {
+    businessId: string;
+    memberId?: string | null;
+    eventType: string;
+    title: string;
+    body: string;
+  }) {
+    try {
+      return await this.createNotification(params);
+    } catch (err) {
+      console.warn('Non-blocking notification creation failed:', err);
+      return null;
+    }
+  }
+
   listForUser(businessId: string, memberId: string) {
     return this.prisma.notification.findMany({
       where: {

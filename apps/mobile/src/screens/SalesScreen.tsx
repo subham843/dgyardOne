@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   ScrollView,
   StyleSheet,
   Switch,
@@ -9,7 +10,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { calculateLineTotals } from '@dgyard/shared';
+import {
+  calculateLineTotals,
+  DELIVERY_MODES,
+  DELIVERY_STATUSES,
+  type DeliveryMode,
+  type DeliveryStatus,
+} from '@dgyard/shared';
 import {
   InvoiceSheetModal,
   type MobileInvoiceDetail,
@@ -87,9 +94,27 @@ export function SalesScreen({
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
   const [approvedOrders, setApprovedOrders] = useState<ApprovedOrder[]>([]);
+  const [staffList, setStaffList] = useState<
+    Array<{ id: string; roleCode?: string; profile: { fullName: string } }>
+  >([]);
   const [invoices, setInvoices] = useState<MobileInvoiceDetail[]>([]);
   const [returnsList, setReturnsList] = useState<ReturnRow[]>([]);
   const [businessProfile, setBusinessProfile] = useState<MobileBusinessProfile | null>(null);
+
+  const [deliveryModal, setDeliveryModal] = useState<{
+    invoiceId: string;
+    invoiceNumber: string;
+    dealerName: string;
+    totalAmount: number;
+  } | null>(null);
+  const [delivMode, setDelivMode] = useState<DeliveryMode>('STAFF_DELIVERY');
+  const [delivStaffId, setDelivStaffId] = useState('');
+  const [delivStatus, setDelivStatus] = useState<DeliveryStatus>('ASSIGNED');
+  const [delivTransport, setDelivTransport] = useState('');
+  const [delivTracking, setDelivTracking] = useState('');
+  const [delivReceiver, setDelivReceiver] = useState('');
+  const [delivRemarks, setDelivRemarks] = useState('');
+  const [delivSaving, setDelivSaving] = useState(false);
 
   const [dealerId, setDealerId] = useState('');
   const [godownId, setGodownId] = useState('');
@@ -129,12 +154,15 @@ export function SalesScreen({
 
     if (online) {
       try {
-        const [invRes, retRes, gdnRes, ordRes, prefs] = await Promise.all([
+        const [invRes, retRes, gdnRes, ordRes, prefs, stRes] = await Promise.all([
           mobileApiFetch<MobileInvoiceDetail[]>('/sales/invoices'),
           mobileApiFetch<ReturnRow[]>('/sales/returns'),
           mobileApiFetch<Godown[]>('/inventory/godowns'),
           mobileApiFetch<{ orders: ApprovedOrder[] }>('/orders?status=APPROVED'),
           mobileApiFetch<MobileBusinessProfile>('/business/preferences'),
+          mobileApiFetch<Array<{ id: string; roleCode?: string; profile: { fullName: string } }>>(
+            '/staff',
+          ).catch(() => []),
         ]);
         setInvoices(invRes);
         setReturnsList(retRes);
@@ -142,6 +170,7 @@ export function SalesScreen({
         if (!godownId && gdnRes[0]) setGodownId(gdnRes[0].id);
         setApprovedOrders(ordRes.orders || []);
         if (prefs) setBusinessProfile(prefs);
+        setStaffList(Array.isArray(stRes) ? stRes : []);
         return;
       } catch {
         // Offline fallback below
@@ -321,15 +350,35 @@ export function SalesScreen({
     try {
       if (online) {
         try {
-          const created = await mobileApiFetch<{ invoiceNumber: string }>('/sales/invoices', {
+          const created = await mobileApiFetch<{
+            id: string;
+            invoiceNumber: string;
+            totalAmount?: number;
+          }>('/sales/invoices', {
             method: 'POST',
             body: JSON.stringify(payload),
           });
+          const partyName = dealers.find((d) => d.id === dealerId)?.shopName ?? 'Dealer';
           setSuccess(`Invoice ${created.invoiceNumber} created & ledger updated.`);
           setCart([]);
           setSelectedOrderId('');
-          await loadData();
           setTab('register');
+          setDelivMode('STAFF_DELIVERY');
+          setDelivStaffId(staffList[0]?.id ?? '');
+          setDelivStatus(staffList[0]?.id ? 'ASSIGNED' : 'PENDING_DELIVERY');
+          setDelivTransport('');
+          setDelivTracking('');
+          setDelivReceiver(partyName);
+          setDelivRemarks('');
+          if (created.id) {
+            setDeliveryModal({
+              invoiceId: created.id,
+              invoiceNumber: created.invoiceNumber,
+              dealerName: partyName,
+              totalAmount: Number(created.totalAmount ?? totals.grandTotal ?? 0),
+            });
+          }
+          await loadData();
           return;
         } catch (err) {
           await enqueueOfflineAction('CREATE_SALES_INVOICE', payload, clientRequestId);
@@ -903,6 +952,203 @@ export function SalesScreen({
           setTab('returns');
         }}
       />
+
+      <Modal
+        visible={deliveryModal !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDeliveryModal(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <Text style={styles.modalTitle}>
+                Assign Delivery • {deliveryModal?.invoiceNumber}
+              </Text>
+              <Text style={styles.modalSub}>
+                {deliveryModal?.dealerName} • {formatInr(deliveryModal?.totalAmount ?? 0)}
+              </Text>
+
+              <Text style={commonStyles.label}>Select Delivery Option</Text>
+              <View style={styles.chipRow}>
+                {DELIVERY_MODES.map((m) => {
+                  const labels: Record<DeliveryMode, string> = {
+                    STAFF_DELIVERY: 'Staff Delivery',
+                    SELF_PICKUP: 'Self Pickup',
+                    TRANSPORT: 'Transport / LR',
+                  };
+                  return (
+                    <TouchableOpacity
+                      key={m}
+                      onPress={() => {
+                        setDelivMode(m);
+                        if (m === 'SELF_PICKUP') setDelivStatus('DELIVERED');
+                        else if (m === 'TRANSPORT') setDelivStatus('DISPATCHED');
+                        else setDelivStatus(delivStaffId ? 'ASSIGNED' : 'PENDING_DELIVERY');
+                      }}
+                      style={[styles.chip, delivMode === m && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipTxt, delivMode === m && styles.chipTxtActive]}>
+                        {labels[m]}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {delivMode === 'STAFF_DELIVERY' && (
+                <>
+                  <Text style={[commonStyles.label, { marginTop: 10 }]}>Assign Delivery Staff</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={styles.chipRow}>
+                      <TouchableOpacity
+                        onPress={() => setDelivStaffId('')}
+                        style={[styles.chip, !delivStaffId && styles.chipActive]}
+                      >
+                        <Text style={[styles.chipTxt, !delivStaffId && styles.chipTxtActive]}>
+                          Unassigned
+                        </Text>
+                      </TouchableOpacity>
+                      {staffList.map((st) => (
+                        <TouchableOpacity
+                          key={st.id}
+                          onPress={() => {
+                            setDelivStaffId(st.id);
+                            if (delivStatus === 'PENDING_DELIVERY') setDelivStatus('ASSIGNED');
+                          }}
+                          style={[styles.chip, delivStaffId === st.id && styles.chipActive]}
+                        >
+                          <Text
+                            style={[
+                              styles.chipTxt,
+                              delivStaffId === st.id && styles.chipTxtActive,
+                            ]}
+                          >
+                            {st.profile.fullName}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </>
+              )}
+
+              {delivMode === 'SELF_PICKUP' && (
+                <>
+                  <Text style={[commonStyles.label, { marginTop: 10 }]}>
+                    Picked Up By (Customer / Representative)
+                  </Text>
+                  <TextInput
+                    value={delivReceiver}
+                    onChangeText={setDelivReceiver}
+                    placeholder="Customer name"
+                    style={commonStyles.input}
+                  />
+                </>
+              )}
+
+              {delivMode === 'TRANSPORT' && (
+                <View style={{ marginTop: 10, gap: 8 }}>
+                  <View>
+                    <Text style={commonStyles.label}>Transporter / Courier</Text>
+                    <TextInput
+                      value={delivTransport}
+                      onChangeText={setDelivTransport}
+                      placeholder="e.g. VRL / DTDC / Auto"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                  <View>
+                    <Text style={commonStyles.label}>LR / Tracking Number</Text>
+                    <TextInput
+                      value={delivTracking}
+                      onChangeText={setDelivTracking}
+                      placeholder="Optional tracking number"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                </View>
+              )}
+
+              <Text style={[commonStyles.label, { marginTop: 10 }]}>Delivery Status</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.chipRow}>
+                  {DELIVERY_STATUSES.map((s) => (
+                    <TouchableOpacity
+                      key={s}
+                      onPress={() => setDelivStatus(s)}
+                      style={[styles.chip, delivStatus === s && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipTxt, delivStatus === s && styles.chipTxtActive]}>
+                        {s.replaceAll('_', ' ')}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
+
+              <Text style={[commonStyles.label, { marginTop: 10 }]}>Delivery Remarks</Text>
+              <TextInput
+                value={delivRemarks}
+                onChangeText={setDelivRemarks}
+                placeholder="Optional dispatch note..."
+                style={commonStyles.input}
+              />
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  onPress={() => setDeliveryModal(null)}
+                  style={[commonStyles.outlineBtn, { flex: 1 }]}
+                >
+                  <Text style={commonStyles.outlineBtnText}>Decide Later</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  disabled={delivSaving}
+                  onPress={async () => {
+                    if (!deliveryModal) return;
+                    setDelivSaving(true);
+                    try {
+                      await mobileApiFetch(`/deliveries/by-invoice/${deliveryModal.invoiceId}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                          deliveryMode: delivMode,
+                          assignedStaffId:
+                            delivMode === 'STAFF_DELIVERY' ? delivStaffId || null : null,
+                          status: delivStatus,
+                          transportName:
+                            delivMode === 'TRANSPORT' ? delivTransport || null : null,
+                          trackingNumber:
+                            delivMode === 'TRANSPORT' ? delivTracking || null : null,
+                          receiverName:
+                            delivMode === 'SELF_PICKUP' ? delivReceiver || null : null,
+                          remarks: delivRemarks || null,
+                        }),
+                      });
+                      setSuccess(
+                        `Invoice ${deliveryModal.invoiceNumber} delivery saved (${delivStatus.replaceAll('_', ' ')}).`,
+                      );
+                      setDeliveryModal(null);
+                    } catch (err) {
+                      setError(
+                        err instanceof Error ? err.message : 'Unable to save delivery option',
+                      );
+                    } finally {
+                      setDelivSaving(false);
+                    }
+                  }}
+                  style={[commonStyles.primaryBtn, { flex: 1 }]}
+                >
+                  {delivSaving ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={commonStyles.primaryBtnText}>Save Delivery</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -1017,4 +1263,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepTxt: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 18,
+    maxHeight: '86%',
+  },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  modalSub: { fontSize: 12, color: COLORS.muted, marginTop: 2, marginBottom: 12 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: COLORS.bg,
+  },
+  chipActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  chipTxt: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
+  chipTxtActive: { color: COLORS.primary },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 16, paddingBottom: 8 },
 });
