@@ -47,9 +47,9 @@ async function bootstrap() {
     credentials: true,
   });
 
-  const port = Number(process.env.API_PORT || 4000);
-  await app.listen(port);
-  Logger.log(`D.G.YARD ERP API listening on port ${port}`, 'Bootstrap');
+  const port = Number(process.env.PORT || process.env.API_PORT || 4000);
+  await app.listen(port, '0.0.0.0');
+  Logger.log(`D.G.Yard One API listening on port ${port}`, 'Bootstrap');
 }
 
 bootstrap();
