@@ -1,15 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import {
-  ArrowRight,
-  Eye,
-  EyeOff,
-  Lock,
-  ShieldCheck,
-  Sparkles,
-  User,
-} from 'lucide-react';
+import { motion } from 'motion/react';
+import { ArrowRight, Eye, EyeOff, Lock, User } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 
 export default function LoginPage() {
@@ -34,62 +27,83 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
-      {/* Subtle animated ambient glows */}
-      <div
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#060A1F] px-4 py-10 text-white">
+      {/* Animated Midnight Aurora Orbs */}
+      <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 -left-24 h-96 w-96 rounded-full bg-indigo-300/35 blur-3xl animate-ambient-float"
+        animate={{ y: [0, 22, 0], x: [0, 14, 0], scale: [1, 1.06, 1] }}
+        transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
+        className="pointer-events-none absolute -top-28 -left-24 h-[420px] w-[420px] rounded-full bg-indigo-500/35 blur-[110px]"
       />
-      <div
+      <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 -right-24 h-96 w-96 rounded-full bg-fuchsia-300/30 blur-3xl animate-ambient-float"
-        style={{ animationDelay: '3.5s' }}
+        animate={{ y: [0, -24, 0], x: [0, -18, 0], scale: [1, 1.08, 1] }}
+        transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut', delay: 1.5 }}
+        className="pointer-events-none absolute -bottom-28 -right-24 h-[420px] w-[420px] rounded-full bg-fuchsia-500/30 blur-[115px]"
       />
-      <div
+      <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/3 right-1/4 h-72 w-72 rounded-full bg-sky-200/35 blur-3xl animate-ambient-float"
-        style={{ animationDelay: '6.5s' }}
+        animate={{ opacity: [0.35, 0.6, 0.35] }}
+        transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
+        className="pointer-events-none absolute top-1/3 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-sky-400/20 blur-[100px]"
       />
 
-      <div className="relative z-10 w-full max-w-[430px] rounded-[28px] border border-white/90 bg-white/85 p-7 shadow-[0_24px_70px_-15px_rgba(15,23,42,0.14)] backdrop-blur-2xl animate-ios-scale-in sm:p-9">
-        <div className="mb-7 flex flex-col items-start">
-          <div className="mb-4 flex items-center gap-3">
-            <img
-              src="/cosmotrack-logo.png"
-              alt="CosmoTrack ERP"
-              className="h-12 w-12 rounded-2xl object-cover shadow-lg shadow-indigo-500/20"
+      <div className="relative z-10 w-full max-w-[400px]">
+        {/* Minimal Centered Brand Hero */}
+        <motion.div
+          initial={{ opacity: 0, y: -14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="mb-7 flex flex-col items-center text-center"
+        >
+          <div className="relative mb-3.5">
+            <motion.div
+              animate={{ scale: [1, 1.08, 1], opacity: [0.55, 0.9, 0.55] }}
+              transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute -inset-2 rounded-[26px] border border-fuchsia-400/35 bg-purple-500/25 blur-md"
             />
-            <div>
-              <div className="text-lg font-extrabold tracking-tight text-slate-900">
-                CosmoTrack ERP
-              </div>
-              <div className="text-[11px] font-semibold text-indigo-600">
-                Power By D.G.Yard
-              </div>
+            <div className="relative rounded-[22px] border border-white/30 bg-white/15 p-1 backdrop-blur-xl shadow-2xl">
+              <img
+                src="/cosmotrack-logo.png"
+                alt="CosmoTrack ERP"
+                className="h-16 w-16 rounded-[18px] object-cover"
+              />
             </div>
           </div>
 
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Sign in to your workspace
+          <h1 className="text-2xl font-extrabold tracking-tight text-white">
+            CosmoTrack ERP
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Enter your registered mobile number or email to continue.
-          </p>
-        </div>
+          <span className="mt-1.5 inline-flex items-center rounded-full border border-white/15 bg-white/[0.08] px-3 py-0.5 text-[11px] font-semibold tracking-wide text-indigo-200 backdrop-blur-md">
+            Power By D.G.Yard
+          </span>
+        </motion.div>
 
-        {error && (
-          <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-xs font-medium text-rose-700 animate-ios-fade-up">
-            {error}
-          </div>
-        )}
+        {/* Frosted Glassmorphic Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.45, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          className="relative overflow-hidden rounded-[28px] border border-white/20 bg-white/[0.08] p-6 shadow-[0_30px_90px_-15px_rgba(99,102,241,0.35)] backdrop-blur-2xl sm:p-7"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent"
+          />
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Mobile Number or Email
-            </label>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mb-4 rounded-2xl border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-center text-xs font-semibold text-rose-100"
+            >
+              {error}
+            </motion.div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div className="relative">
-              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-slate-300/70">
                 <User className="h-4 w-4" />
               </span>
               <input
@@ -97,16 +111,13 @@ export default function LoginPage() {
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="e.g. 8298955009"
-                className="w-full rounded-2xl border border-slate-200/90 bg-white/90 py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400"
+                placeholder="Mobile or Email"
+                className="w-full rounded-2xl border border-white/15 bg-[#0A0F28]/60 py-3.5 pl-11 pr-4 text-sm font-medium text-white placeholder:text-slate-300/50 focus:border-purple-400 focus:bg-[#0F1738]/80 focus:outline-none focus:ring-2 focus:ring-purple-500/25"
               />
             </div>
-          </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Password</label>
             <div className="relative">
-              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-slate-300/70">
                 <Lock className="h-4 w-4" />
               </span>
               <input
@@ -114,33 +125,35 @@ export default function LoginPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="w-full rounded-2xl border border-slate-200/90 bg-white/90 py-2.5 pl-10 pr-11 text-sm text-slate-900 placeholder:text-slate-400"
+                placeholder="Password"
+                className="w-full rounded-2xl border border-white/15 bg-[#0A0F28]/60 py-3.5 pl-11 pr-12 text-sm font-medium text-white placeholder:text-slate-300/50 focus:border-purple-400 focus:bg-[#0F1738]/80 focus:outline-none focus:ring-2 focus:ring-purple-500/25"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-slate-700"
+                className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-300/70 hover:text-white"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-          </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 hover:from-indigo-700 hover:via-violet-700 hover:to-indigo-700 disabled:opacity-50"
-          >
-            <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
-            {!submitting && <ArrowRight className="h-4 w-4" />}
-          </button>
-        </form>
+            <motion.button
+              type="submit"
+              disabled={submitting}
+              whileTap={{ scale: 0.985 }}
+              whileHover={{ scale: 1.01 }}
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl border border-fuchsia-400/40 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-4 py-3.5 text-sm font-bold text-white shadow-[0_12px_32px_-6px_rgba(139,92,246,0.55)] hover:from-indigo-500 hover:via-violet-500 hover:to-fuchsia-500 disabled:opacity-50"
+            >
+              <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
+              {!submitting && <ArrowRight className="h-4 w-4" />}
+            </motion.button>
+          </form>
+        </motion.div>
 
-        <div className="mt-7 flex items-center justify-center gap-2 border-t border-slate-200/70 pt-4 text-[11px] font-medium text-slate-500">
-          <ShieldCheck className="h-3.5 w-3.5 text-indigo-500" />
-          <span>Support: 8298955009 • support@dgyard.com</span>
+        <div className="mt-5 flex items-center justify-center gap-2 text-[11px] font-medium text-slate-300/60">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          <span>Secure Cloud Workspace</span>
         </div>
       </div>
     </div>

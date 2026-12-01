@@ -626,8 +626,7 @@ export default function App() {
   if (!user) {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <View style={styles.root}>
-          <StatusBar barStyle="dark-content" />
+        <View style={[styles.root, { backgroundColor: '#060A1F' }]}>
           <LoginScreen
             onLoggedIn={(u) => {
               historyRef.current = [];
