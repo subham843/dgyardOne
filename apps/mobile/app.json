@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "D.G.YARD ERP",
+    "name": "D.G.Yard One",
     "slug": "dgyard-cosmetic-erp",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -21,19 +21,19 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "D.G.YARD ERP uses GPS for attendance check-in/out and field visit verification.",
-          "locationAlwaysAndWhenInUsePermission": "D.G.YARD ERP shares duty location during working hours (09:00-20:00 IST) when consented."
+          "locationWhenInUsePermission": "D.G.Yard One uses GPS for attendance check-in/out and field visit verification.",
+          "locationAlwaysAndWhenInUsePermission": "D.G.Yard One shares duty location during working hours (09:00-20:00 IST) when consented."
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "D.G.YARD ERP captures compressed attendance check-in/out selfies."
+          "cameraPermission": "D.G.Yard One captures compressed attendance check-in/out selfies."
         }
       ]
     ],
     "extra": {
-      "apiBaseUrl": "http://10.0.2.2:4000/api/v1"
+      "apiBaseUrl": "https://dgyard-one-api.onrender.com/api/v1"
     }
   }
 }
