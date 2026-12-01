@@ -2,7 +2,7 @@
   "expo": {
     "name": "CosmoTrack ERP",
     "slug": "dgyard-cosmetic-erp",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -20,6 +20,8 @@
     },
     "android": {
       "package": "com.dgyard.erp",
+      "versionCode": 3,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"

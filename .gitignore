@@ -26,6 +26,7 @@ ios/
 *.pem
 *.key
 firebase-service-account.json
+google-services.json
 
 # Logs & OS
 *.log
