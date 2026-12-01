@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Linking,
   Modal,
   Platform,
@@ -10,14 +11,19 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as Print from 'expo-print';
+import { SegmentedControl } from './IosUi';
 import { getCachedBusinessProfile } from '../lib/offline-db';
 import { COLORS, RADIUS, SHADOWS, formatShortDate } from '../lib/theme';
 import type { MobileBusinessProfile } from '../lib/types';
 
 export type MobileTallySide = 'DR' | 'CR';
+type LedgerPagePreset = 'A4' | 'A5' | 'THERMAL_80' | 'THERMAL_58' | 'CUSTOM';
+type LedgerOrientation = 'portrait' | 'landscape';
 
 export interface MobileTallyLedgerEntry {
   id: string;
@@ -102,7 +108,15 @@ function fmtBal(val: number, normalSide: MobileTallySide): string {
   return `₹${fmtAmt(val)} ${getBalSide(val, normalSide)}`;
 }
 
-function formatTallyTextStatement(
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatLedgerTextStatement(
   ledger: MobileTallyLedger,
   business?: MobileBusinessProfile | null,
 ): string {
@@ -142,6 +156,194 @@ function formatTallyTextStatement(
   return lines.join('\n');
 }
 
+function buildMobileLedgerPrintHtml(
+  ledger: MobileTallyLedger,
+  business: MobileBusinessProfile | null,
+  opts: {
+    pageSize: LedgerPagePreset;
+    customWidthMm: number;
+    customHeightMm: number;
+    orientation: LedgerOrientation;
+    showLogo: boolean;
+  },
+): string {
+  const isThermal =
+    opts.pageSize === 'THERMAL_80' ||
+    opts.pageSize === 'THERMAL_58' ||
+    (opts.pageSize === 'CUSTOM' && opts.customWidthMm < 120);
+
+  let cssSize = `A4 ${opts.orientation}`;
+  let marginCss = '12mm';
+  if (opts.pageSize === 'A5') cssSize = `A5 ${opts.orientation}`;
+  else if (opts.pageSize === 'THERMAL_80') {
+    cssSize = '80mm auto';
+    marginCss = '3mm';
+  } else if (opts.pageSize === 'THERMAL_58') {
+    cssSize = '58mm auto';
+    marginCss = '2mm';
+  } else if (opts.pageSize === 'CUSTOM') {
+    const w = Math.max(48, Math.min(450, opts.customWidthMm || 210));
+    const h = Math.max(80, Math.min(600, opts.customHeightMm || 297));
+    cssSize = `${w}mm ${h}mm`;
+    marginCss = w < 120 ? '3mm' : '12mm';
+  }
+
+  const company = business?.name?.trim() || 'CosmoTrack ERP';
+  const addrParts = [business?.address, business?.city, business?.state, business?.pinCode]
+    .filter((p) => Boolean(p && String(p).trim()))
+    .join(', ');
+  const logoHtml =
+    opts.showLogo && business?.logoDataUrl
+      ? `<div class="logo-box"><img src="${escapeHtml(business.logoDataUrl)}" alt="${escapeHtml(company)}" /></div>`
+      : '';
+
+  const totalDebit = ledger.entries.reduce((s, e) => s + Number(e.debit || 0), 0);
+  const totalCredit = ledger.entries.reduce((s, e) => s + Number(e.credit || 0), 0);
+  const openSide = getBalSide(ledger.openingBalance, ledger.normalSide);
+  const closeSide = getBalSide(ledger.closingBalance, ledger.normalSide);
+  const openAbs = Math.abs(ledger.openingBalance);
+  const closeAbs = Math.abs(ledger.closingBalance);
+  const drWithOpen = totalDebit + (openSide === 'Dr' ? openAbs : 0);
+  const crWithOpen = totalCredit + (openSide === 'Cr' ? openAbs : 0);
+  const closingOnDr = closeSide === 'Cr' ? closeAbs : 0;
+  const closingOnCr = closeSide === 'Dr' ? closeAbs : 0;
+  const grandTotal = Math.max(drWithOpen + closingOnDr, crWithOpen + closingOnCr);
+
+  if (isThermal) {
+    const entriesHtml = ledger.entries
+      .map((row) => {
+        const amtStr = row.debit > 0 ? `Dr ₹${fmtAmt(row.debit)}` : `Cr ₹${fmtAmt(row.credit)}`;
+        return `
+          <div class="th-entry">
+            <div class="th-row"><span>${escapeHtml(formatShortDate(row.date))} • ${escapeHtml(row.vchNo)}</span><strong>${escapeHtml(amtStr)}</strong></div>
+            <div>${escapeHtml(row.particulars)} (${escapeHtml(row.vchType)})</div>
+            <div class="th-bal">Bal: ${escapeHtml(fmtBal(row.runningBalance, ledger.normalSide))}</div>
+          </div>`;
+      })
+      .join('');
+    return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /><style>
+  @page { size: ${cssSize}; margin: ${marginCss}; }
+  body { font-family: monospace; font-size: 10px; color: #0f172a; margin: 0; padding: 4px; }
+  .head { text-align: center; border-bottom: 1px dashed #64748b; padding-bottom: 6px; margin-bottom: 6px; }
+  .logo-box img { max-height: 44px; max-width: 120px; object-fit: contain; margin-bottom: 4px; }
+  .co-name { font-size: 13px; font-weight: 800; text-transform: uppercase; }
+  .sec { border-bottom: 1px dashed #64748b; padding: 5px 0; }
+  .th-row { display: flex; justify-content: space-between; }
+  .th-entry { border-bottom: 1px dotted #cbd5e1; padding: 4px 0; }
+  .th-bal { text-align: right; font-weight: 700; }
+</style></head>
+<body>
+  <div class="head">
+    ${logoHtml}
+    <div class="co-name">${escapeHtml(company)}</div>
+    ${addrParts ? `<div>${escapeHtml(addrParts)}</div>` : ''}
+    ${business?.gstin ? `<div><strong>GSTIN: ${escapeHtml(business.gstin)}</strong></div>` : ''}
+    ${business?.phone ? `<div>Ph: ${escapeHtml(business.phone)}</div>` : ''}
+    <div><strong>${escapeHtml(ledger.title)}</strong></div>
+  </div>
+  <div class="sec">
+    <div><strong>${escapeHtml(ledger.accountName)}</strong></div>
+    ${ledger.accountMeta ? `<div>${escapeHtml(ledger.accountMeta)}</div>` : ''}
+    <div class="th-row"><span>Opening:</span><strong>${escapeHtml(fmtBal(ledger.openingBalance, ledger.normalSide))}</strong></div>
+  </div>
+  <div>${entriesHtml || '<div class="sec">No vouchers.</div>'}</div>
+  <div class="sec">
+    <div class="th-row"><span>Debit:</span><span>₹${fmtAmt(totalDebit)}</span></div>
+    <div class="th-row"><span>Credit:</span><span>₹${fmtAmt(totalCredit)}</span></div>
+    <div class="th-row"><strong>Closing Balance:</strong><strong>${escapeHtml(fmtBal(ledger.closingBalance, ledger.normalSide))}</strong></div>
+  </div>
+</body>
+</html>`;
+  }
+
+  const rowsHtml = ledger.entries
+    .map(
+      (row) => `
+      <tr>
+        <td>${escapeHtml(formatShortDate(row.date))}</td>
+        <td><div style="font-weight:600;">${escapeHtml(row.particulars)}</div>${row.narration ? `<div style="font-size:9px;color:#475569;font-style:italic;">${escapeHtml(row.narration)}</div>` : ''}</td>
+        <td>${escapeHtml(row.vchType)}</td>
+        <td style="font-weight:600;">${escapeHtml(row.vchNo)}</td>
+        <td class="num">${row.debit > 0 ? fmtAmt(row.debit) : ''}</td>
+        <td class="num">${row.credit > 0 ? fmtAmt(row.credit) : ''}</td>
+        <td class="num" style="font-weight:700;">${escapeHtml(fmtBal(row.runningBalance, ledger.normalSide))}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /><style>
+  @page { size: ${cssSize}; margin: ${marginCss}; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #0f172a; margin: 0; }
+  .sheet { border: 1.5px solid #1e293b; padding: 12px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #1e293b; padding-bottom: 8px; margin-bottom: 8px; gap: 10px; }
+  .brand { display: flex; gap: 10px; align-items: flex-start; flex: 1; }
+  .logo-box { width: 72px; height: 58px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px; display: flex; align-items: center; justify-content: center; }
+  .logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .co-name { font-size: 16px; font-weight: 800; text-transform: uppercase; }
+  .meta { font-size: 10px; color: #334155; margin-top: 2px; }
+  .badge { border: 1px solid #334155; padding: 4px 8px; font-size: 10px; font-weight: 800; background: #f8fafc; }
+  .party { display: flex; justify-content: space-between; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 10px; }
+  th, td { border: 1px solid #94a3b8; padding: 5px 6px; vertical-align: top; }
+  th { background: #f1f5f9; text-align: left; font-weight: 800; text-transform: uppercase; }
+  .num { text-align: right; white-space: nowrap; }
+  .tot td { background: #f8fafc; font-weight: 700; }
+  .grand td { background: #eef2ff; font-weight: 800; border-top: 1.5px solid #1e293b; }
+</style></head>
+<body>
+  <div class="sheet">
+    <div class="head">
+      <div class="brand">
+        ${logoHtml}
+        <div>
+          <div class="co-name">${escapeHtml(company)}</div>
+          ${business?.tagline ? `<div class="meta">${escapeHtml(business.tagline)}</div>` : ''}
+          ${addrParts ? `<div class="meta">${escapeHtml(addrParts)}</div>` : ''}
+          <div class="meta">${business?.gstin ? `GSTIN: <strong>${escapeHtml(business.gstin)}</strong> ` : ''}${business?.phone ? `Ph: ${escapeHtml(business.phone)}` : ''}</div>
+        </div>
+      </div>
+      <div class="badge">${escapeHtml(ledger.title)}</div>
+    </div>
+    <div class="party">
+      <div><div style="font-size:9px;color:#64748b;font-weight:700;">LEDGER ACCOUNT</div><div style="font-size:13px;font-weight:800;">${escapeHtml(ledger.accountName)}</div>${ledger.accountMeta ? `<div class="meta">${escapeHtml(ledger.accountMeta)}</div>` : ''}</div>
+      <div class="meta" style="text-align:right;"><div><strong>Period:</strong> ${escapeHtml(ledger.periodLabel || 'All Transactions')}</div><div><strong>Printed:</strong> ${escapeHtml(formatShortDate(new Date().toISOString()))}</div></div>
+    </div>
+    <table>
+      <thead><tr><th>Date</th><th>Particulars</th><th>Vch Type</th><th>Vch No.</th><th class="num">Debit (₹)</th><th class="num">Credit (₹)</th><th class="num">Balance</th></tr></thead>
+      <tbody>
+        <tr class="tot">
+          <td>Opening</td><td>${openSide === 'Dr' ? 'To Opening Balance' : 'By Opening Balance'}</td><td>—</td><td>—</td>
+          <td class="num">${openSide === 'Dr' && openAbs > 0 ? fmtAmt(openAbs) : ''}</td>
+          <td class="num">${openSide === 'Cr' && openAbs > 0 ? fmtAmt(openAbs) : ''}</td>
+          <td class="num">${escapeHtml(fmtBal(ledger.openingBalance, ledger.normalSide))}</td>
+        </tr>
+        ${rowsHtml || '<tr><td colspan="7" style="text-align:center;">No voucher entries recorded.</td></tr>'}
+        <tr class="tot">
+          <td></td><td>Current Total</td><td></td><td></td>
+          <td class="num">${fmtAmt(totalDebit)}</td><td class="num">${fmtAmt(totalCredit)}</td><td></td>
+        </tr>
+        <tr class="tot">
+          <td>Closing</td><td>${closeSide === 'Dr' ? 'By Closing Balance c/f' : 'To Closing Balance c/f'}</td><td></td><td></td>
+          <td class="num">${closingOnDr > 0 ? fmtAmt(closingOnDr) : ''}</td>
+          <td class="num">${closingOnCr > 0 ? fmtAmt(closingOnCr) : ''}</td>
+          <td class="num">${escapeHtml(fmtBal(ledger.closingBalance, ledger.normalSide))}</td>
+        </tr>
+        <tr class="grand">
+          <td></td><td>Grand Total</td><td></td><td></td>
+          <td class="num">${fmtAmt(grandTotal)}</td><td class="num">${fmtAmt(grandTotal)}</td>
+          <td class="num">${escapeHtml(fmtBal(ledger.closingBalance, ledger.normalSide))}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>`;
+}
+
 export function TallyLedgerModal({
   visible,
   loading,
@@ -154,20 +356,112 @@ export function TallyLedgerModal({
   onClose: () => void;
 }) {
   const [business, setBusiness] = useState<MobileBusinessProfile | null>(null);
+  const [pageSize, setPageSize] = useState<LedgerPagePreset>('A4');
+  const [orientation, setOrientation] = useState<LedgerOrientation>('portrait');
+  const [customWidthMm, setCustomWidthMm] = useState('210');
+  const [customHeightMm, setCustomHeightMm] = useState('297');
+  const [showLogo, setShowLogo] = useState(true);
+  const [datePreset, setDatePreset] = useState<'all' | 'today' | '7d' | 'month' | 'last_month' | 'custom'>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [printing, setPrinting] = useState(false);
+
+  function applyMobileDatePreset(preset: 'all' | 'today' | '7d' | 'month' | 'last_month') {
+    setDatePreset(preset);
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    if (preset === 'all') {
+      setFromDate('');
+      setToDate('');
+    } else if (preset === 'today') {
+      const s = iso(now);
+      setFromDate(s);
+      setToDate(s);
+    } else if (preset === '7d') {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 6);
+      setFromDate(iso(start));
+      setToDate(iso(now));
+    } else if (preset === 'month') {
+      setFromDate(iso(new Date(now.getFullYear(), now.getMonth(), 1)));
+      setToDate(iso(now));
+    } else {
+      setFromDate(iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)));
+      setToDate(iso(new Date(now.getFullYear(), now.getMonth(), 0)));
+    }
+  }
+
+  const filteredLedger = useMemo(() => {
+    if (!ledger) return null;
+    const f = fromDate.trim();
+    const t = toDate.trim();
+    if (!f && !t) return ledger;
+
+    const fromMs = /^\d{4}-\d{2}-\d{2}$/.test(f) ? new Date(`${f}T00:00:00.000`).getTime() : null;
+    const toMs = /^\d{4}-\d{2}-\d{2}$/.test(t) ? new Date(`${t}T23:59:59.999`).getTime() : null;
+    if (fromMs === null && toMs === null) return ledger;
+
+    let periodOpening = ledger.openingBalance;
+    const kept: MobileTallyLedgerEntry[] = [];
+    for (const entry of ledger.entries) {
+      const ms = new Date(entry.date).getTime();
+      if (Number.isNaN(ms)) {
+        kept.push(entry);
+        continue;
+      }
+      if (fromMs !== null && ms < fromMs) {
+        periodOpening = entry.runningBalance;
+        continue;
+      }
+      if (toMs !== null && ms > toMs) {
+        continue;
+      }
+      kept.push(entry);
+    }
+    const periodClosing = kept.length > 0 ? kept[kept.length - 1].runningBalance : periodOpening;
+    return {
+      ...ledger,
+      openingBalance: periodOpening,
+      closingBalance: periodClosing,
+      entries: kept,
+      periodLabel: `${fromMs !== null ? formatShortDate(`${f}T00:00:00.000`) : 'Start'} to ${toMs !== null ? formatShortDate(`${t}T00:00:00.000`) : 'Today'}`,
+    };
+  }, [ledger, fromDate, toDate]);
 
   useEffect(() => {
     if (!visible) return;
     void getCachedBusinessProfile()
-      .then((b) => setBusiness(b))
+      .then((b) => {
+        setBusiness(b);
+        const stored = b?.invoicePageSize?.trim().toUpperCase();
+        if (stored === 'A4' || stored === 'A5' || stored === 'THERMAL_80' || stored === 'THERMAL_58') {
+          setPageSize(stored);
+        } else if (stored?.startsWith('CUSTOM:')) {
+          const [w, h] = stored.slice(7).split('X');
+          if (w && h) {
+            setPageSize('CUSTOM');
+            setCustomWidthMm(w);
+            setCustomHeightMm(h);
+          }
+        }
+      })
       .catch(() => undefined);
   }, [visible]);
 
-  const entries = ledger?.entries ?? [];
+  const isThermal = useMemo(() => {
+    if (pageSize === 'THERMAL_80' || pageSize === 'THERMAL_58') return true;
+    if (pageSize === 'CUSTOM') return Number(customWidthMm) > 0 && Number(customWidthMm) < 120;
+    return false;
+  }, [pageSize, customWidthMm]);
+
+  const activeLedger = filteredLedger ?? ledger;
+  const entries = activeLedger?.entries ?? [];
   const totalDebit = entries.reduce((s, e) => s + Number(e.debit || 0), 0);
   const totalCredit = entries.reduce((s, e) => s + Number(e.credit || 0), 0);
-  const normalSide: MobileTallySide = ledger?.normalSide ?? 'DR';
-  const openingBal = ledger?.openingBalance ?? 0;
-  const closingBal = ledger?.closingBalance ?? openingBal;
+  const normalSide: MobileTallySide = activeLedger?.normalSide ?? 'DR';
+  const openingBal = activeLedger?.openingBalance ?? 0;
+  const closingBal = activeLedger?.closingBalance ?? openingBal;
   const openSide = getBalSide(openingBal, normalSide);
   const closeSide = getBalSide(closingBal, normalSide);
 
@@ -179,12 +473,31 @@ export function TallyLedgerModal({
   const closingOnCr = closeSide === 'Dr' ? closingAbs : 0;
   const grandTotal = Math.max(drWithOpen + closingOnDr, crWithOpen + closingOnCr);
 
-  async function handleSharePrint() {
-    if (!ledger) return;
+  async function handlePrintPdf() {
+    if (!activeLedger) return;
+    setPrinting(true);
     try {
-      const message = formatTallyTextStatement(ledger, business);
+      const html = buildMobileLedgerPrintHtml(activeLedger, business, {
+        pageSize,
+        customWidthMm: Number(customWidthMm) || 210,
+        customHeightMm: Number(customHeightMm) || 297,
+        orientation,
+        showLogo,
+      });
+      await Print.printAsync({ html });
+    } catch (err) {
+      Alert.alert('Print Error', err instanceof Error ? err.message : 'Unable to open print preview');
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  async function handleShareText() {
+    if (!activeLedger) return;
+    try {
+      const message = formatLedgerTextStatement(activeLedger, business);
       await Share.share({
-        title: `${ledger.accountName} - ${ledger.title}`,
+        title: `${activeLedger.accountName} - ${activeLedger.title}`,
         message,
       });
     } catch (err) {
@@ -193,18 +506,18 @@ export function TallyLedgerModal({
   }
 
   async function handleWhatsApp() {
-    if (!ledger) return;
-    const raw = (ledger.partyPhone || '').replace(/[^0-9]/g, '');
+    if (!activeLedger) return;
+    const raw = (activeLedger.partyPhone || '').replace(/[^0-9]/g, '');
     if (!raw) {
-      Alert.alert('No Mobile Number', 'Use Share / Print Statement to send via any app.');
+      Alert.alert('No Mobile Number', 'Use Print / Save PDF or Share Statement.');
       return;
     }
     const phone = raw.length === 10 ? `91${raw}` : raw;
-    const text = formatTallyTextStatement(ledger, business);
+    const text = formatLedgerTextStatement(activeLedger, business);
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
     const supported = await Linking.canOpenURL(url);
     if (!supported) {
-      Alert.alert('WhatsApp Unavailable', 'Install WhatsApp or use Share / Print Statement.');
+      Alert.alert('WhatsApp Unavailable', 'Install WhatsApp or use Share Statement.');
       return;
     }
     await Linking.openURL(url);
@@ -219,9 +532,9 @@ export function TallyLedgerModal({
       <View style={styles.container}>
         <View style={styles.topBar}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.topTitle}>Tally Ledger Statement</Text>
+            <Text style={styles.topTitle}>Ledger Statement</Text>
             <Text numberOfLines={1} style={styles.topSub}>
-              {ledger?.accountName || 'Loading Ledger...'}
+              {activeLedger?.accountName || 'Loading Ledger...'} • {pageSize === 'CUSTOM' ? `${customWidthMm}×${customHeightMm}mm` : pageSize.replace('_', ' ')}
             </Text>
           </View>
           <TouchableOpacity onPress={onClose} style={styles.doneBtn}>
@@ -229,19 +542,149 @@ export function TallyLedgerModal({
           </TouchableOpacity>
         </View>
 
-        {loading || !ledger ? (
+        {loading || !activeLedger ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator size="large" color={COLORS.primary} />
-            <Text style={styles.loadingTxt}>Loading Tally Ledger Statement...</Text>
+            <Text style={styles.loadingTxt}>Loading Ledger Statement...</Text>
           </View>
         ) : (
-          <ScrollView contentContainerStyle={styles.scroll}>
+          <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="always">
+            {/* Date Range Filter Card */}
+            <View style={styles.setupCard}>
+              <Text style={styles.setupTitle}>Date Range (From – To)</Text>
+              <SegmentedControl
+                value={datePreset}
+                onChange={(k) => {
+                  if (k === 'custom') setDatePreset('custom');
+                  else applyMobileDatePreset(k);
+                }}
+                options={[
+                  { key: 'all', label: 'All Dates' },
+                  { key: 'today', label: 'Today' },
+                  { key: '7d', label: '7 Days' },
+                  { key: 'month', label: 'This Month' },
+                  { key: 'last_month', label: 'Last Month' },
+                  { key: 'custom', label: 'Custom' },
+                ]}
+              />
+              <View style={styles.customRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.miniLbl}>From (YYYY-MM-DD)</Text>
+                  <TextInput
+                    value={fromDate}
+                    onChangeText={(txt) => {
+                      setDatePreset('custom');
+                      setFromDate(txt);
+                    }}
+                    placeholder="2026-11-01"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.miniInput}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.miniLbl}>To (YYYY-MM-DD)</Text>
+                  <TextInput
+                    value={toDate}
+                    onChangeText={(txt) => {
+                      setDatePreset('custom');
+                      setToDate(txt);
+                    }}
+                    placeholder="2026-12-02"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.miniInput}
+                  />
+                </View>
+              </View>
+            </View>
+
+            {/* Page Setup & Layout Configurator (Matches Bill / Invoice Format) */}
+            <View style={styles.setupCard}>
+              <Text style={styles.setupTitle}>Page Setup &amp; Layout</Text>
+              <SegmentedControl
+                value={pageSize}
+                onChange={setPageSize}
+                options={[
+                  { key: 'A4', label: 'A4' },
+                  { key: 'A5', label: 'A5' },
+                  { key: 'THERMAL_80', label: '80mm POS' },
+                  { key: 'THERMAL_58', label: '58mm POS' },
+                  { key: 'CUSTOM', label: 'Custom mm' },
+                ]}
+              />
+              {pageSize === 'CUSTOM' && (
+                <View style={styles.customRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Width (mm)</Text>
+                    <TextInput
+                      value={customWidthMm}
+                      onChangeText={setCustomWidthMm}
+                      keyboardType="numeric"
+                      style={styles.miniInput}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Height (mm)</Text>
+                    <TextInput
+                      value={customHeightMm}
+                      onChangeText={setCustomHeightMm}
+                      keyboardType="numeric"
+                      style={styles.miniInput}
+                    />
+                  </View>
+                </View>
+              )}
+              <View style={styles.toggleRow}>
+                <TouchableOpacity
+                  onPress={() => setShowLogo((v) => !v)}
+                  style={[styles.chipToggle, showLogo && styles.chipToggleOn]}
+                >
+                  <Text style={[styles.chipTxt, showLogo && styles.chipTxtOn]}>
+                    {showLogo ? '✓ Show Logo' : 'Show Logo'}
+                  </Text>
+                </TouchableOpacity>
+                {!isThermal && (
+                  <TouchableOpacity
+                    onPress={() =>
+                      setOrientation((o) => (o === 'portrait' ? 'landscape' : 'portrait'))
+                    }
+                    style={[styles.chipToggle, orientation === 'landscape' && styles.chipToggleOn]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipTxt,
+                        orientation === 'landscape' && styles.chipTxtOn,
+                      ]}
+                    >
+                      {orientation === 'portrait' ? 'Portrait' : '✓ Landscape'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+
             {/* Paper Statement Sheet */}
-            <View style={styles.sheet}>
-              {/* Company Header */}
+            <View
+              style={[
+                styles.sheet,
+                isThermal && {
+                  maxWidth: pageSize === 'THERMAL_58' ? 255 : 320,
+                  alignSelf: 'center',
+                  width: '100%',
+                },
+              ]}
+            >
+              {/* Company Branding Header Matching Bill / Invoice Format */}
               <View style={styles.companyHeader}>
+                {showLogo && business?.logoDataUrl ? (
+                  <Image
+                    source={{ uri: business.logoDataUrl }}
+                    style={styles.logo}
+                    resizeMode="contain"
+                  />
+                ) : null}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.bizName}>{business?.name || 'CosmoTrack ERP'}</Text>
+                  {business?.tagline ? <Text style={styles.metaTxt}>{business.tagline}</Text> : null}
                   {companyAddr ? <Text style={styles.metaTxt}>{companyAddr}</Text> : null}
                   {business?.gstin ? (
                     <Text style={styles.metaTxtBold}>GSTIN: {business.gstin}</Text>
@@ -249,7 +692,7 @@ export function TallyLedgerModal({
                   {business?.phone ? <Text style={styles.metaTxt}>Ph: {business.phone}</Text> : null}
                 </View>
                 <View style={styles.docBadge}>
-                  <Text style={styles.docBadgeTxt}>{ledger.title}</Text>
+                  <Text style={styles.docBadgeTxt}>{activeLedger.title}</Text>
                 </View>
               </View>
 
@@ -257,12 +700,12 @@ export function TallyLedgerModal({
               <View style={styles.partyBox}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.miniLbl}>Ledger Account</Text>
-                  <Text style={styles.partyName}>{ledger.accountName}</Text>
-                  {ledger.accountMeta ? <Text style={styles.metaTxt}>{ledger.accountMeta}</Text> : null}
+                  <Text style={styles.partyName}>{activeLedger.accountName}</Text>
+                  {activeLedger.accountMeta ? <Text style={styles.metaTxt}>{activeLedger.accountMeta}</Text> : null}
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={styles.miniLbl}>Period</Text>
-                  <Text style={styles.metaTxtBold}>{ledger.periodLabel || 'All Transactions'}</Text>
+                  <Text style={styles.metaTxtBold}>{activeLedger.periodLabel || 'All Transactions'}</Text>
                 </View>
               </View>
 
@@ -288,7 +731,7 @@ export function TallyLedgerModal({
                 </View>
               </View>
 
-              {/* Tally Tabular Ledger (Horizontally scrollable for crisp columns) */}
+              {/* Standard Tabular Ledger (Horizontally scrollable for crisp columns) */}
               <ScrollView horizontal showsHorizontalScrollIndicator style={styles.tblScroll}>
                 <View style={styles.tableBox}>
                   <View style={[styles.tr, styles.thRow]}>
@@ -301,7 +744,6 @@ export function TallyLedgerModal({
                     <Text style={[styles.th, styles.wBal, styles.num]}>Balance</Text>
                   </View>
 
-                  {/* Opening Balance Row */}
                   <View style={[styles.tr, styles.trMuted]}>
                     <Text style={[styles.td, styles.wDate]}>Opening</Text>
                     <Text style={[styles.tdBold, styles.wPart]}>
@@ -347,7 +789,6 @@ export function TallyLedgerModal({
                     ))
                   )}
 
-                  {/* Current Total */}
                   <View style={[styles.tr, styles.trTotal]}>
                     <Text style={[styles.td, styles.wDate]} />
                     <Text style={[styles.tdBold, styles.wPart]}>Current Total</Text>
@@ -358,7 +799,6 @@ export function TallyLedgerModal({
                     <Text style={[styles.td, styles.wBal]} />
                   </View>
 
-                  {/* Closing Balance */}
                   <View style={[styles.tr, styles.trClosing]}>
                     <Text style={[styles.td, styles.wDate]}>Closing</Text>
                     <Text style={[styles.tdBold, styles.wPart]}>
@@ -377,10 +817,9 @@ export function TallyLedgerModal({
                     </Text>
                   </View>
 
-                  {/* Grand Total */}
                   <View style={[styles.tr, styles.trGrand]}>
                     <Text style={[styles.td, styles.wDate]} />
-                    <Text style={[styles.tdGrand, styles.wPart]}>Grand Total (Tallied)</Text>
+                    <Text style={[styles.tdGrand, styles.wPart]}>Grand Total</Text>
                     <Text style={[styles.td, styles.wType]} />
                     <Text style={[styles.td, styles.wNo]} />
                     <Text style={[styles.tdGrand, styles.wAmt, styles.num]}>{fmtAmt(grandTotal)}</Text>
@@ -397,23 +836,34 @@ export function TallyLedgerModal({
               </Text>
             </View>
 
-            {/* Share / Print / WhatsApp Actions */}
+            {/* Action Buttons */}
             <View style={styles.actionRow}>
               <TouchableOpacity
-                onPress={() => void handleSharePrint()}
+                onPress={() => void handlePrintPdf()}
+                disabled={printing}
                 style={[styles.actBtn, styles.printBtn]}
               >
-                <Text style={styles.actTxt}>Print / Share Statement</Text>
+                {printing ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.actTxt}>Print / Save PDF</Text>
+                )}
               </TouchableOpacity>
-              {ledger.partyPhone ? (
-                <TouchableOpacity
-                  onPress={() => void handleWhatsApp()}
-                  style={[styles.actBtn, styles.waBtn]}
-                >
-                  <Text style={styles.actTxt}>WhatsApp Party</Text>
-                </TouchableOpacity>
-              ) : null}
+              <TouchableOpacity
+                onPress={() => void handleShareText()}
+                style={[styles.actBtn, styles.shareBtn]}
+              >
+                <Text style={styles.actTxt}>Share Text</Text>
+              </TouchableOpacity>
             </View>
+            {activeLedger.partyPhone ? (
+              <TouchableOpacity
+                onPress={() => void handleWhatsApp()}
+                style={[styles.actBtn, styles.waBtn]}
+              >
+                <Text style={styles.actTxt}>WhatsApp Party</Text>
+              </TouchableOpacity>
+            ) : null}
           </ScrollView>
         )}
       </View>
@@ -450,6 +900,42 @@ const styles = StyleSheet.create({
   loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   loadingTxt: { fontSize: 13, fontWeight: '600', color: COLORS.muted },
   scroll: { padding: 14, gap: 14, paddingBottom: 36 },
+  setupCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    gap: 10,
+  },
+  setupTitle: { fontSize: 12, fontWeight: '800', color: COLORS.muted, textTransform: 'uppercase' },
+  customRow: { flexDirection: 'row', gap: 10 },
+  miniInput: {
+    marginTop: 4,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: 10,
+    backgroundColor: COLORS.inputBg,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 13,
+    color: COLORS.text,
+  },
+  toggleRow: { flexDirection: 'row', gap: 8 },
+  chipToggle: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.cardMuted,
+  },
+  chipToggleOn: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
+  },
+  chipTxt: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
+  chipTxtOn: { color: COLORS.primary },
   sheet: {
     backgroundColor: '#FFFFFF',
     borderRadius: RADIUS.lg,
@@ -466,7 +952,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1.5,
     borderBottomColor: '#CBD5E1',
     paddingBottom: 10,
-    gap: 8,
+    gap: 10,
+  },
+  logo: {
+    width: 54,
+    height: 44,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   bizName: { fontSize: 15, fontWeight: '800', color: COLORS.text, textTransform: 'uppercase' },
   metaTxt: { fontSize: 10.5, color: COLORS.muted, marginTop: 1 },
@@ -578,6 +1071,7 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   printBtn: { backgroundColor: COLORS.primary },
+  shareBtn: { backgroundColor: '#0284C7' },
   waBtn: { backgroundColor: '#16A34A' },
   actTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
 });

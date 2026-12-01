@@ -249,7 +249,7 @@ export function AccountsScreen({ online }: { online: boolean }) {
             <StatusPill label={tb.isBalanced ? 'TALLIED' : 'MISMATCH'} tone={tb.isBalanced ? 'emerald' : 'rose'} />
           </View>
           <Text style={[styles.sub, { marginBottom: 8 }]}>
-            Dr: {formatInr(tb.totalDebit)} • Cr: {formatInr(tb.totalCredit)} • Tap account for Tally Ledger
+            Dr: {formatInr(tb.totalDebit)} • Cr: {formatInr(tb.totalCredit)} • Tap account for Ledger Statement
           </Text>
           {tb.rows.map((r) => (
             <TouchableOpacity key={r.id} onPress={() => void openAccountLedgerById(r.id)} style={styles.lineRow}>
@@ -268,7 +268,7 @@ export function AccountsScreen({ online }: { online: boolean }) {
             <View style={styles.rowBetween}>
               <Text style={commonStyles.cardTitle}>Cash Book Summary</Text>
               <TouchableOpacity onPress={() => openPreloadedBook(cash)} style={styles.viewLedgerBtn}>
-                <Text style={styles.viewLedgerTxt}>Tally Ledger / Print</Text>
+                <Text style={styles.viewLedgerTxt}>View &amp; Print Ledger</Text>
               </TouchableOpacity>
             </View>
             <Text style={styles.bigAmt}>{formatInr(cash?.closingBalance)}</Text>
@@ -280,7 +280,7 @@ export function AccountsScreen({ online }: { online: boolean }) {
             <View style={styles.rowBetween}>
               <Text style={commonStyles.cardTitle}>Bank Book Summary</Text>
               <TouchableOpacity onPress={() => openPreloadedBook(bank)} style={styles.viewLedgerBtn}>
-                <Text style={styles.viewLedgerTxt}>Tally Ledger / Print</Text>
+                <Text style={styles.viewLedgerTxt}>View &amp; Print Ledger</Text>
               </TouchableOpacity>
             </View>
             <Text style={styles.bigAmt}>{formatInr(bank?.closingBalance)}</Text>
@@ -294,7 +294,7 @@ export function AccountsScreen({ online }: { online: boolean }) {
       {tab === 'coa' && (
         <View style={commonStyles.card}>
           <Text style={commonStyles.cardTitle}>Chart of Accounts ({accounts.length})</Text>
-          <Text style={[styles.sub, { marginBottom: 8 }]}>Tap any ledger account to view &amp; print Tally statement</Text>
+          <Text style={[styles.sub, { marginBottom: 8 }]}>Tap any ledger account to view &amp; print statement</Text>
           {accounts.map((a) => (
             <TouchableOpacity key={a.id} onPress={() => void openAccountLedgerById(a.id)} style={styles.lineRow}>
               <View style={{ flex: 1 }}>

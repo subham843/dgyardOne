@@ -1,6 +1,21 @@
-import type { InvoiceBusinessProfile } from './invoice-print';
+import {
+  type InvoiceBusinessProfile,
+  type InvoiceMarginPreset,
+  type InvoiceOrientation,
+  type InvoicePagePreset,
+  resolvePageCssDimensions,
+} from './invoice-print';
 
-export type TallyNormalSide = 'DR' | 'CR';
+export type LedgerNormalSide = 'DR' | 'CR';
+
+export interface LedgerPageSetup {
+  preset: InvoicePagePreset;
+  customWidthMm: number;
+  customHeightMm: number;
+  orientation: InvoiceOrientation;
+  margin: InvoiceMarginPreset;
+  showLogo: boolean;
+}
 
 export interface TallyLedgerEntry {
   id: string;
@@ -19,7 +34,7 @@ export interface TallyLedgerData {
   accountName: string;
   accountMeta?: string | null;
   periodLabel?: string | null;
-  normalSide: TallyNormalSide;
+  normalSide: LedgerNormalSide;
   openingBalance: number;
   closingBalance: number;
   entries: TallyLedgerEntry[];
@@ -42,13 +57,13 @@ export function formatTallyAmount(amount: number): string {
   });
 }
 
-export function getBalanceSide(balance: number, normalSide: TallyNormalSide): 'Dr' | 'Cr' {
+export function getBalanceSide(balance: number, normalSide: LedgerNormalSide): 'Dr' | 'Cr' {
   if (balance === 0) return normalSide === 'DR' ? 'Dr' : 'Cr';
   if (normalSide === 'DR') return balance >= 0 ? 'Dr' : 'Cr';
   return balance >= 0 ? 'Cr' : 'Dr';
 }
 
-export function formatTallyBalance(balance: number, normalSide: TallyNormalSide): string {
+export function formatTallyBalance(balance: number, normalSide: LedgerNormalSide): string {
   const side = getBalanceSide(balance, normalSide);
   return `₹${formatTallyAmount(balance)} ${side}`;
 }
@@ -104,7 +119,6 @@ export function computeTallyTotals(ledger: TallyLedgerData) {
   const openingAbs = Math.abs(ledger.openingBalance);
   const closingAbs = Math.abs(ledger.closingBalance);
 
-  // Tally balances total Dr == total Cr when Opening Balance + Closing c/f are included
   const drWithOpen = totalDebit + (openingSide === 'Dr' ? openingAbs : 0);
   const crWithOpen = totalCredit + (openingSide === 'Cr' ? openingAbs : 0);
   const closingOnDr = closingSide === 'Cr' ? closingAbs : 0;
@@ -125,6 +139,54 @@ export function computeTallyTotals(ledger: TallyLedgerData) {
   };
 }
 
+export function filterLedgerByDateRange(
+  ledger: TallyLedgerData,
+  fromDateStr?: string,
+  toDateStr?: string,
+): TallyLedgerData {
+  const fromTrim = fromDateStr?.trim() || '';
+  const toTrim = toDateStr?.trim() || '';
+  if (!fromTrim && !toTrim) return ledger;
+
+  const fromMs = fromTrim ? new Date(`${fromTrim}T00:00:00.000`).getTime() : null;
+  const toMs = toTrim ? new Date(`${toTrim}T23:59:59.999`).getTime() : null;
+
+  let periodOpening = ledger.openingBalance;
+  const filteredEntries: TallyLedgerEntry[] = [];
+
+  for (const entry of ledger.entries) {
+    const t = new Date(entry.date).getTime();
+    if (Number.isNaN(t)) {
+      filteredEntries.push(entry);
+      continue;
+    }
+    if (fromMs !== null && t < fromMs) {
+      periodOpening = entry.runningBalance;
+      continue;
+    }
+    if (toMs !== null && t > toMs) {
+      continue;
+    }
+    filteredEntries.push(entry);
+  }
+
+  const periodClosing =
+    filteredEntries.length > 0
+      ? filteredEntries[filteredEntries.length - 1].runningBalance
+      : periodOpening;
+
+  const labelFrom = fromTrim ? formatTallyDate(`${fromTrim}T00:00:00.000`) : 'Start';
+  const labelTo = toTrim ? formatTallyDate(`${toTrim}T00:00:00.000`) : 'Today';
+
+  return {
+    ...ledger,
+    openingBalance: periodOpening,
+    closingBalance: periodClosing,
+    entries: filteredEntries,
+    periodLabel: `${labelFrom} to ${labelTo}`,
+  };
+}
+
 function escapeHtml(raw: string): string {
   return raw
     .replace(/&/g, '&amp;')
@@ -133,15 +195,103 @@ function escapeHtml(raw: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const DEFAULT_PAGE_SETUP: LedgerPageSetup = {
+  preset: 'A4',
+  customWidthMm: 210,
+  customHeightMm: 297,
+  orientation: 'portrait',
+  margin: 'normal',
+  showLogo: true,
+};
+
 export function buildTallyLedgerPrintHtml(
   ledger: TallyLedgerData,
   business?: InvoiceBusinessProfile | null,
+  setup: LedgerPageSetup = DEFAULT_PAGE_SETUP,
 ): string {
   const totals = computeTallyTotals(ledger);
+  const pageCss = resolvePageCssDimensions({
+    ...setup,
+    showHsn: false,
+    showFreeQty: false,
+    showGstSplit: false,
+    showTerms: true,
+    copyLabel: '',
+  });
   const company = business?.name?.trim() || 'CosmoTrack ERP';
   const addrParts = [business?.address, business?.city, business?.state, business?.pinCode]
     .filter((p) => Boolean(p && String(p).trim()))
     .join(', ');
+  const logoHtml =
+    setup.showLogo && business?.logoDataUrl
+      ? `<div class="logo-box"><img src="${escapeHtml(business.logoDataUrl)}" alt="${escapeHtml(company)}" /></div>`
+      : '';
+
+  if (pageCss.isThermal) {
+    const entriesHtml = ledger.entries
+      .map((row) => {
+        const amtStr =
+          row.debit > 0
+            ? `Dr ₹${formatTallyAmount(row.debit)}`
+            : `Cr ₹${formatTallyAmount(row.credit)}`;
+        return `
+          <div class="th-entry">
+            <div class="th-row"><span>${escapeHtml(formatTallyDate(row.date))} • ${escapeHtml(row.vchNo)}</span><strong>${escapeHtml(amtStr)}</strong></div>
+            <div>${escapeHtml(row.particulars)} (${escapeHtml(row.vchType)})</div>
+            ${row.narration ? `<div class="th-sub">${escapeHtml(row.narration)}</div>` : ''}
+            <div class="th-bal">Bal: ${escapeHtml(formatTallyBalance(row.runningBalance, ledger.normalSide))}</div>
+          </div>`;
+      })
+      .join('');
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(ledger.accountName)} - ${escapeHtml(ledger.title)}</title>
+  <style>
+    @page { size: ${pageCss.cssSize}; margin: ${pageCss.marginCss}; }
+    * { box-sizing: border-box; }
+    body { font-family: monospace; color: #0f172a; margin: 0; padding: 4px; font-size: 10.5px; line-height: 1.35; background: #fff; }
+    .head { text-align: center; border-bottom: 1px dashed #64748b; padding-bottom: 6px; margin-bottom: 6px; }
+    .logo-box img { max-height: 44px; max-width: 120px; object-fit: contain; margin-bottom: 4px; }
+    .co-name { font-size: 13px; font-weight: 800; text-transform: uppercase; }
+    .meta { font-size: 9.5px; }
+    .badge { display: inline-block; border: 1px solid #0f172a; padding: 2px 6px; margin-top: 4px; font-size: 9.5px; font-weight: 800; }
+    .sec { border-bottom: 1px dashed #64748b; padding: 5px 0; font-size: 10px; }
+    .th-row { display: flex; justify-content: space-between; gap: 6px; }
+    .th-entry { border-bottom: 1px dotted #cbd5e1; padding: 4px 0; font-size: 10px; }
+    .th-sub { font-size: 9px; color: #475569; }
+    .th-bal { text-align: right; font-weight: 700; font-size: 9.5px; }
+    .foot { text-align: center; font-size: 9px; margin-top: 8px; color: #475569; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    ${logoHtml}
+    <div class="co-name">${escapeHtml(company)}</div>
+    ${business?.tagline ? `<div class="meta">${escapeHtml(business.tagline)}</div>` : ''}
+    ${addrParts ? `<div class="meta">${escapeHtml(addrParts)}</div>` : ''}
+    ${business?.phone ? `<div class="meta">Ph: ${escapeHtml(business.phone)}</div>` : ''}
+    ${business?.gstin ? `<div class="meta"><strong>GSTIN: ${escapeHtml(business.gstin)}</strong></div>` : ''}
+    <div class="badge">${escapeHtml(ledger.title)}</div>
+  </div>
+  <div class="sec">
+    <div><strong>A/c:</strong> ${escapeHtml(ledger.accountName)}</div>
+    ${ledger.accountMeta ? `<div class="meta">${escapeHtml(ledger.accountMeta)}</div>` : ''}
+    <div class="meta">Period: ${escapeHtml(ledger.periodLabel || 'All Transactions')}</div>
+    <div class="th-row" style="margin-top:4px;"><span>Opening Bal:</span><strong>${escapeHtml(formatTallyBalance(ledger.openingBalance, ledger.normalSide))}</strong></div>
+  </div>
+  <div>${entriesHtml || '<div class="sec">No voucher entries.</div>'}</div>
+  <div class="sec">
+    <div class="th-row"><span>Total Debit:</span><span>₹${formatTallyAmount(totals.totalDebit)}</span></div>
+    <div class="th-row"><span>Total Credit:</span><span>₹${formatTallyAmount(totals.totalCredit)}</span></div>
+    <div class="th-row" style="font-size:11.5px;margin-top:3px;"><strong>Closing Balance:</strong><strong>${escapeHtml(formatTallyBalance(ledger.closingBalance, ledger.normalSide))}</strong></div>
+  </div>
+  <div class="foot">CosmoTrack ERP • Power By D.G.Yard</div>
+</body>
+</html>`;
+  }
 
   const openingDrHtml = totals.openingSide === 'Dr' && totals.openingAbs > 0 ? formatTallyAmount(totals.openingAbs) : '';
   const openingCrHtml = totals.openingSide === 'Cr' && totals.openingAbs > 0 ? formatTallyAmount(totals.openingAbs) : '';
@@ -173,7 +323,7 @@ export function buildTallyLedgerPrintHtml(
   <meta charset="utf-8" />
   <title>${escapeHtml(ledger.accountName)} - ${escapeHtml(ledger.title)}</title>
   <style>
-    @page { size: A4 portrait; margin: 12mm; }
+    @page { size: ${pageCss.cssSize}; margin: ${pageCss.marginCss}; }
     * { box-sizing: border-box; }
     body {
       font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
@@ -198,6 +348,29 @@ export function buildTallyLedgerPrintHtml(
       margin-bottom: 10px;
       gap: 12px;
     }
+    .company-brand {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      flex: 1;
+    }
+    .logo-box {
+      width: 78px;
+      height: 64px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 4px;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .logo-box img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
     .company-left { flex: 1; }
     .company-name {
       font-size: 17px;
@@ -206,6 +379,7 @@ export function buildTallyLedgerPrintHtml(
       text-transform: uppercase;
       color: #0f172a;
     }
+    .company-tagline { font-size: 10.5px; color: #475569; margin-top: 1px; }
     .company-meta { font-size: 10.5px; color: #334155; margin-top: 2px; }
     .doc-badge {
       border: 1px solid #334155;
@@ -215,6 +389,7 @@ export function buildTallyLedgerPrintHtml(
       letter-spacing: 0.6px;
       text-transform: uppercase;
       background: #f8fafc;
+      white-space: nowrap;
     }
     .party-bar {
       display: flex;
@@ -285,13 +460,19 @@ export function buildTallyLedgerPrintHtml(
 <body>
   <div class="sheet">
     <div class="company-head">
-      <div class="company-left">
-        <div class="company-name">${escapeHtml(company)}</div>
-        ${addrParts ? `<div class="company-meta">${escapeHtml(addrParts)}</div>` : ''}
-        <div class="company-meta">
-          ${business?.gstin ? `GSTIN: <strong>${escapeHtml(business.gstin)}</strong>` : ''}
-          ${business?.gstin && business?.phone ? ' &nbsp;|&nbsp; ' : ''}
-          ${business?.phone ? `Ph: ${escapeHtml(business.phone)}` : ''}
+      <div class="company-brand">
+        ${logoHtml}
+        <div class="company-left">
+          <div class="company-name">${escapeHtml(company)}</div>
+          ${business?.legalName && business.legalName !== business.name ? `<div class="company-tagline">${escapeHtml(business.legalName)}</div>` : ''}
+          ${business?.tagline ? `<div class="company-tagline">${escapeHtml(business.tagline)}</div>` : ''}
+          ${addrParts ? `<div class="company-meta">${escapeHtml(addrParts)}</div>` : ''}
+          <div class="company-meta">
+            ${business?.gstin ? `GSTIN: <strong>${escapeHtml(business.gstin)}</strong>` : ''}
+            ${business?.gstin && business?.phone ? ' &nbsp;|&nbsp; ' : ''}
+            ${business?.phone ? `Ph: ${escapeHtml(business.phone)}` : ''}
+            ${business?.email ? ` &nbsp;|&nbsp; ${escapeHtml(business.email)}` : ''}
+          </div>
         </div>
       </div>
       <div class="doc-badge">${escapeHtml(ledger.title)}</div>
@@ -356,7 +537,7 @@ export function buildTallyLedgerPrintHtml(
         </tr>
         <tr class="row-grand">
           <td class="col-date"></td>
-          <td class="col-part">Total (Tallied)</td>
+          <td class="col-part">Grand Total</td>
           <td class="col-vtype"></td>
           <td class="col-vno"></td>
           <td class="col-num">${formatTallyAmount(totals.grandTotal)}</td>
@@ -378,11 +559,11 @@ export function buildTallyLedgerPrintHtml(
 export function printTallyLedger(
   ledger: TallyLedgerData,
   business?: InvoiceBusinessProfile | null,
+  setup: LedgerPageSetup = DEFAULT_PAGE_SETUP,
 ): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  const html = buildTallyLedgerPrintHtml(ledger, business);
+  const html = buildTallyLedgerPrintHtml(ledger, business, setup);
 
-  // Use hidden iframe so popup blockers never stop Ledger printing
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
