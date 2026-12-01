@@ -94,7 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             platform: typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop ? 'DESKTOP' : 'WEB',
             deviceName:
               typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop
-                ? `D.G.Yard One Desktop (${window.dgyardDesktop.platform})`
+                ? `CosmoTrack ERP Desktop (${window.dgyardDesktop.platform})`
                 : typeof navigator !== 'undefined'
                   ? navigator.userAgent.slice(0, 80)
                   : 'Web',

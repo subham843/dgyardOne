@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   Dimensions,
+  Image,
   Linking,
   Modal,
   Platform,
@@ -81,7 +82,7 @@ import { SuppliersScreen } from './src/screens/SuppliersScreen';
 import { VisitsScreen } from './src/screens/VisitsScreen';
 
 const MODULE_TITLES: Record<MobileModuleKey, string> = {
-  home: 'D.G.Yard One',
+  home: 'CosmoTrack ERP',
   sales: 'Sales & Billing',
   products: 'Products & Masters',
   orders: 'Order Management',
@@ -482,9 +483,16 @@ export default function App() {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
         <SafeAreaView style={styles.center}>
-          <LottieLoader size={56} />
-          <Text style={{ marginTop: 10, fontSize: 12, fontWeight: '700', color: COLORS.muted }}>
-            D.G.Yard One
+          <Image
+            source={require('./assets/icon.png')}
+            style={{ width: 64, height: 64, borderRadius: 16, marginBottom: 14 }}
+          />
+          <LottieLoader size={48} />
+          <Text style={{ marginTop: 10, fontSize: 16, fontWeight: '800', color: COLORS.text }}>
+            CosmoTrack ERP
+          </Text>
+          <Text style={{ marginTop: 2, fontSize: 11, fontWeight: '700', color: COLORS.primary }}>
+            Power By D.G.Yard
           </Text>
         </SafeAreaView>
       </GestureHandlerRootView>
@@ -556,16 +564,20 @@ export default function App() {
               <Text style={styles.backPillTxt}>‹ Back</Text>
             </TouchableOpacity>
           ) : (
-            <View style={styles.miniBrand}>
-              <Text style={styles.miniBrandTxt}>✦</Text>
-            </View>
+            <Image
+              source={require('./assets/icon.png')}
+              style={styles.miniBrandImg}
+              resizeMode="cover"
+            />
           )}
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.headerTitle}>
               {MODULE_TITLES[activeModule]}
             </Text>
             <Text numberOfLines={1} style={styles.headerSub}>
-              {user.business.name} • {user.fullName}
+              {activeModule === 'home'
+                ? `Power By D.G.Yard • ${user.business.name}`
+                : `${user.business.name} • ${user.fullName}`}
             </Text>
           </View>
         </View>
@@ -794,7 +806,7 @@ export default function App() {
               {updatePrompt?.otaReady
                 ? `Installed v${getCurrentMobileVersion()}. Tap below to reload and apply instant improvements.`
                 : updatePrompt?.apkUpdate?.releaseNotes ||
-                  `You are running v${updatePrompt?.currentVersion ?? '0.1.0'}. Download the latest D.G.Yard One APK build.`}
+                  `You are running v${updatePrompt?.currentVersion ?? '0.1.0'}. Download the latest CosmoTrack ERP APK build.`}
             </Text>
             <View style={styles.updateBtns}>
               {!updatePrompt?.apkUpdate?.forceUpdate && (
@@ -833,7 +845,7 @@ export default function App() {
 
       {exitToast && (
         <View style={styles.toastWrap}>
-          <Text style={styles.toastTxt}>Press Back again to exit D.G.Yard One</Text>
+          <Text style={styles.toastTxt}>Press Back again to exit CosmoTrack ERP</Text>
         </View>
       )}
 
@@ -883,15 +895,11 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  miniBrand: {
-    width: 34,
-    height: 34,
+  miniBrandImg: {
+    width: 36,
+    height: 36,
     borderRadius: 11,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  miniBrandTxt: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
   backPill: {
     backgroundColor: COLORS.primarySoft,
     borderRadius: RADIUS.pill,

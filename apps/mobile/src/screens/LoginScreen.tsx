@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -54,7 +55,7 @@ export function LoginScreen({
           identifier: identifier.trim(),
           password,
           platform: 'ANDROID',
-          deviceName: `D.G.Yard One Mobile (Android ${Platform.Version})`,
+          deviceName: `CosmoTrack ERP Mobile (Android ${Platform.Version})`,
         }),
       });
       await saveStoredSession(data.accessToken, data.refreshToken, data.user);
@@ -102,17 +103,14 @@ export function LoginScreen({
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
           <View style={styles.brandRow}>
-            <View style={styles.logoBadge}>
-              <Text style={styles.logoGlyph}>✦</Text>
-            </View>
+            <Image
+              source={require('../../assets/icon.png')}
+              style={styles.logoImg}
+              resizeMode="cover"
+            />
             <View>
-              <View style={styles.titleLine}>
-                <Text style={styles.brandName}>D.G.Yard</Text>
-                <View style={styles.onePill}>
-                  <Text style={styles.onePillText}>ONE</Text>
-                </View>
-              </View>
-              <Text style={styles.tagline}>Intelligent Distribution Suite</Text>
+              <Text style={styles.brandName}>CosmoTrack ERP</Text>
+              <Text style={styles.tagline}>Power By D.G.Yard</Text>
             </View>
           </View>
 
@@ -220,26 +218,13 @@ const styles = StyleSheet.create({
     ...SHADOWS.floating,
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 20 },
-  logoBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...SHADOWS.card,
+  logoImg: {
+    width: 52,
+    height: 52,
+    borderRadius: 15,
   },
-  logoGlyph: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
-  titleLine: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   brandName: { fontSize: 20, fontWeight: '800', color: COLORS.text, letterSpacing: -0.4 },
-  onePill: {
-    backgroundColor: COLORS.violet,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  onePillText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
-  tagline: { fontSize: 12, color: COLORS.muted, fontWeight: '500', marginTop: 1 },
+  tagline: { fontSize: 11, color: COLORS.primary, fontWeight: '700', marginTop: 2 },
   heading: { fontSize: 24, fontWeight: '800', color: COLORS.text, letterSpacing: -0.5 },
   subtitle: { fontSize: 13, color: COLORS.muted, marginTop: 4, lineHeight: 19 },
   field: { marginTop: 16 },

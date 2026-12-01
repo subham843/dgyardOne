@@ -506,7 +506,7 @@ export function InvoicePrintView({
                 )}
                 <div className="min-w-0 flex-1">
                   <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
-                    {business.name || 'D.G.Yard One'}
+                    {business.name || 'CosmoTrack ERP'}
                   </h2>
                   {business.legalName && business.legalName !== business.name && (
                     <div className="text-[11px] font-medium text-slate-600">
@@ -742,7 +742,7 @@ export function InvoicePrintView({
               </div>
               <div className="flex flex-col justify-between p-4 text-right sm:col-span-5">
                 <div className="text-[11px] font-bold text-slate-800">
-                  For {business.name || 'D.G.Yard One'}
+                  For {business.name || 'CosmoTrack ERP'}
                 </div>
                 <div className="mt-10 border-t border-dashed border-slate-300 pt-1 text-[10px] text-slate-500">
                   Authorised Signatory

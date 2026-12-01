@@ -243,8 +243,12 @@ export function HomeScreen({
               <Image source={{ uri: logoDataUrl }} style={styles.logoImg} resizeMode="contain" />
             </View>
           ) : (
-            <View style={styles.heroBadge}>
-              <Text style={styles.heroBadgeText}>✦</Text>
+            <View style={styles.logoFrame}>
+              <Image
+                source={require('../../assets/icon.png')}
+                style={[styles.logoImg, { borderRadius: 10 }]}
+                resizeMode="cover"
+              />
             </View>
           )}
           <View style={{ flex: 1 }}>
@@ -253,7 +257,7 @@ export function HomeScreen({
             </Text>
             <Text style={styles.heroUser}>{user.fullName}</Text>
             <Text style={styles.heroRole}>
-              {user.roleName} • {user.branch?.name ?? 'Main Branch'}
+              {user.roleName} • CosmoTrack ERP (Power By D.G.Yard)
             </Text>
           </View>
           <StatusPill label={online ? 'Online' : 'Offline'} tone={online ? 'emerald' : 'amber'} />

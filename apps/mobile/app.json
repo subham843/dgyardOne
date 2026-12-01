@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "D.G.Yard One",
+    "name": "CosmoTrack ERP",
     "slug": "dgyard-cosmetic-erp",
     "version": "0.1.0",
     "runtimeVersion": {
@@ -11,9 +11,19 @@
       "fallbackToCacheTimeout": 0
     },
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F2F2F7"
+    },
     "android": {
       "package": "com.dgyard.erp",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
       "permissions": [
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
@@ -30,6 +40,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/notification-icon.png",
           "color": "#4F46E5"
         }
       ],

@@ -1114,7 +1114,7 @@ export default function SalesPage() {
           invoice={printInvoice}
           business={
             businessProfile ?? {
-              name: user?.business.name ?? 'D.G.Yard One',
+              name: user?.business.name ?? 'CosmoTrack ERP',
               tagline: user?.business.tagline ?? null,
             }
           }

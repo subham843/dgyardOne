@@ -210,7 +210,7 @@ export default function DashboardPage() {
         {
           latitude: coords.latitude,
           longitude: coords.longitude,
-          ...(mode === 'CHECK_IN' ? { deviceInfo: 'D.G.Yard One Web/Desktop' } : {}),
+          ...(mode === 'CHECK_IN' ? { deviceInfo: 'CosmoTrack ERP Web/Desktop' } : {}),
         },
         mode === 'CHECK_IN' ? 'Staff Check-In' : 'Staff Check-Out',
       );
@@ -342,7 +342,7 @@ export default function DashboardPage() {
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-indigo-200 backdrop-blur-md">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              D.G.Yard One Command Center
+              CosmoTrack ERP Command Center • Power By D.G.Yard
             </div>
             <h2 className="mt-2.5 text-xl font-bold tracking-tight sm:text-2xl">
               {loading || !k

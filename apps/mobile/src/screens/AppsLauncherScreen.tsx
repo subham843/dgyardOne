@@ -259,6 +259,10 @@ export function AppsLauncherScreen({
       <TouchableOpacity onPress={() => void onLogout()} style={styles.logoutBtn}>
         <Text style={styles.logoutText}>Sign Out of Workspace</Text>
       </TouchableOpacity>
+      <View style={styles.footerBrand}>
+        <Text style={styles.footerBrandTitle}>CosmoTrack ERP</Text>
+        <Text style={styles.footerBrandSub}>Power By D.G.Yard</Text>
+      </View>
     </ScrollView>
   );
 }
@@ -312,4 +316,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   logoutText: { color: COLORS.rose, fontSize: 14, fontWeight: '700' },
+  footerBrand: { alignItems: 'center', paddingVertical: 8 },
+  footerBrandTitle: { fontSize: 12, fontWeight: '800', color: COLORS.muted },
+  footerBrandSub: { fontSize: 10, fontWeight: '600', color: COLORS.primary, marginTop: 1 },
 });

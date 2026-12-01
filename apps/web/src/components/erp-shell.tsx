@@ -408,12 +408,17 @@ export function ErpShell({
   if (loading || !user) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 text-white shadow-xl shadow-indigo-500/25 animate-pulse">
-          <Sparkles className="h-7 w-7" />
-        </div>
+        <img
+          src="/cosmotrack-logo.png"
+          alt="CosmoTrack ERP"
+          className="h-14 w-14 rounded-2xl object-cover shadow-xl shadow-indigo-500/20 animate-pulse"
+        />
         <div className="text-center">
-          <div className="text-base font-bold tracking-tight text-slate-900">D.G.Yard One</div>
-          <div className="mt-0.5 text-xs text-slate-500">Preparing your workspace...</div>
+          <div className="text-base font-extrabold tracking-tight text-slate-900">
+            CosmoTrack ERP
+          </div>
+          <div className="text-[11px] font-semibold text-indigo-600">Power By D.G.Yard</div>
+          <div className="mt-1 text-xs text-slate-500">Preparing your workspace...</div>
         </div>
       </div>
     );
@@ -427,19 +432,19 @@ export function ErpShell({
     <div className="flex h-full flex-col bg-white/85 backdrop-blur-2xl border-r border-slate-200/75">
       <div className="flex items-center justify-between border-b border-slate-200/60 px-4 py-4">
         <Link href="/dashboard" className="flex items-center gap-3 group">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 text-white shadow-md shadow-indigo-500/25 transition-transform duration-200 group-hover:scale-105">
-            <Sparkles className="h-5 w-5" />
-          </div>
+          <img
+            src="/cosmotrack-logo.png"
+            alt="CosmoTrack ERP"
+            className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-md shadow-indigo-500/15 transition-transform duration-200 group-hover:scale-105"
+          />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm font-extrabold tracking-tight text-slate-900">
-                D.G.Yard
-              </span>
-              <span className="rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
-                One
-              </span>
+            <div className="truncate text-sm font-extrabold tracking-tight text-slate-900">
+              CosmoTrack ERP
             </div>
-            <div className="truncate text-[11px] font-medium text-slate-500 max-w-[155px]">
+            <div className="text-[10px] font-semibold text-indigo-600">
+              Power By D.G.Yard
+            </div>
+            <div className="truncate text-[10px] font-medium text-slate-500 max-w-[155px]">
               {user.business.name}
             </div>
           </div>

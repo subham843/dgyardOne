@@ -203,7 +203,7 @@ export default function PayrollPage() {
       ? `${MONTH_NAMES[p.payrollRun.month - 1]} ${p.payrollRun.year}`
       : `${MONTH_NAMES[month - 1]} ${year}`;
     const text = [
-      `*Salary Slip — ${user?.business.name ?? 'D.G.Yard One'}*`,
+      `*Salary Slip — ${user?.business.name ?? 'CosmoTrack ERP'}*`,
       `Period: ${label}`,
       `Staff: ${p.staff?.fullName ?? user?.fullName} (${p.staff?.roleName ?? user?.roleName})`,
       `Attendance: ${p.presentDays}P / ${p.halfDays}H / ${p.weekOffDays}WO / ${p.holidayDays}Hol / ${p.absentDays}Abs`,
@@ -640,7 +640,7 @@ export default function PayrollPage() {
             <div className="flex items-start justify-between border-b border-slate-100 pb-2">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  {user?.business.name ?? 'D.G.Yard One'} — Payslip
+                  {user?.business.name ?? 'CosmoTrack ERP'} — Payslip
                 </h3>
                 <p className="text-xs text-slate-500">
                   {viewPayslip.staff?.fullName ?? user?.fullName} ·{' '}

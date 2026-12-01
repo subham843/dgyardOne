@@ -6,10 +6,18 @@ import { MotionRootProvider } from '@/components/motion-primitives';
 import { AuthProvider } from '@/lib/auth-context';
 
 export const metadata: Metadata = {
-  title: 'D.G.Yard One — Cosmetic Distribution Platform',
+  title: 'CosmoTrack ERP — Power By D.G.Yard',
   description:
-    'D.G.Yard One — Unified Billing, Inventory, Smart Scanning, Accounting & Field Operations',
+    'CosmoTrack ERP (Power By D.G.Yard) — Unified Cosmetic Distribution, Billing, Inventory, Accounting & Field Operations',
   manifest: '/manifest.webmanifest',
+  icons: {
+    icon: [
+      { url: '/favicon.ico' },
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: '/apple-icon.png',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

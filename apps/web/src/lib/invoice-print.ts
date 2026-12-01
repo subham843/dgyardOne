@@ -246,7 +246,7 @@ export function formatInvoiceShareMessage(
   inv: PrintableInvoice,
   business?: InvoiceBusinessProfile | null,
 ): string {
-  const company = business?.name?.trim() || 'D.G.Yard One';
+  const company = business?.name?.trim() || 'CosmoTrack ERP';
   const dateStr = new Date(inv.invoiceDate).toLocaleDateString('en-IN');
   const lines: string[] = [
     `*${company}*`,

@@ -54,20 +54,17 @@ export default function LoginPage() {
       <div className="relative z-10 w-full max-w-[430px] rounded-[28px] border border-white/90 bg-white/85 p-7 shadow-[0_24px_70px_-15px_rgba(15,23,42,0.14)] backdrop-blur-2xl animate-ios-scale-in sm:p-9">
         <div className="mb-7 flex flex-col items-start">
           <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 text-white shadow-lg shadow-indigo-500/30">
-              <Sparkles className="h-6 w-6" />
-            </div>
+            <img
+              src="/cosmotrack-logo.png"
+              alt="CosmoTrack ERP"
+              className="h-12 w-12 rounded-2xl object-cover shadow-lg shadow-indigo-500/20"
+            />
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-lg font-extrabold tracking-tight text-slate-900">
-                  D.G.Yard
-                </span>
-                <span className="rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                  One
-                </span>
+              <div className="text-lg font-extrabold tracking-tight text-slate-900">
+                CosmoTrack ERP
               </div>
-              <div className="text-[11px] font-medium text-slate-500">
-                Intelligent Distribution Suite
+              <div className="text-[11px] font-semibold text-indigo-600">
+                Power By D.G.Yard
               </div>
             </div>
           </div>

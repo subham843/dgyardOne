@@ -51,7 +51,7 @@ export async function registerDevicePushToken(): Promise<string | null> {
 
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('dgyard_alerts', {
-        name: 'D.G.Yard One Alerts',
+        name: 'CosmoTrack ERP Alerts',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#4F46E5',
