@@ -1,14 +1,14 @@
 import { StyleSheet } from 'react-native';
 
 export const COLORS = {
-  // iOS System Grouped Surfaces
-  bg: '#F2F2F7',
+  // Bright Pearl-Aurora Light Surfaces (Zero Dark Cards)
+  bg: '#F4F7FF',
   bgElevated: '#FFFFFF',
-  card: '#FFFFFF',
-  cardMuted: '#F8FAFC',
-  inputBg: '#F9FAFB',
-  border: '#E5E5EA',
-  borderStrong: '#D1D1D6',
+  card: 'rgba(255, 255, 255, 0.94)',
+  cardMuted: '#F8FAFF',
+  inputBg: '#F8FAFC',
+  border: 'rgba(226, 232, 240, 0.9)',
+  borderStrong: '#CBD5E1',
 
   // Typography
   text: '#0F172A',
@@ -16,7 +16,7 @@ export const COLORS = {
   muted: '#64748B',
   mutedLight: '#94A3B8',
 
-  // Apple-class Vibrant Accents
+  // Luminous Accents
   primary: '#4F46E5',
   primaryDark: '#3730A3',
   primarySoft: '#EEF2FF',
@@ -31,30 +31,30 @@ export const COLORS = {
   rose: '#E11D48',
   roseSoft: '#FFF1F2',
   dark: '#0F172A',
-  darkCard: '#1E1B4B',
+  darkCard: '#EEF2FF',
 };
 
 export const RADIUS = {
   sm: 10,
   md: 14,
-  lg: 18,
-  xl: 24,
+  lg: 20,
+  xl: 26,
   pill: 9999,
 };
 
 export const SHADOWS = {
   card: {
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    elevation: 3,
   },
   floating: {
-    shadowColor: '#312E81',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
     elevation: 8,
   },
 };
@@ -66,22 +66,22 @@ export const commonStyles = StyleSheet.create({
   },
   content: {
     padding: 16,
-    paddingBottom: 28,
+    paddingBottom: 32,
     gap: 14,
   },
   card: {
     backgroundColor: COLORS.card,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#FFFFFF',
     padding: 16,
     ...SHADOWS.card,
   },
   cardTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.text,
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
     marginBottom: 10,
   },
   label: {
@@ -94,11 +94,11 @@ export const commonStyles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.border,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.inputBg,
     paddingHorizontal: 13,
-    paddingVertical: 10,
+    paddingVertical: 11,
     fontSize: 14,
     color: COLORS.text,
   },
@@ -109,7 +109,11 @@ export const commonStyles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    ...SHADOWS.card,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.24,
+    shadowRadius: 12,
+    elevation: 4,
   },
   primaryBtnText: {
     color: '#FFFFFF',

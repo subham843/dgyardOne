@@ -151,21 +151,22 @@ export function LoginScreen({
       style={styles.canvas}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="dark-content" />
 
-      {/* Layered animated aurora glow orbs */}
+      {/* Layered bright pastel aurora glow orbs */}
       <Animated.View style={[styles.orbIndigo, orb1Style]} pointerEvents="none" />
       <Animated.View style={[styles.orbMagenta, orb2Style]} pointerEvents="none" />
       <View style={styles.orbCyan} pointerEvents="none" />
+      <View style={styles.orbPeach} pointerEvents="none" />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Minimal Floating Brand Identity */}
+        {/* Minimal Floating Light Brand Identity */}
         <Animated.View
-          entering={reduced ? undefined : FadeInDown.duration(420)}
+          entering={reduced ? undefined : FadeInDown.duration(440).springify().damping(16)}
           style={styles.heroWrap}
         >
           <View style={styles.logoOuter}>
@@ -184,9 +185,9 @@ export function LoginScreen({
           </View>
         </Animated.View>
 
-        {/* Translucent Glassmorphic Auth Card */}
+        {/* Bright Frosted Glassmorphic Auth Card */}
         <Animated.View
-          entering={reduced ? undefined : FadeInUp.delay(90).duration(440)}
+          entering={reduced ? undefined : FadeInUp.delay(90).duration(460).springify().damping(16)}
           style={styles.glassCard}
         >
           <View style={styles.glassSpecularTop} pointerEvents="none" />
@@ -215,7 +216,7 @@ export function LoginScreen({
               keyboardType="default"
               returnKeyType="next"
               placeholder="Mobile or Email"
-              placeholderTextColor="rgba(203, 213, 225, 0.55)"
+              placeholderTextColor="#94A3B8"
               style={styles.glassInput}
             />
           </View>
@@ -236,7 +237,7 @@ export function LoginScreen({
               returnKeyType="done"
               onSubmitEditing={() => void handleLogin()}
               placeholder="Password"
-              placeholderTextColor="rgba(203, 213, 225, 0.55)"
+              placeholderTextColor="#94A3B8"
               style={[styles.glassInput, { flex: 1 }]}
             />
             <TouchableOpacity
@@ -274,34 +275,43 @@ export function LoginScreen({
 const styles = StyleSheet.create({
   canvas: {
     flex: 1,
-    backgroundColor: '#060A1F',
+    backgroundColor: '#F4F7FF',
   },
   orbIndigo: {
     position: 'absolute',
     top: -110,
-    left: -80,
-    width: 310,
-    height: 310,
-    borderRadius: 155,
-    backgroundColor: 'rgba(99, 102, 241, 0.34)',
+    left: -85,
+    width: 320,
+    height: 320,
+    borderRadius: 160,
+    backgroundColor: 'rgba(129, 140, 248, 0.24)',
   },
   orbMagenta: {
     position: 'absolute',
-    top: '36%',
+    top: '32%',
     right: -95,
     width: 280,
     height: 280,
     borderRadius: 140,
-    backgroundColor: 'rgba(217, 70, 239, 0.24)',
+    backgroundColor: 'rgba(244, 114, 182, 0.20)',
   },
   orbCyan: {
     position: 'absolute',
-    bottom: -110,
-    left: -60,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    bottom: -100,
+    left: -55,
+    width: 270,
+    height: 270,
+    borderRadius: 135,
+    backgroundColor: 'rgba(56, 189, 248, 0.20)',
+  },
+  orbPeach: {
+    position: 'absolute',
+    bottom: 80,
+    right: 20,
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    backgroundColor: 'rgba(192, 132, 252, 0.16)',
   },
   scroll: {
     flexGrow: 1,
@@ -324,18 +334,23 @@ const styles = StyleSheet.create({
     width: 102,
     height: 102,
     borderRadius: 32,
-    backgroundColor: 'rgba(168, 85, 247, 0.26)',
-    borderWidth: 1,
-    borderColor: 'rgba(232, 121, 249, 0.38)',
+    backgroundColor: 'rgba(99, 102, 241, 0.14)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(129, 140, 248, 0.35)',
   },
   logoGlassFrame: {
     width: 82,
     height: 82,
     borderRadius: 24,
     padding: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.32)',
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    elevation: 6,
   },
   logoImg: {
     width: '100%',
@@ -343,71 +358,81 @@ const styles = StyleSheet.create({
     borderRadius: 19,
   },
   brandTitle: {
-    fontSize: 26,
+    fontSize: 27,
     fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -0.5,
+    color: '#0F172A',
+    letterSpacing: -0.6,
   },
   powerPill: {
     marginTop: 7,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderColor: 'rgba(99, 102, 241, 0.2)',
+    shadowColor: '#6366F1',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
   },
   powerTxt: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#E0E7FF',
+    color: '#4F46E5',
     letterSpacing: 0.4,
   },
   glassCard: {
     overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    backgroundColor: 'rgba(255, 255, 255, 0.82)',
     borderRadius: 28,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.96)',
     padding: 22,
     gap: 14,
-    shadowColor: '#000000',
+    shadowColor: '#4F46E5',
     shadowOffset: { width: 0, height: 18 },
-    shadowOpacity: 0.42,
+    shadowOpacity: 0.14,
     shadowRadius: 28,
-    elevation: 14,
+    elevation: 10,
   },
   glassSpecularTop: {
     position: 'absolute',
     top: 0,
     left: 24,
     right: 24,
-    height: 1.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
+    height: 2,
+    backgroundColor: '#FFFFFF',
   },
   errorPill: {
-    backgroundColor: 'rgba(244, 63, 94, 0.18)',
+    backgroundColor: '#FFF1F2',
     borderWidth: 1,
-    borderColor: 'rgba(251, 113, 133, 0.45)',
+    borderColor: '#FECDD3',
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
   errorTxt: {
-    color: '#FFE4E6',
+    color: '#BE123C',
     fontSize: 12,
     fontWeight: '600',
     textAlign: 'center',
   },
   inputBox: {
-    backgroundColor: 'rgba(10, 15, 40, 0.56)',
+    backgroundColor: 'rgba(248, 250, 252, 0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderColor: '#E2E8F0',
     borderRadius: 16,
   },
   inputBoxFocused: {
-    borderColor: '#C084FC',
-    backgroundColor: 'rgba(15, 23, 56, 0.78)',
+    borderColor: '#6366F1',
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 3,
   },
   passwordRow: {
     flexDirection: 'row',
@@ -419,34 +444,34 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     fontSize: 15,
     fontWeight: '500',
-    color: '#FFFFFF',
+    color: '#0F172A',
   },
   eyeGlassBtn: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: '#EEF2FF',
   },
   eyeTxt: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#DDD6FE',
+    color: '#4F46E5',
   },
   ctaBtn: {
     marginTop: 6,
     height: 52,
     borderRadius: 17,
     overflow: 'hidden',
-    backgroundColor: '#7C3AED',
+    backgroundColor: '#4F46E5',
     borderWidth: 1,
-    borderColor: 'rgba(232, 121, 249, 0.52)',
+    borderColor: 'rgba(129, 140, 248, 0.65)',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#A855F7',
+    shadowColor: '#4F46E5',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 10,
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    elevation: 8,
   },
   ctaSpecular: {
     position: 'absolute',
@@ -454,7 +479,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
   },
   ctaTxt: {
     color: '#FFFFFF',
@@ -470,15 +495,15 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   quietDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#34D399',
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#10B981',
   },
   quietTxt: {
     fontSize: 11,
     fontWeight: '600',
-    color: 'rgba(226, 232, 240, 0.62)',
+    color: '#64748B',
     letterSpacing: 0.3,
   },
 });

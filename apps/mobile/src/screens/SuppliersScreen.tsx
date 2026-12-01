@@ -12,10 +12,15 @@ import { PERMISSIONS } from '@dgyard/shared';
 import {
   EmptyNotice,
   IosSearchBar,
-  IosSheetModal,
   SegmentedControl,
   StatusPill,
 } from '../components/IosUi';
+import {
+  TallyLedgerModal,
+  deriveMobileParticulars,
+  formatMobileVoucherType,
+  type MobileTallyLedger,
+} from '../components/TallyLedgerModal';
 import { mobileApiFetch } from '../lib/api';
 import { enqueueOfflineAction, generateClientRequestId } from '../lib/offline-db';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
@@ -32,14 +37,18 @@ interface SupplierRow {
 }
 
 interface SupplierLedgerRes {
-  currentBalance?: number;
+  supplier?: { id: string; name: string; mobile?: string; gstin?: string | null };
+  openingBalance?: number;
+  closingBalance?: number;
   entries?: Array<{
+    id?: string;
     date: string;
-    voucherNumber: string;
-    type: string;
+    docNumber: string;
+    docType: string;
+    reference?: string | null;
     debit: number;
     credit: number;
-    balance: number;
+    runningBalance: number;
   }>;
 }
 
@@ -240,31 +249,43 @@ export function SuppliersScreen({
         </View>
       )}
 
-      <IosSheetModal
+      <TallyLedgerModal
         visible={ledgerSup !== null}
-        title={ledgerSup?.name || 'Supplier Ledger'}
-        subtitle={`Payable Balance: ${formatInr(ledger?.currentBalance ?? ledgerSup?.openingBalance)}`}
         onClose={() => setLedgerSup(null)}
-      >
-        {!ledger?.entries?.length ? (
-          <EmptyNotice title="No ledger transactions loaded" />
-        ) : (
-          ledger.entries.map((e, i) => (
-            <View key={i} style={styles.ledgerRow}>
-              <View>
-                <Text style={{ fontWeight: '700', fontSize: 13 }}>{e.voucherNumber} ({e.type})</Text>
-                <Text style={styles.sub}>{formatShortDate(e.date)}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={{ fontWeight: '800', fontSize: 13 }}>
-                  {e.credit > 0 ? `+${formatInr(e.credit)}` : `-${formatInr(e.debit)}`}
-                </Text>
-                <Text style={styles.sub}>Bal: {formatInr(e.balance)}</Text>
-              </View>
-            </View>
-          ))
-        )}
-      </IosSheetModal>
+        ledger={
+          ledgerSup
+            ? ({
+                title: 'SUPPLIER PAYABLE LEDGER',
+                accountName: ledgerSup.name,
+                accountMeta: [
+                  ledgerSup.mobile ? `Mobile: ${ledgerSup.mobile}` : '',
+                  ledgerSup.city ? `City: ${ledgerSup.city}` : '',
+                  ledgerSup.gstin ? `GSTIN: ${ledgerSup.gstin}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' • '),
+                partyPhone: ledgerSup.mobile,
+                normalSide: 'CR',
+                openingBalance: Number(ledger?.openingBalance ?? ledgerSup.openingBalance ?? 0),
+                closingBalance: Number(ledger?.closingBalance ?? ledgerSup.outstanding ?? ledgerSup.openingBalance ?? 0),
+                entries: (ledger?.entries ?? []).map((e, i) => {
+                  const part = deriveMobileParticulars(e.docType, e.debit, e.reference);
+                  return {
+                    id: e.id || `${e.docNumber}-${i}`,
+                    date: e.date,
+                    particulars: part.label,
+                    vchType: formatMobileVoucherType(e.docType),
+                    vchNo: e.docNumber,
+                    narration: part.sub,
+                    debit: Number(e.debit || 0),
+                    credit: Number(e.credit || 0),
+                    runningBalance: Number(e.runningBalance ?? 0),
+                  };
+                }),
+              } satisfies MobileTallyLedger)
+            : null
+        }
+      />
     </ScrollView>
   );
 }

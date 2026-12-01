@@ -626,7 +626,7 @@ export default function App() {
   if (!user) {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <View style={[styles.root, { backgroundColor: '#060A1F' }]}>
+        <View style={[styles.root, { backgroundColor: '#F4F7FF' }]}>
           <LoginScreen
             onLoggedIn={(u) => {
               historyRef.current = [];
@@ -1043,12 +1043,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: 'rgba(226, 232, 240, 0.85)',
     paddingHorizontal: 16,
     paddingBottom: 11,
     gap: 10,
+    ...SHADOWS.card,
   },
   headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   miniBrandImg: {
@@ -1117,27 +1118,28 @@ const styles = StyleSheet.create({
   },
   toastTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   dockWrapper: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(244, 247, 255, 0.96)',
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    paddingHorizontal: 10,
-    paddingTop: 6,
+    borderTopColor: 'rgba(226, 232, 240, 0.8)',
+    paddingHorizontal: 12,
+    paddingTop: 8,
   },
   dock: {
     flexDirection: 'row',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    padding: 5,
     gap: 4,
+    ...SHADOWS.floating,
   },
   dockItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
-    borderRadius: 16,
+    paddingVertical: 8,
+    borderRadius: 17,
   },
   dockItemActive: {
     backgroundColor: COLORS.primarySoft,

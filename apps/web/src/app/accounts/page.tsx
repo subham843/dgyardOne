@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
+import { TallyLedgerView } from '@/components/TallyLedgerView';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { downloadCsv } from '@/lib/export-utils';
+import { deriveTallyParticulars, formatTallyVoucherType } from '@/lib/ledger-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
 type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
@@ -639,7 +641,7 @@ export default function AccountsPage() {
             )}
           </div>
 
-          {activeBook && <LedgerTable ledger={activeBook} />}
+          {activeBook && <LedgerTable ledger={activeBook} periodLabel={from || to ? `${from || 'Start'} to ${to || 'Today'}` : undefined} />}
 
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <h3 className="mb-3 text-sm font-bold text-slate-800">Business Bank Accounts</h3>
@@ -711,7 +713,7 @@ export default function AccountsPage() {
               />
             </div>
           </div>
-          {accountLedger && <LedgerTable ledger={accountLedger} />}
+          {accountLedger && <LedgerTable ledger={accountLedger} periodLabel={from || to ? `${from || 'Start'} to ${to || 'Today'}` : undefined} />}
         </div>
       )}
 
@@ -989,57 +991,54 @@ export default function AccountsPage() {
   );
 }
 
-function LedgerTable({ ledger }: { ledger: LedgerRes }) {
+function LedgerTable({
+  ledger,
+  periodLabel,
+}: {
+  ledger: LedgerRes;
+  periodLabel?: string;
+}) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
-        <span className="font-bold text-slate-800">
-          {ledger.account.code} — {ledger.account.name}
-        </span>
-        <span>
-          Opening: <strong>₹{ledger.openingBalance.toFixed(2)}</strong> • Closing:{' '}
-          <strong className="text-blue-700">₹{ledger.closingBalance.toFixed(2)}</strong>
-        </span>
-      </div>
-      <table className="min-w-full divide-y divide-slate-200 text-sm">
-        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
-          <tr>
-            <th className="px-4 py-2.5">Date</th>
-            <th className="px-4 py-2.5">Voucher #</th>
-            <th className="px-4 py-2.5">Particulars / Narration</th>
-            <th className="px-4 py-2.5 text-right">Debit</th>
-            <th className="px-4 py-2.5 text-right">Credit</th>
-            <th className="px-4 py-2.5 text-right">Balance</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {ledger.entries.map((e) => (
-            <tr key={e.id}>
-              <td className="px-4 py-2.5 text-xs text-slate-600">
-                {new Date(e.entryDate).toLocaleDateString('en-IN')}
-              </td>
-              <td className="px-4 py-2.5 font-medium">{e.entryNumber}</td>
-              <td className="px-4 py-2.5 text-xs text-slate-700">{e.narration ?? '—'}</td>
-              <td className="px-4 py-2.5 text-right text-emerald-700">
-                {e.debit > 0 ? `₹${e.debit.toFixed(2)}` : '—'}
-              </td>
-              <td className="px-4 py-2.5 text-right text-rose-700">
-                {e.credit > 0 ? `₹${e.credit.toFixed(2)}` : '—'}
-              </td>
-              <td className="px-4 py-2.5 text-right font-semibold">
-                ₹{e.runningBalance.toFixed(2)}
-              </td>
-            </tr>
-          ))}
-          {ledger.entries.length === 0 && (
-            <tr>
-              <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
-                No ledger entries for this period.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+    <TallyLedgerView
+      ledger={{
+        title: `${ledger.account.type} LEDGER ACCOUNT`,
+        accountName: `${ledger.account.code} — ${ledger.account.name}`,
+        accountMeta: `Normal Side: ${ledger.account.normalSide}`,
+        periodLabel,
+        normalSide: ledger.account.normalSide,
+        openingBalance: ledger.openingBalance,
+        closingBalance: ledger.closingBalance,
+        entries: ledger.entries.map((e) => {
+          const ref = e.referenceType || 'MANUAL_JOURNAL';
+          const part = deriveTallyParticulars(ref, e.debit, e.credit, e.narration || e.memo);
+          return {
+            id: e.id,
+            date: e.entryDate,
+            particulars: part.label,
+            vchType: formatTallyVoucherType(ref),
+            vchNo: e.entryNumber,
+            narration: part.sub ?? e.narration ?? e.memo,
+            debit: e.debit,
+            credit: e.credit,
+            runningBalance: e.runningBalance,
+          };
+        }),
+      }}
+      onExportCsv={() =>
+        downloadCsv(
+          `ledger-${ledger.account.code}`,
+          ['Date', 'Vch Type', 'Vch No', 'Particulars', 'Debit', 'Credit', 'Balance'],
+          ledger.entries.map((e) => [
+            new Date(e.entryDate).toLocaleDateString('en-IN'),
+            formatTallyVoucherType(e.referenceType),
+            e.entryNumber,
+            e.narration ?? e.memo ?? '',
+            e.debit,
+            e.credit,
+            e.runningBalance,
+          ]),
+        )
+      }
+    />
   );
 }

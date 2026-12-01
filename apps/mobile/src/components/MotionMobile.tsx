@@ -11,6 +11,7 @@ import LottieView from 'lottie-react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
+  FadeInDown,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
@@ -88,7 +89,35 @@ export function ScreenEnterView({
   return (
     <Animated.View
       key={screenKey}
-      entering={FadeIn.duration(170)}
+      entering={FadeIn.duration(180)}
+      style={style}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+export function StaggerCard({
+  index = 0,
+  style,
+  children,
+}: {
+  index?: number;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  const reduced = useReducedMotion();
+
+  if (reduced) {
+    return <View style={style}>{children}</View>;
+  }
+
+  return (
+    <Animated.View
+      entering={FadeInDown.delay(Math.min(index * 45, 270))
+        .duration(340)
+        .springify()
+        .damping(17)}
       style={style}
     >
       {children}

@@ -2,6 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
 import { SectionTitle, StatusPill } from '../components/IosUi';
+import { PressableScale, StaggerCard } from '../components/MotionMobile';
 import { COLORS, RADIUS, SHADOWS, commonStyles } from '../lib/theme';
 import type { MobileModuleKey, MobileSessionUser } from '../lib/types';
 
@@ -224,16 +225,15 @@ export function AppsLauncherScreen({
   ];
   const financeSystemModules = financeRaw.filter((m) => m.visible);
 
-  const renderSection = (title: string, items: AppTileItem[]) => {
+  const renderSection = (title: string, items: AppTileItem[], sectionIdx: number) => {
     if (items.length === 0) return null;
     return (
-      <View style={{ gap: 10 }}>
+      <StaggerCard index={sectionIdx} style={{ gap: 10 }}>
         <SectionTitle title={title} />
         <View style={styles.grid}>
           {items.map((item) => (
-            <TouchableOpacity
+            <PressableScale
               key={item.key}
-              activeOpacity={0.8}
               onPress={() => onOpenModule(item.key)}
               style={styles.tile}
             >
@@ -244,16 +244,16 @@ export function AppsLauncherScreen({
               <Text numberOfLines={2} style={styles.tileSub}>
                 {item.subtitle}
               </Text>
-            </TouchableOpacity>
+            </PressableScale>
           ))}
         </View>
-      </View>
+      </StaggerCard>
     );
   };
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <View style={styles.profileBanner}>
+      <StaggerCard index={0} style={styles.profileBanner}>
         <View style={{ flex: 1 }}>
           <Text style={styles.bizLabel}>{user.business.name}</Text>
           <Text style={styles.nameLabel}>{user.fullName}</Text>
@@ -262,11 +262,11 @@ export function AppsLauncherScreen({
           </Text>
         </View>
         <StatusPill label="ALL APPS" tone="indigo" />
-      </View>
+      </StaggerCard>
 
-      {renderSection('Commerce, Billing & Inventory', commerceModules)}
-      {renderSection('Field Operations & Claims', operationsModules)}
-      {renderSection('Finance, Reports & System', financeSystemModules)}
+      {renderSection('Commerce, Billing & Inventory', commerceModules, 1)}
+      {renderSection('Field Operations & Claims', operationsModules, 2)}
+      {renderSection('Finance, Reports & System', financeSystemModules, 3)}
 
       <TouchableOpacity onPress={() => void onLogout()} style={styles.logoutBtn}>
         <Text style={styles.logoutText}>Sign Out of Workspace</Text>

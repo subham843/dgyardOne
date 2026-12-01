@@ -4,9 +4,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PAYMENT_MODES, PERMISSIONS, type PaymentMode } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { QuickDealerModal, type QuickDealerInitial } from '@/components/quick-master-modals';
+import { TallyLedgerView } from '@/components/TallyLedgerView';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { apiFetch, apiFetchWithOfflineQueue } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { downloadCsv } from '@/lib/export-utils';
+import { deriveTallyParticulars, formatTallyVoucherType } from '@/lib/ledger-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
 interface Dealer {
@@ -537,38 +540,45 @@ export default function CollectionsPage() {
           </div>
 
           {ledger && (
-            <table className="min-w-full divide-y divide-slate-200 text-xs">
-              <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">Document</th>
-                  <th className="px-3 py-2">Reference</th>
-                  <th className="px-3 py-2 text-right">Debit (+)</th>
-                  <th className="px-3 py-2 text-right">Credit (-)</th>
-                  <th className="px-3 py-2 text-right">Balance</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {ledger.entries.map((row) => (
-                  <tr key={row.id}>
-                    <td className="px-3 py-2">{new Date(row.date).toLocaleDateString('en-IN')}</td>
-                    <td className="px-3 py-2 font-medium">
-                      {row.docNumber} ({row.docType})
-                    </td>
-                    <td className="px-3 py-2 text-slate-600">{row.reference ?? '—'}</td>
-                    <td className="px-3 py-2 text-right text-rose-700">
-                      {row.debit > 0 ? `₹${row.debit.toFixed(2)}` : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-right text-emerald-700">
-                      {row.credit > 0 ? `₹${row.credit.toFixed(2)}` : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-right font-semibold">
-                      ₹{row.runningBalance.toFixed(2)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <TallyLedgerView
+              ledger={{
+                title: 'CUSTOMER / DEALER LEDGER',
+                accountName: ledger.dealer.shopName,
+                accountMeta: `Mobile: ${ledger.dealer.mobile}`,
+                normalSide: 'DR',
+                openingBalance: ledger.openingBalance,
+                closingBalance: ledger.closingBalance,
+                entries: ledger.entries.map((row) => {
+                  const part = deriveTallyParticulars(row.docType, row.debit, row.credit, row.reference);
+                  return {
+                    id: row.id,
+                    date: row.date,
+                    particulars: part.label,
+                    vchType: formatTallyVoucherType(row.docType),
+                    vchNo: row.docNumber,
+                    narration: part.sub,
+                    debit: row.debit,
+                    credit: row.credit,
+                    runningBalance: row.runningBalance,
+                  };
+                }),
+              }}
+              onExportCsv={() =>
+                downloadCsv(
+                  `dealer-ledger-${ledger.dealer.shopName.replace(/\s+/g, '-').toLowerCase()}`,
+                  ['Date', 'Vch Type', 'Vch No', 'Particulars', 'Debit', 'Credit', 'Balance'],
+                  ledger.entries.map((row) => [
+                    new Date(row.date).toLocaleDateString('en-IN'),
+                    formatTallyVoucherType(row.docType),
+                    row.docNumber,
+                    row.reference ?? '',
+                    row.debit,
+                    row.credit,
+                    row.runningBalance,
+                  ]),
+                )
+              }
+            />
           )}
         </div>
       )}

@@ -1,8 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
+import {
+  TallyLedgerModal,
+  deriveMobileParticulars,
+  formatMobileVoucherType,
+  type MobileTallyLedger,
+} from '../components/TallyLedgerModal';
 import { mobileApiFetch } from '../lib/api';
-import { COLORS, commonStyles, formatInr } from '../lib/theme';
+import { COLORS, RADIUS, commonStyles, formatInr } from '../lib/theme';
 
 type AccTab = 'pl' | 'bs' | 'tb' | 'cash' | 'coa';
 
@@ -39,10 +45,49 @@ interface BalanceSheetRes {
   isBalanced: boolean;
 }
 
-interface CashLedgerRes {
+interface AccountLedgerRes {
+  account: { id: string; code: string; name: string; type: string; normalSide: 'DR' | 'CR' };
+  openingBalance: number;
   closingBalance: number;
   totalDebit: number;
   totalCredit: number;
+  entries: Array<{
+    id: string;
+    entryNumber: string;
+    entryDate: string;
+    referenceType: string | null;
+    narration: string | null;
+    memo: string | null;
+    debit: number;
+    credit: number;
+    runningBalance: number;
+  }>;
+}
+
+function mapAccountResToTally(res: AccountLedgerRes): MobileTallyLedger {
+  return {
+    title: `${res.account.type} LEDGER ACCOUNT`,
+    accountName: `${res.account.code} — ${res.account.name}`,
+    accountMeta: `Normal Side: ${res.account.normalSide}`,
+    normalSide: res.account.normalSide,
+    openingBalance: Number(res.openingBalance || 0),
+    closingBalance: Number(res.closingBalance || 0),
+    entries: (res.entries ?? []).map((e) => {
+      const ref = e.referenceType || 'MANUAL_JOURNAL';
+      const part = deriveMobileParticulars(ref, e.debit, e.narration || e.memo);
+      return {
+        id: e.id,
+        date: e.entryDate,
+        particulars: part.label,
+        vchType: formatMobileVoucherType(ref),
+        vchNo: e.entryNumber,
+        narration: part.sub ?? e.narration ?? e.memo,
+        debit: Number(e.debit || 0),
+        credit: Number(e.credit || 0),
+        runningBalance: Number(e.runningBalance ?? 0),
+      };
+    }),
+  };
 }
 
 export function AccountsScreen({ online }: { online: boolean }) {
@@ -51,9 +96,13 @@ export function AccountsScreen({ online }: { online: boolean }) {
   const [tb, setTb] = useState<TrialBalanceRes | null>(null);
   const [pl, setPl] = useState<ProfitLossRes | null>(null);
   const [bs, setBs] = useState<BalanceSheetRes | null>(null);
-  const [cash, setCash] = useState<CashLedgerRes | null>(null);
-  const [bank, setBank] = useState<CashLedgerRes | null>(null);
+  const [cash, setCash] = useState<AccountLedgerRes | null>(null);
+  const [bank, setBank] = useState<AccountLedgerRes | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const [ledgerModalVisible, setLedgerModalVisible] = useState(false);
+  const [loadingLedger, setLoadingLedger] = useState(false);
+  const [activeTallyLedger, setActiveTallyLedger] = useState<MobileTallyLedger | null>(null);
 
   const loadAccounts = useCallback(async () => {
     if (!online) return;
@@ -64,8 +113,8 @@ export function AccountsScreen({ online }: { online: boolean }) {
         mobileApiFetch<TrialBalanceRes>('/accounting/trial-balance'),
         mobileApiFetch<ProfitLossRes>('/accounting/profit-loss'),
         mobileApiFetch<BalanceSheetRes>('/accounting/balance-sheet'),
-        mobileApiFetch<CashLedgerRes>('/accounting/cash-book'),
-        mobileApiFetch<CashLedgerRes>('/accounting/bank-book'),
+        mobileApiFetch<AccountLedgerRes>('/accounting/cash-book'),
+        mobileApiFetch<AccountLedgerRes>('/accounting/bank-book'),
       ]);
       setAccounts(coaRes);
       setTb(tbRes);
@@ -79,6 +128,28 @@ export function AccountsScreen({ online }: { online: boolean }) {
       setLoading(false);
     }
   }, [online]);
+
+  async function openAccountLedgerById(accountId: string) {
+    if (!online) return;
+    setLedgerModalVisible(true);
+    setLoadingLedger(true);
+    setActiveTallyLedger(null);
+    try {
+      const res = await mobileApiFetch<AccountLedgerRes>(`/accounting/ledger/${accountId}`);
+      setActiveTallyLedger(mapAccountResToTally(res));
+    } catch {
+      setLedgerModalVisible(false);
+    } finally {
+      setLoadingLedger(false);
+    }
+  }
+
+  function openPreloadedBook(res: AccountLedgerRes | null) {
+    if (!res) return;
+    setActiveTallyLedger(mapAccountResToTally(res));
+    setLoadingLedger(false);
+    setLedgerModalVisible(true);
+  }
 
   useEffect(() => {
     void loadAccounts();
@@ -178,15 +249,15 @@ export function AccountsScreen({ online }: { online: boolean }) {
             <StatusPill label={tb.isBalanced ? 'TALLIED' : 'MISMATCH'} tone={tb.isBalanced ? 'emerald' : 'rose'} />
           </View>
           <Text style={[styles.sub, { marginBottom: 8 }]}>
-            Dr: {formatInr(tb.totalDebit)} • Cr: {formatInr(tb.totalCredit)}
+            Dr: {formatInr(tb.totalDebit)} • Cr: {formatInr(tb.totalCredit)} • Tap account for Tally Ledger
           </Text>
           {tb.rows.map((r) => (
-            <View key={r.id} style={styles.lineRow}>
+            <TouchableOpacity key={r.id} onPress={() => void openAccountLedgerById(r.id)} style={styles.lineRow}>
               <Text style={styles.lineLbl}>{r.name}</Text>
               <Text style={styles.lineVal}>
                 {r.debitBalance > 0 ? `${formatInr(r.debitBalance)} Dr` : `${formatInr(r.creditBalance)} Cr`}
               </Text>
-            </View>
+            </TouchableOpacity>
           ))}
         </View>
       )}
@@ -194,14 +265,24 @@ export function AccountsScreen({ online }: { online: boolean }) {
       {tab === 'cash' && (
         <View style={{ gap: 10 }}>
           <View style={commonStyles.card}>
-            <Text style={commonStyles.cardTitle}>Cash Book Summary</Text>
+            <View style={styles.rowBetween}>
+              <Text style={commonStyles.cardTitle}>Cash Book Summary</Text>
+              <TouchableOpacity onPress={() => openPreloadedBook(cash)} style={styles.viewLedgerBtn}>
+                <Text style={styles.viewLedgerTxt}>Tally Ledger / Print</Text>
+              </TouchableOpacity>
+            </View>
             <Text style={styles.bigAmt}>{formatInr(cash?.closingBalance)}</Text>
             <Text style={styles.sub}>
               Inflow (Dr): {formatInr(cash?.totalDebit)} • Outflow (Cr): {formatInr(cash?.totalCredit)}
             </Text>
           </View>
           <View style={commonStyles.card}>
-            <Text style={commonStyles.cardTitle}>Bank Book Summary</Text>
+            <View style={styles.rowBetween}>
+              <Text style={commonStyles.cardTitle}>Bank Book Summary</Text>
+              <TouchableOpacity onPress={() => openPreloadedBook(bank)} style={styles.viewLedgerBtn}>
+                <Text style={styles.viewLedgerTxt}>Tally Ledger / Print</Text>
+              </TouchableOpacity>
+            </View>
             <Text style={styles.bigAmt}>{formatInr(bank?.closingBalance)}</Text>
             <Text style={styles.sub}>
               Inflow (Dr): {formatInr(bank?.totalDebit)} • Outflow (Cr): {formatInr(bank?.totalCredit)}
@@ -213,8 +294,9 @@ export function AccountsScreen({ online }: { online: boolean }) {
       {tab === 'coa' && (
         <View style={commonStyles.card}>
           <Text style={commonStyles.cardTitle}>Chart of Accounts ({accounts.length})</Text>
+          <Text style={[styles.sub, { marginBottom: 8 }]}>Tap any ledger account to view &amp; print Tally statement</Text>
           {accounts.map((a) => (
-            <View key={a.id} style={styles.lineRow}>
+            <TouchableOpacity key={a.id} onPress={() => void openAccountLedgerById(a.id)} style={styles.lineRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.lineLbl}>{a.name}</Text>
                 <Text style={styles.sub}>{a.code} • {a.type}</Text>
@@ -222,10 +304,17 @@ export function AccountsScreen({ online }: { online: boolean }) {
               <Text style={styles.lineVal}>
                 {formatInr(a.balance)} {a.balanceSide}
               </Text>
-            </View>
+            </TouchableOpacity>
           ))}
         </View>
       )}
+
+      <TallyLedgerModal
+        visible={ledgerModalVisible}
+        loading={loadingLedger}
+        ledger={activeTallyLedger}
+        onClose={() => setLedgerModalVisible(false)}
+      />
     </ScrollView>
   );
 }
@@ -245,4 +334,11 @@ const styles = StyleSheet.create({
   lineLbl: { fontSize: 13, fontWeight: '600', color: COLORS.text, flex: 1 },
   lineVal: { fontSize: 13, fontWeight: '700', color: COLORS.text },
   bigAmt: { fontSize: 22, fontWeight: '800', color: COLORS.primary, marginBottom: 4 },
+  viewLedgerBtn: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  viewLedgerTxt: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
 });

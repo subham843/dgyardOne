@@ -3,8 +3,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
+import { TallyLedgerView } from '@/components/TallyLedgerView';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { downloadCsv } from '@/lib/export-utils';
+import { deriveTallyParticulars, formatTallyVoucherType } from '@/lib/ledger-print';
 import {
   runBulkDeleteRequest,
   toggleSelectAllIds,
@@ -601,67 +604,52 @@ export default function SuppliersPage() {
       </div>
 
       {ledger && (
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Supplier Ledger: {ledger.supplier.name}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Opening: ₹{ledger.openingBalance.toFixed(2)} • Closing Payable: ₹
-                {ledger.closingBalance.toFixed(2)}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLedger(null)}
-              className="rounded-md border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50"
-            >
-              Close
-            </button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-xs">
-              <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">Document</th>
-                  <th className="px-3 py-2">Reference</th>
-                  <th className="px-3 py-2 text-right">Debit (-)</th>
-                  <th className="px-3 py-2 text-right">Credit (+)</th>
-                  <th className="px-3 py-2 text-right">Balance</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {ledger.entries.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-4 text-center text-slate-500">
-                      No transactions recorded for this supplier.
-                    </td>
-                  </tr>
-                ) : (
-                  ledger.entries.map((row) => (
-                    <tr key={row.id}>
-                      <td className="px-3 py-2">{new Date(row.date).toLocaleDateString('en-IN')}</td>
-                      <td className="px-3 py-2 font-medium">
-                        {row.docNumber} ({row.docType})
-                      </td>
-                      <td className="px-3 py-2 text-slate-600">{row.reference ?? '—'}</td>
-                      <td className="px-3 py-2 text-right text-emerald-700">
-                        {row.debit > 0 ? `₹${row.debit.toFixed(2)}` : '—'}
-                      </td>
-                      <td className="px-3 py-2 text-right text-rose-700">
-                        {row.credit > 0 ? `₹${row.credit.toFixed(2)}` : '—'}
-                      </td>
-                      <td className="px-3 py-2 text-right font-semibold">
-                        ₹{row.runningBalance.toFixed(2)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+        <div className="mt-6">
+          <TallyLedgerView
+            ledger={{
+              title: 'SUPPLIER PAYABLE LEDGER',
+              accountName: ledger.supplier.name,
+              accountMeta: [
+                ledger.supplier.mobile ? `Mobile: ${ledger.supplier.mobile}` : '',
+                ledger.supplier.gstin ? `GSTIN: ${ledger.supplier.gstin}` : '',
+              ]
+                .filter(Boolean)
+                .join(' • '),
+              normalSide: 'CR',
+              openingBalance: ledger.openingBalance,
+              closingBalance: ledger.closingBalance,
+              entries: ledger.entries.map((row) => {
+                const part = deriveTallyParticulars(row.docType, row.debit, row.credit, row.reference);
+                return {
+                  id: row.id,
+                  date: row.date,
+                  particulars: part.label,
+                  vchType: formatTallyVoucherType(row.docType),
+                  vchNo: row.docNumber,
+                  narration: part.sub,
+                  debit: row.debit,
+                  credit: row.credit,
+                  runningBalance: row.runningBalance,
+                };
+              }),
+            }}
+            onClose={() => setLedger(null)}
+            onExportCsv={() =>
+              downloadCsv(
+                `supplier-ledger-${ledger.supplier.name.replace(/\s+/g, '-').toLowerCase()}`,
+                ['Date', 'Vch Type', 'Vch No', 'Particulars', 'Debit', 'Credit', 'Balance'],
+                ledger.entries.map((row) => [
+                  new Date(row.date).toLocaleDateString('en-IN'),
+                  formatTallyVoucherType(row.docType),
+                  row.docNumber,
+                  row.reference ?? '',
+                  row.debit,
+                  row.credit,
+                  row.runningBalance,
+                ]),
+              )
+            }
+          />
         </div>
       )}
     </ErpShell>

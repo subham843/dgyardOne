@@ -110,19 +110,22 @@ export function KpiMetricCard({
   tone?: 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet';
   onPress?: () => void;
 }) {
-  const dotColor = {
-    indigo: COLORS.primary,
-    emerald: COLORS.emerald,
-    amber: COLORS.amber,
-    rose: COLORS.rose,
-    sky: COLORS.sky,
-    violet: COLORS.violet,
+  const tonePalette = {
+    indigo: { fg: COLORS.primary, bg: COLORS.primarySoft },
+    emerald: { fg: COLORS.emerald, bg: COLORS.emeraldSoft },
+    amber: { fg: COLORS.amber, bg: COLORS.amberSoft },
+    rose: { fg: COLORS.rose, bg: COLORS.roseSoft },
+    sky: { fg: COLORS.sky, bg: COLORS.skySoft },
+    violet: { fg: COLORS.violet, bg: COLORS.violetSoft },
   }[tone];
 
   const cardInner = (
     <>
+      <View style={[styles.kpiAccentBar, { backgroundColor: tonePalette.fg }]} />
       <View style={styles.kpiHeader}>
-        <View style={[styles.kpiDot, { backgroundColor: dotColor }]} />
+        <View style={[styles.kpiIconRing, { backgroundColor: tonePalette.bg }]}>
+          <View style={[styles.kpiDot, { backgroundColor: tonePalette.fg }]} />
+        </View>
         <Text numberOfLines={1} style={styles.kpiLabel}>
           {label}
         </Text>
@@ -237,15 +240,17 @@ const styles = StyleSheet.create({
   },
   segWrap: {
     flexDirection: 'row',
-    backgroundColor: '#E5E7EB',
-    borderRadius: RADIUS.md,
-    padding: 3,
+    backgroundColor: 'rgba(226, 232, 240, 0.72)',
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
+    padding: 4,
     gap: 4,
   },
   segBtn: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 11,
+    borderRadius: RADIUS.md,
   },
   segBtnActive: {
     backgroundColor: '#FFFFFF',
@@ -257,17 +262,20 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
   },
   segTextActive: {
-    color: COLORS.text,
-    fontWeight: '700',
+    color: COLORS.primary,
+    fontWeight: '800',
   },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8E8EE',
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 12,
-    height: 42,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: 13,
+    height: 44,
     gap: 8,
+    ...SHADOWS.card,
   },
   searchIcon: { fontSize: 13 },
   searchInput: {
@@ -288,8 +296,8 @@ const styles = StyleSheet.create({
   pill: {
     alignSelf: 'flex-start',
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   pillText: {
     fontSize: 10,
@@ -298,22 +306,38 @@ const styles = StyleSheet.create({
   },
   kpiCard: {
     width: '48.2%',
-    backgroundColor: COLORS.card,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 13,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    padding: 14,
     ...SHADOWS.card,
   },
-  kpiHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  kpiAccentBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    opacity: 0.85,
+  },
+  kpiHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 2 },
+  kpiIconRing: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   kpiDot: { width: 8, height: 8, borderRadius: 4 },
-  kpiLabel: { fontSize: 11, fontWeight: '600', color: COLORS.muted, flex: 1 },
+  kpiLabel: { fontSize: 11, fontWeight: '700', color: COLORS.muted, flex: 1 },
   kpiValue: {
-    marginTop: 7,
-    fontSize: 17,
+    marginTop: 8,
+    fontSize: 18,
     fontWeight: '800',
     color: COLORS.text,
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
   kpiSub: { marginTop: 3, fontSize: 10, color: COLORS.muted },
   sheetBackdrop: {

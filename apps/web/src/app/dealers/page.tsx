@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
+import { TallyLedgerView } from '@/components/TallyLedgerView';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -10,6 +11,8 @@ import {
   toggleSelectAllIds,
   toggleSelectedId,
 } from '@/lib/bulk-delete';
+import { downloadCsv } from '@/lib/export-utils';
+import { deriveTallyParticulars, formatTallyVoucherType } from '@/lib/ledger-print';
 
 interface DealerRow {
   id: string;
@@ -72,6 +75,22 @@ interface DealerProfile {
   }>;
 }
 
+interface DealerLedgerRes {
+  dealer: { id: string; name: string; shopName: string; mobile: string };
+  openingBalance: number;
+  closingBalance: number;
+  entries: Array<{
+    id: string;
+    date: string;
+    docType: string;
+    docNumber: string;
+    reference: string | null;
+    debit: number;
+    credit: number;
+    runningBalance: number;
+  }>;
+}
+
 export default function DealersPage() {
   const { user } = useAuth();
   const canManage = user?.permissions.includes(PERMISSIONS.DEALERS_MANAGE) ?? false;
@@ -88,6 +107,7 @@ export default function DealersPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyAction, setBusyAction] = useState(false);
   const [profile, setProfile] = useState<DealerProfile | null>(null);
+  const [ledger, setLedger] = useState<DealerLedgerRes | null>(null);
 
   const [name, setName] = useState('');
   const [shopName, setShopName] = useState('');
@@ -299,6 +319,16 @@ export default function DealersPage() {
       setProfile(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load dealer profile');
+    }
+  }
+
+  async function openLedger(dealerId: string) {
+    setError(null);
+    try {
+      const data = await apiFetch<DealerLedgerRes>(`/dealers/${dealerId}/ledger`);
+      setLedger(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load dealer ledger');
     }
   }
 
@@ -651,6 +681,13 @@ export default function DealersPage() {
                     <div className="inline-flex items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => void openLedger(d.id)}
+                        className="text-xs font-semibold text-indigo-600 hover:underline"
+                      >
+                        Ledger
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void openProfile(d.id)}
                         className="text-xs font-medium text-blue-600 hover:underline"
                       >
@@ -791,6 +828,51 @@ export default function DealersPage() {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {ledger && (
+        <div className="mt-6">
+          <TallyLedgerView
+            ledger={{
+              title: 'CUSTOMER / DEALER LEDGER',
+              accountName: `${ledger.dealer.shopName} (${ledger.dealer.name})`,
+              accountMeta: `Mobile: ${ledger.dealer.mobile}`,
+              normalSide: 'DR',
+              openingBalance: ledger.openingBalance,
+              closingBalance: ledger.closingBalance,
+              entries: ledger.entries.map((row) => {
+                const part = deriveTallyParticulars(row.docType, row.debit, row.credit, row.reference);
+                return {
+                  id: row.id,
+                  date: row.date,
+                  particulars: part.label,
+                  vchType: formatTallyVoucherType(row.docType),
+                  vchNo: row.docNumber,
+                  narration: part.sub,
+                  debit: row.debit,
+                  credit: row.credit,
+                  runningBalance: row.runningBalance,
+                };
+              }),
+            }}
+            onClose={() => setLedger(null)}
+            onExportCsv={() =>
+              downloadCsv(
+                `customer-ledger-${ledger.dealer.shopName.replace(/\s+/g, '-').toLowerCase()}`,
+                ['Date', 'Vch Type', 'Vch No', 'Particulars', 'Debit', 'Credit', 'Balance'],
+                ledger.entries.map((row) => [
+                  new Date(row.date).toLocaleDateString('en-IN'),
+                  formatTallyVoucherType(row.docType),
+                  row.docNumber,
+                  row.reference ?? '',
+                  row.debit,
+                  row.credit,
+                  row.runningBalance,
+                ]),
+              )
+            }
+          />
         </div>
       )}
     </ErpShell>

@@ -14,10 +14,15 @@ import { PERMISSIONS } from '@dgyard/shared';
 import {
   EmptyNotice,
   IosSearchBar,
-  IosSheetModal,
   SegmentedControl,
   StatusPill,
 } from '../components/IosUi';
+import {
+  TallyLedgerModal,
+  deriveMobileParticulars,
+  formatMobileVoucherType,
+  type MobileTallyLedger,
+} from '../components/TallyLedgerModal';
 import { mobileApiFetch } from '../lib/api';
 import {
   enqueueOfflineAction,
@@ -30,15 +35,18 @@ import type { CachedDealer } from '../lib/types';
 type DealerTab = 'directory' | 'form';
 
 interface DealerLedgerRes {
-  dealer?: { shopName: string; name: string };
-  currentBalance?: number;
+  dealer?: { id: string; shopName: string; name: string; mobile?: string };
+  openingBalance?: number;
+  closingBalance?: number;
   entries?: Array<{
+    id?: string;
     date: string;
-    voucherNumber: string;
-    type: string;
+    docNumber: string;
+    docType: string;
+    reference?: string | null;
     debit: number;
     credit: number;
-    balance: number;
+    runningBalance: number;
   }>;
 }
 
@@ -400,44 +408,59 @@ export function DealersScreen({
         </View>
       )}
 
-      <IosSheetModal
+      <TallyLedgerModal
         visible={ledgerDealer !== null}
-        title={ledgerDealer?.shopName || 'Customer Ledger'}
-        subtitle={`Outstanding: ${formatInr(ledgerData?.currentBalance ?? ledgerDealer?.outstanding)}`}
+        loading={loadingLedger}
         onClose={() => setLedgerDealer(null)}
-      >
-        {loadingLedger ? (
-          <ActivityIndicator color={COLORS.primary} />
-        ) : !ledgerData?.entries?.length ? (
-          <EmptyNotice
-            title="No ledger entries loaded"
-            subtitle={online ? 'No transactions recorded yet.' : 'Connect online to fetch full running ledger.'}
-          />
-        ) : (
-          ledgerData.entries.map((entry, idx) => (
-            <View key={idx} style={styles.ledgerRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.ledgerVch}>
-                  {entry.voucherNumber} ({entry.type})
-                </Text>
-                <Text style={styles.sub}>{formatShortDate(entry.date)}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text
-                  style={{
-                    fontWeight: '800',
-                    color: entry.debit > 0 ? COLORS.rose : COLORS.emerald,
-                    fontSize: 13,
-                  }}
-                >
-                  {entry.debit > 0 ? `+${formatInr(entry.debit)}` : `-${formatInr(entry.credit)}`}
-                </Text>
-                <Text style={styles.sub}>Bal: {formatInr(entry.balance)}</Text>
-              </View>
-            </View>
-          ))
-        )}
-      </IosSheetModal>
+        ledger={
+          ledgerDealer && ledgerData
+            ? ({
+                title: 'CUSTOMER / DEALER LEDGER',
+                accountName: `${ledgerDealer.shopName} (${ledgerDealer.name})`,
+                accountMeta: [
+                  `Mobile: ${ledgerDealer.mobile}`,
+                  ledgerDealer.city ? `City: ${ledgerDealer.city}` : '',
+                  ledgerDealer.gstin ? `GSTIN: ${ledgerDealer.gstin}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' • '),
+                partyPhone: ledgerDealer.mobile,
+                normalSide: 'DR',
+                openingBalance: Number(ledgerData.openingBalance ?? 0),
+                closingBalance: Number(ledgerData.closingBalance ?? ledgerDealer.outstanding ?? 0),
+                entries: (ledgerData.entries ?? []).map((entry, idx) => {
+                  const part = deriveMobileParticulars(
+                    entry.docType,
+                    entry.debit,
+                    entry.reference,
+                  );
+                  return {
+                    id: entry.id || `${entry.docNumber}-${idx}`,
+                    date: entry.date,
+                    particulars: part.label,
+                    vchType: formatMobileVoucherType(entry.docType),
+                    vchNo: entry.docNumber,
+                    narration: part.sub,
+                    debit: Number(entry.debit || 0),
+                    credit: Number(entry.credit || 0),
+                    runningBalance: Number(entry.runningBalance ?? 0),
+                  };
+                }),
+              } satisfies MobileTallyLedger)
+            : ledgerDealer
+              ? ({
+                  title: 'CUSTOMER / DEALER LEDGER',
+                  accountName: `${ledgerDealer.shopName} (${ledgerDealer.name})`,
+                  accountMeta: `Mobile: ${ledgerDealer.mobile}${!online ? ' • Offline cached balance' : ''}`,
+                  partyPhone: ledgerDealer.mobile,
+                  normalSide: 'DR',
+                  openingBalance: Number(ledgerDealer.outstanding ?? 0),
+                  closingBalance: Number(ledgerDealer.outstanding ?? 0),
+                  entries: [],
+                } satisfies MobileTallyLedger)
+              : null
+        }
+      />
     </ScrollView>
   );
 }

@@ -22,7 +22,7 @@ import {
   SegmentedControl,
   StatusPill,
 } from '../components/IosUi';
-import { PressableScale, SkeletonPulseCard } from '../components/MotionMobile';
+import { PressableScale, SkeletonPulseCard, StaggerCard } from '../components/MotionMobile';
 import { mobileApiFetch } from '../lib/api';
 import {
   getCachedBusinessProfile,
@@ -254,8 +254,11 @@ export function HomeScreen({
       contentContainerStyle={commonStyles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />}
     >
-      {/* Apple-Style Obsidian Glass Executive Hero */}
-      <View style={styles.heroCard}>
+      {/* Bright Pearl Aurora Glass Executive Hero */}
+      <StaggerCard index={0} style={styles.heroCard}>
+        <View style={styles.heroGlowIndigo} pointerEvents="none" />
+        <View style={styles.heroGlowRose} pointerEvents="none" />
+        <View style={styles.heroSpecular} pointerEvents="none" />
         <View style={styles.heroTopRow}>
           {logoDataUrl ? (
             <View style={styles.logoFrame}>
@@ -265,7 +268,7 @@ export function HomeScreen({
             <View style={styles.logoFrame}>
               <Image
                 source={require('../../assets/icon.png')}
-                style={[styles.logoImg, { borderRadius: 10 }]}
+                style={[styles.logoImg, { borderRadius: 12 }]}
                 resizeMode="cover"
               />
             </View>
@@ -281,7 +284,7 @@ export function HomeScreen({
           </View>
           <StatusPill label={online ? 'Online' : 'Offline'} tone={online ? 'emerald' : 'amber'} />
         </View>
-      </View>
+      </StaggerCard>
 
       {/* Staff Attendance Status Banner (Check-In Pending / End-of-Shift Check-Out Card) */}
       {attendancePhase?.isStaff && (
@@ -461,18 +464,21 @@ export function HomeScreen({
 
       {/* Quick Actions */}
       <SectionTitle title="Quick Launch" actionLabel="All Modules ›" onAction={() => onNavigate('apps')} />
-      <View style={styles.actionGrid}>
+      <StaggerCard index={2} style={styles.actionGrid}>
         {quickActions.map((item) => (
           <PressableScale
             key={item.key}
             onPress={() => onNavigate(item.key)}
             style={[styles.actionTile, { backgroundColor: item.bg }]}
           >
-            <Text style={[styles.actionTitle, { color: item.fg }]}>{item.title}</Text>
+            <View style={styles.actionTileTop}>
+              <Text style={[styles.actionTitle, { color: item.fg }]}>{item.title}</Text>
+              <Text style={[styles.actionChevron, { color: item.fg }]}>›</Text>
+            </View>
             <Text style={styles.actionSub}>{item.sub}</Text>
           </PressableScale>
         ))}
-      </View>
+      </StaggerCard>
 
       {(pendingCount > 0 || !online) && (
         <View style={commonStyles.card}>
@@ -506,21 +512,53 @@ export function HomeScreen({
 
 const styles = StyleSheet.create({
   heroCard: {
-    backgroundColor: COLORS.darkCard,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderRadius: RADIUS.xl,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
     padding: 18,
     gap: 12,
     ...SHADOWS.floating,
   },
+  heroGlowIndigo: {
+    position: 'absolute',
+    top: -45,
+    right: -35,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(99, 102, 241, 0.14)',
+  },
+  heroGlowRose: {
+    position: 'absolute',
+    bottom: -55,
+    left: -30,
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    backgroundColor: 'rgba(244, 114, 182, 0.12)',
+  },
+  heroSpecular: {
+    position: 'absolute',
+    top: 0,
+    left: 22,
+    right: 22,
+    height: 2,
+    backgroundColor: '#FFFFFF',
+  },
   heroTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   logoFrame: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 50,
+    height: 50,
+    borderRadius: 15,
     backgroundColor: '#FFFFFF',
-    padding: 4,
+    borderWidth: 1,
+    borderColor: COLORS.primarySoft,
+    padding: 3,
     alignItems: 'center',
     justifyContent: 'center',
+    ...SHADOWS.card,
   },
   logoImg: { width: '100%', height: '100%' },
   heroBadge: {
@@ -532,19 +570,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   heroBadgeText: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
-  heroBiz: { color: '#A5B4FC', fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
-  heroUser: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginTop: 1 },
-  heroRole: { color: '#CBD5E1', fontSize: 11, marginTop: 2 },
+  heroBiz: { color: COLORS.primary, fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.4 },
+  heroUser: { color: COLORS.text, fontSize: 18, fontWeight: '800', marginTop: 1, letterSpacing: -0.3 },
+  heroRole: { color: COLORS.muted, fontSize: 11, fontWeight: '600', marginTop: 2 },
   heroCacheRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.12)',
+    borderTopColor: 'rgba(99, 102, 241, 0.12)',
     paddingTop: 10,
   },
-  heroCacheItem: { color: '#E2E8F0', fontSize: 11, fontWeight: '600' },
-  heroDot: { color: '#64748B', fontSize: 10 },
+  heroCacheItem: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '600' },
+  heroDot: { color: COLORS.mutedLight, fontSize: 10 },
   kpiGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -560,12 +598,15 @@ const styles = StyleSheet.create({
   actionTile: {
     width: '48.2%',
     borderRadius: RADIUS.lg,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.06)',
+    padding: 15,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    ...SHADOWS.card,
   },
-  actionTitle: { fontSize: 14, fontWeight: '800' },
-  actionSub: { fontSize: 11, color: COLORS.muted, marginTop: 3 },
+  actionTileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  actionChevron: { fontSize: 16, fontWeight: '800', opacity: 0.65 },
+  actionTitle: { fontSize: 14, fontWeight: '800', letterSpacing: -0.2 },
+  actionSub: { fontSize: 11, color: COLORS.muted, marginTop: 4 },
   syncHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   syncSub: { fontSize: 12, color: COLORS.muted, marginTop: -4 },
   syncBtn: {
