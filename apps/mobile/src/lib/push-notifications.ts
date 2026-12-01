@@ -14,6 +14,10 @@ export interface PushRegistrationStatus {
 
 let handlerConfigured = false;
 let activeRegisteredToken: string | null = null;
+let handledColdStartResponseId: string | null = null;
+const recentDeliveredIds = new Set<string>();
+const recentDeliveredSigs = new Set<string>();
+
 let lastPushStatus: PushRegistrationStatus = {
   state: 'NEEDS_FIREBASE_FCM',
   detail: 'Checking notification registration...',
@@ -31,6 +35,24 @@ const TARGET_TO_MODULE: Record<string, MobileModuleKey> = {
   notifications: 'notifications',
   settings: 'settings',
 };
+
+export function makeNotificationSignature(title?: string | null, body?: string | null): string {
+  return `${(title ?? '').trim()}::${(body ?? '').trim()}`;
+}
+
+export function recordNotificationSeen(
+  notificationId?: string | null,
+  title?: string | null,
+  body?: string | null,
+) {
+  if (notificationId && notificationId.trim()) {
+    recentDeliveredIds.add(notificationId.trim());
+  }
+  const sig = makeNotificationSignature(title, body);
+  if (sig !== '::') {
+    recentDeliveredSigs.add(sig);
+  }
+}
 
 export function mapNotificationTargetToModule(targetScreen?: string | null): MobileModuleKey {
   if (targetScreen && TARGET_TO_MODULE[targetScreen]) {
@@ -73,6 +95,69 @@ export async function ensureAndroidNotificationChannel() {
   }
 }
 
+export async function getAlreadyDeliveredKeys(): Promise<{
+  ids: Set<string>;
+  sigs: Set<string>;
+}> {
+  const ids = new Set<string>(recentDeliveredIds);
+  const sigs = new Set<string>(recentDeliveredSigs);
+
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    for (const item of presented) {
+      const content = item.request.content;
+      const data = (content.data ?? {}) as { notificationId?: string | null };
+      if (data.notificationId) ids.add(String(data.notificationId));
+      const sig = makeNotificationSignature(content.title, content.body);
+      if (sig !== '::') sigs.add(sig);
+    }
+  } catch {
+    // Ignore if unavailable on current platform/emulator
+  }
+
+  try {
+    const lastRes = await Notifications.getLastNotificationResponseAsync();
+    if (lastRes) {
+      const content = lastRes.notification.request.content;
+      const data = (content.data ?? {}) as { notificationId?: string | null };
+      if (data.notificationId) ids.add(String(data.notificationId));
+      const sig = makeNotificationSignature(content.title, content.body);
+      if (sig !== '::') sigs.add(sig);
+    }
+  } catch {
+    // Ignore
+  }
+
+  return { ids, sigs };
+}
+
+export async function getInitialNotificationTap(): Promise<{
+  moduleKey: MobileModuleKey;
+  notificationId: string | null;
+} | null> {
+  try {
+    const response = await Notifications.getLastNotificationResponseAsync();
+    if (!response) return null;
+    const reqId = response.notification.request.identifier;
+    if (handledColdStartResponseId === reqId) return null;
+    handledColdStartResponseId = reqId;
+
+    const content = response.notification.request.content;
+    const data = (content.data ?? {}) as {
+      targetScreen?: string | null;
+      notificationId?: string | null;
+    };
+    recordNotificationSeen(data.notificationId ?? null, content.title, content.body);
+
+    return {
+      moduleKey: mapNotificationTargetToModule(data.targetScreen),
+      notificationId: data.notificationId ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function presentLocalAlertNotification(params: {
   notificationId?: string | null;
   title: string;
@@ -82,6 +167,7 @@ export async function presentLocalAlertNotification(params: {
 }) {
   try {
     await ensureAndroidNotificationChannel();
+    recordNotificationSeen(params.notificationId ?? null, params.title, params.body);
     await Notifications.scheduleNotificationAsync({
       content: {
         title: params.title,
@@ -206,15 +292,41 @@ export async function unregisterDevicePushToken() {
   }
 }
 
+export function subscribeToIncomingNotifications(
+  onReceived?: (info: {
+    notificationId: string | null;
+    eventType?: string;
+    title?: string | null;
+  }) => void,
+) {
+  configureForegroundNotifications();
+  const sub = Notifications.addNotificationReceivedListener((notification) => {
+    const content = notification.request.content;
+    const data = (content.data ?? {}) as {
+      notificationId?: string | null;
+      eventType?: string;
+    };
+    recordNotificationSeen(data.notificationId ?? null, content.title, content.body);
+    onReceived?.({
+      notificationId: data.notificationId ?? null,
+      eventType: data.eventType,
+      title: content.title,
+    });
+  });
+  return () => sub.remove();
+}
+
 export function subscribeToNotificationResponses(
   onNavigate: (moduleKey: MobileModuleKey, notificationId?: string | null) => void,
 ) {
   configureForegroundNotifications();
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-    const data = (response.notification.request.content.data ?? {}) as {
+    const content = response.notification.request.content;
+    const data = (content.data ?? {}) as {
       targetScreen?: string | null;
       notificationId?: string | null;
     };
+    recordNotificationSeen(data.notificationId ?? null, content.title, content.body);
     const mod = mapNotificationTargetToModule(data.targetScreen);
     onNavigate(mod, data.notificationId ?? null);
   });

@@ -44,8 +44,13 @@ import {
 } from './src/lib/app-updater';
 import {
   configureForegroundNotifications,
+  getAlreadyDeliveredKeys,
+  getInitialNotificationTap,
+  getPushRegistrationStatus,
+  makeNotificationSignature,
   presentLocalAlertNotification,
   registerDevicePushToken,
+  subscribeToIncomingNotifications,
   subscribeToNotificationResponses,
   unregisterDevicePushToken,
 } from './src/lib/push-notifications';
@@ -158,6 +163,7 @@ export default function App() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [updatePrompt, setUpdatePrompt] = useState<MobileUpdateCheckResult | null>(null);
   const updateCheckedRef = useRef(false);
+  const pushRegistrationDoneRef = useRef(false);
   const [lottieSuccess, setLottieSuccess] = useState<{ title: string; subtitle?: string } | null>(
     null,
   );
@@ -184,21 +190,31 @@ export default function App() {
         const unread = rows.filter((n) => !n.readAt);
         setUnreadCount(unread.length);
 
-        const seenIds = await getSeenNotificationIds(activeUser.memberId);
-        const nowMs = Date.now();
-        let freshAlerts = [];
+        const [seenIds, deliveredKeys] = await Promise.all([
+          getSeenNotificationIds(activeUser.memberId),
+          getAlreadyDeliveredKeys(),
+        ]);
+        const seenSet = new Set(seenIds ?? []);
 
-        if (seenIds === null) {
-          freshAlerts = unread.filter(
-            (n) => nowMs - new Date(n.createdAt).getTime() <= 120_000,
-          );
-        } else {
-          const seenSet = new Set(seenIds);
-          freshAlerts = unread.filter((n) => !seenSet.has(n.id));
-        }
+        const newlyObserved = unread.filter((n) => {
+          if (seenSet.has(n.id) || deliveredKeys.ids.has(n.id)) return false;
+          const sig = makeNotificationSignature(n.title, n.body);
+          if (deliveredKeys.sigs.has(sig)) return false;
+          return true;
+        });
 
-        if (freshAlerts.length > 0) {
-          const toPresent = freshAlerts.slice(0, 3).reverse();
+        // When FCM/Expo remote push is ACTIVE, Android already delivers notifications
+        // in killed, background, and foreground states — never re-emit local duplicates from polling.
+        const remotePushActive =
+          pushRegistrationDoneRef.current && getPushRegistrationStatus().state === 'ACTIVE';
+
+        if (!remotePushActive && pushRegistrationDoneRef.current && newlyObserved.length > 0) {
+          const nowMs = Date.now();
+          const candidates =
+            seenIds === null
+              ? newlyObserved.filter((n) => nowMs - new Date(n.createdAt).getTime() <= 120_000)
+              : newlyObserved;
+          const toPresent = candidates.slice(0, 3).reverse();
           for (const alert of toPresent) {
             await presentLocalAlertNotification({
               notificationId: alert.id,
@@ -208,20 +224,20 @@ export default function App() {
               targetScreen: alert.targetScreen ?? null,
             });
           }
+        }
 
-          if (
-            freshAlerts.some(
-              (a) =>
-                a.eventType === 'CUSTOM_ANNOUNCEMENT' &&
-                a.title.toLowerCase().includes('app update'),
-            )
-          ) {
-            void checkMobileUpdates().then((res) => {
-              if (res.otaReady || res.apkUpdate) {
-                setUpdatePrompt(res);
-              }
-            });
-          }
+        if (
+          newlyObserved.some(
+            (a) =>
+              a.eventType === 'CUSTOM_ANNOUNCEMENT' &&
+              a.title.toLowerCase().includes('app update'),
+          )
+        ) {
+          void checkMobileUpdates().then((res) => {
+            if (res.otaReady || res.apkUpdate) {
+              setUpdatePrompt(res);
+            }
+          });
         }
 
         await saveSeenNotificationIds(activeUser.memberId, [
@@ -391,7 +407,7 @@ export default function App() {
 
   useEffect(() => {
     configureForegroundNotifications();
-    const unsub = subscribeToNotificationResponses((targetMod, notificationId) => {
+    const unsubTap = subscribeToNotificationResponses((targetMod, notificationId) => {
       if (notificationId) {
         void mobileApiFetch(`/notifications/${notificationId}/read`, { method: 'PATCH' }).catch(
           () => {},
@@ -399,12 +415,47 @@ export default function App() {
       }
       navigateTo(targetMod);
     });
-    return unsub;
-  }, [navigateTo]);
+    const unsubIncoming = subscribeToIncomingNotifications((info) => {
+      if (
+        info.eventType === 'CUSTOM_ANNOUNCEMENT' &&
+        info.title?.toLowerCase().includes('app update')
+      ) {
+        void checkMobileUpdates().then((res) => {
+          if (res.otaReady || res.apkUpdate) {
+            setUpdatePrompt(res);
+          }
+        });
+      }
+      void refreshUnreadNotifications();
+    });
+    return () => {
+      unsubTap();
+      unsubIncoming();
+    };
+  }, [navigateTo, refreshUnreadNotifications]);
 
   useEffect(() => {
     if (!user || !online || isOfflineToken) return;
-    void registerDevicePushToken();
+    let cancelled = false;
+    void (async () => {
+      await registerDevicePushToken();
+      if (cancelled) return;
+      pushRegistrationDoneRef.current = true;
+
+      const coldTap = await getInitialNotificationTap();
+      if (cancelled) return;
+      if (coldTap) {
+        if (coldTap.notificationId) {
+          await mobileApiFetch(`/notifications/${coldTap.notificationId}/read`, {
+            method: 'PATCH',
+          }).catch(() => {});
+        }
+        navigateTo(coldTap.moduleKey);
+      }
+
+      await refreshUnreadNotifications(user);
+    })();
+
     if (!updateCheckedRef.current) {
       updateCheckedRef.current = true;
       void checkMobileUpdates().then((res) => {
@@ -413,7 +464,10 @@ export default function App() {
         }
       });
     }
-  }, [user, online, isOfflineToken]);
+    return () => {
+      cancelled = true;
+    };
+  }, [user, online, isOfflineToken, navigateTo, refreshUnreadNotifications]);
 
   useEffect(() => {
     if (!user) return;
@@ -543,6 +597,7 @@ export default function App() {
     }
     await clearStoredSession();
     historyRef.current = [];
+    pushRegistrationDoneRef.current = false;
     setUser(null);
     setIsOfflineToken(false);
     setActiveModule('home');

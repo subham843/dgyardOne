@@ -85,18 +85,25 @@ export class NotificationsService {
       const memberIds = Array.from(new Set(recipients.map((r) => r.id)));
       if (memberIds.length === 0) return { count: 0 };
 
+      const notificationRows = memberIds.map((memberId) => ({
+        id: crypto.randomUUID(),
+        businessId: params.businessId,
+        memberId,
+        eventType: params.eventType,
+        title: params.title,
+        body: params.body,
+        targetScreen: params.targetScreen ?? null,
+      }));
+      const notificationIdByMember = Object.fromEntries(
+        notificationRows.map((row) => [row.memberId, row.id]),
+      );
+
       await this.prisma.notification.createMany({
-        data: memberIds.map((memberId) => ({
-          businessId: params.businessId,
-          memberId,
-          eventType: params.eventType,
-          title: params.title,
-          body: params.body,
-          targetScreen: params.targetScreen ?? null,
-        })),
+        data: notificationRows,
       });
 
       void this.pushToMembers(params.businessId, memberIds, {
+        notificationIdByMember,
         title: params.title,
         body: params.body,
         eventType: params.eventType,
@@ -164,18 +171,25 @@ export class NotificationsService {
     const cleanBody = params.body.trim();
     const cleanTarget = params.targetScreen || null;
 
+    const notificationRows = uniqueIds.map((memberId) => ({
+      id: crypto.randomUUID(),
+      businessId: params.businessId,
+      memberId,
+      eventType: 'CUSTOM_ANNOUNCEMENT',
+      title: cleanTitle,
+      body: cleanBody,
+      targetScreen: cleanTarget,
+    }));
+    const notificationIdByMember = Object.fromEntries(
+      notificationRows.map((row) => [row.memberId, row.id]),
+    );
+
     await this.prisma.notification.createMany({
-      data: uniqueIds.map((memberId) => ({
-        businessId: params.businessId,
-        memberId,
-        eventType: 'CUSTOM_ANNOUNCEMENT',
-        title: cleanTitle,
-        body: cleanBody,
-        targetScreen: cleanTarget,
-      })),
+      data: notificationRows,
     });
 
     void this.pushToMembers(params.businessId, uniqueIds, {
+      notificationIdByMember,
       title: cleanTitle,
       body: cleanBody,
       eventType: 'CUSTOM_ANNOUNCEMENT',
@@ -328,17 +342,16 @@ export class NotificationsService {
   }
 
   private async sendExpoPushBatch(
-    tokens: string[],
+    targets: Array<{ token: string; notificationId?: string }>,
     payload: {
-      notificationId?: string;
       title: string;
       body: string;
       eventType: string;
       targetScreen: string | null;
     },
   ) {
-    for (let i = 0; i < tokens.length; i += 100) {
-      const batch = tokens.slice(i, i + 100);
+    for (let i = 0; i < targets.length; i += 100) {
+      const batch = targets.slice(i, i + 100);
       const res = await fetch('https://exp.host/--/api/v2/push/send', {
         method: 'POST',
         headers: {
@@ -347,15 +360,15 @@ export class NotificationsService {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(
-          batch.map((to) => ({
-            to,
+          batch.map((target) => ({
+            to: target.token,
             sound: 'default',
             priority: 'high',
             channelId: 'dgyard_alerts',
             title: payload.title,
             body: payload.body,
             data: {
-              notificationId: payload.notificationId ?? null,
+              notificationId: target.notificationId ?? null,
               eventType: payload.eventType,
               targetScreen: payload.targetScreen ?? 'notifications',
             },
@@ -374,9 +387,9 @@ export class NotificationsService {
           if (
             ticket?.status === 'error' &&
             ticket.details?.error === 'DeviceNotRegistered' &&
-            batch[idx]
+            batch[idx]?.token
           ) {
-            invalidTokens.push(batch[idx]);
+            invalidTokens.push(batch[idx].token);
           }
         });
         if (invalidTokens.length > 0) {
@@ -390,9 +403,8 @@ export class NotificationsService {
   }
 
   private async sendFcmDirectBatch(
-    tokens: string[],
+    targets: Array<{ token: string; notificationId?: string }>,
     payload: {
-      notificationId?: string;
       title: string;
       body: string;
       eventType: string;
@@ -400,14 +412,14 @@ export class NotificationsService {
     },
   ) {
     const sa = this.getFirebaseServiceAccount();
-    if (!sa || tokens.length === 0) return;
+    if (!sa || targets.length === 0) return;
 
     const auth = await this.getFcmAccessToken(sa);
     if (!auth) return;
 
     const invalidTokens: string[] = [];
     await Promise.all(
-      tokens.map(async (deviceToken) => {
+      targets.map(async (target) => {
         try {
           const res = await fetch(
             `https://fcm.googleapis.com/v1/projects/${auth.projectId}/messages:send`,
@@ -419,13 +431,13 @@ export class NotificationsService {
               },
               body: JSON.stringify({
                 message: {
-                  token: deviceToken,
+                  token: target.token,
                   notification: {
                     title: payload.title,
                     body: payload.body,
                   },
                   data: {
-                    notificationId: payload.notificationId ?? '',
+                    notificationId: target.notificationId ?? '',
                     eventType: payload.eventType,
                     targetScreen: payload.targetScreen ?? 'notifications',
                   },
@@ -433,7 +445,10 @@ export class NotificationsService {
                     priority: 'HIGH',
                     notification: {
                       channel_id: 'dgyard_alerts',
+                      icon: 'notification_icon',
+                      color: '#4F46E5',
                       sound: 'default',
+                      ...(target.notificationId ? { tag: target.notificationId } : {}),
                     },
                   },
                 },
@@ -443,7 +458,7 @@ export class NotificationsService {
           if (!res.ok) {
             const errBody = await res.text().catch(() => '');
             if (errBody.includes('UNREGISTERED') || errBody.includes('INVALID_ARGUMENT')) {
-              invalidTokens.push(deviceToken);
+              invalidTokens.push(target.token);
             } else {
               this.logger.warn(`FCM direct push failed (${res.status}): ${errBody.slice(0, 200)}`);
             }
@@ -467,6 +482,7 @@ export class NotificationsService {
     memberIds: string[] | null,
     payload: {
       notificationId?: string;
+      notificationIdByMember?: Record<string, string>;
       title: string;
       body: string;
       eventType: string;
@@ -480,22 +496,35 @@ export class NotificationsService {
           isActive: true,
           ...(memberIds ? { memberId: { in: memberIds } } : {}),
         },
-        select: { token: true },
+        select: { token: true, memberId: true },
       });
 
-      const uniqueTokens = Array.from(new Set(rows.map((r) => r.token.trim()).filter(Boolean)));
-      if (uniqueTokens.length === 0) return;
+      const byToken = new Map<string, string | undefined>();
+      for (const r of rows) {
+        const clean = r.token.trim();
+        if (!clean || byToken.has(clean)) continue;
+        const notifId =
+          (r.memberId ? payload.notificationIdByMember?.[r.memberId] : undefined) ??
+          payload.notificationId;
+        byToken.set(clean, notifId);
+      }
+      if (byToken.size === 0) return;
 
-      const expoTokens = uniqueTokens.filter(
-        (t) => t.startsWith('ExponentPushToken[') || t.startsWith('ExpoPushToken['),
+      const allTargets = Array.from(byToken.entries()).map(([token, notificationId]) => ({
+        token,
+        notificationId,
+      }));
+      const expoTargets = allTargets.filter(
+        (t) => t.token.startsWith('ExponentPushToken[') || t.token.startsWith('ExpoPushToken['),
       );
-      const fcmTokens = uniqueTokens.filter(
-        (t) => !t.startsWith('ExponentPushToken[') && !t.startsWith('ExpoPushToken['),
+      const fcmTargets = allTargets.filter(
+        (t) =>
+          !t.token.startsWith('ExponentPushToken[') && !t.token.startsWith('ExpoPushToken['),
       );
 
       await Promise.all([
-        expoTokens.length > 0 ? this.sendExpoPushBatch(expoTokens, payload) : Promise.resolve(),
-        fcmTokens.length > 0 ? this.sendFcmDirectBatch(fcmTokens, payload) : Promise.resolve(),
+        expoTargets.length > 0 ? this.sendExpoPushBatch(expoTargets, payload) : Promise.resolve(),
+        fcmTargets.length > 0 ? this.sendFcmDirectBatch(fcmTargets, payload) : Promise.resolve(),
       ]);
     } catch (err) {
       this.logger.warn(`Push delivery skipped due to error: ${String(err)}`);

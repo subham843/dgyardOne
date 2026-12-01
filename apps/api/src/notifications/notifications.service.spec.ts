@@ -82,8 +82,8 @@ describe('NotificationsService & Attendance checkout alerts', () => {
         },
         devicePushToken: {
           findMany: async () => [
-            { token: 'ExponentPushToken[expo-abc]' },
-            { token: 'raw-fcm-device-token-xyz' },
+            { token: 'ExponentPushToken[expo-abc]', memberId: 'owner-1' },
+            { token: 'raw-fcm-device-token-xyz', memberId: 'owner-1' },
           ],
           updateMany: async () => ({ count: 0 }),
         },
@@ -109,6 +109,13 @@ describe('NotificationsService & Attendance checkout alerts', () => {
       assert.ok(fcmCall);
       assert.ok(fcmCall.body?.includes('raw-fcm-device-token-xyz'));
       assert.ok(fcmCall.body?.includes('dgyard_alerts'));
+      assert.ok(fcmCall.body?.includes('notification_icon'));
+      assert.ok(fcmCall.body?.includes('#4F46E5'));
+      const fcmParsed = JSON.parse(fcmCall.body || '{}') as {
+        message?: { data?: { notificationId?: string }; android?: { notification?: { tag?: string } } };
+      };
+      assert.ok(fcmParsed.message?.data?.notificationId);
+      assert.equal(fcmParsed.message?.data?.notificationId, fcmParsed.message?.android?.notification?.tag);
     } finally {
       globalThis.fetch = origFetch;
       if (prevEnv === undefined) {
