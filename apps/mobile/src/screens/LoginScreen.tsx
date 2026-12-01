@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -16,7 +16,6 @@ import Animated, {
   Easing,
   FadeIn,
   FadeInDown,
-  FadeInUp,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -44,10 +43,10 @@ export function LoginScreen({
   onLoggedIn: (user: MobileSessionUser) => void;
 }) {
   const reduced = useReducedMotion();
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [focusedField, setFocusedField] = useState<'id' | 'pw' | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,6 +148,7 @@ export function LoginScreen({
   return (
     <KeyboardAvoidingView
       style={styles.canvas}
+      enabled={Platform.OS === 'ios'}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <StatusBar barStyle="dark-content" />
@@ -161,7 +161,8 @@ export function LoginScreen({
 
       <ScrollView
         contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="always"
+        removeClippedSubviews={false}
         showsVerticalScrollIndicator={false}
       >
         {/* Minimal Floating Light Brand Identity */}
@@ -185,11 +186,8 @@ export function LoginScreen({
           </View>
         </Animated.View>
 
-        {/* Bright Frosted Glassmorphic Auth Card */}
-        <Animated.View
-          entering={reduced ? undefined : FadeInUp.delay(90).duration(460).springify().damping(16)}
-          style={styles.glassCard}
-        >
+        {/* Bright Frosted Glassmorphic Auth Card (static View around TextInputs prevents Android focus-drop) */}
+        <View style={styles.glassCard}>
           <View style={styles.glassSpecularTop} pointerEvents="none" />
 
           {error ? (
@@ -201,39 +199,32 @@ export function LoginScreen({
             </Animated.View>
           ) : null}
 
-          <View
-            style={[
-              styles.inputBox,
-              focusedField === 'id' && styles.inputBoxFocused,
-            ]}
-          >
+          <View style={styles.inputBox}>
             <TextInput
               value={identifier}
               onChangeText={setIdentifier}
-              onFocus={() => setFocusedField('id')}
-              onBlur={() => setFocusedField((f) => (f === 'id' ? null : f))}
+              editable={!loading}
               autoCapitalize="none"
+              autoCorrect={false}
               keyboardType="default"
               returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
               placeholder="Mobile or Email"
               placeholderTextColor="#94A3B8"
               style={styles.glassInput}
             />
           </View>
 
-          <View
-            style={[
-              styles.inputBox,
-              styles.passwordRow,
-              focusedField === 'pw' && styles.inputBoxFocused,
-            ]}
-          >
+          <View style={[styles.inputBox, styles.passwordRow]}>
             <TextInput
+              ref={passwordInputRef}
               value={password}
               onChangeText={setPassword}
-              onFocus={() => setFocusedField('pw')}
-              onBlur={() => setFocusedField((f) => (f === 'pw' ? null : f))}
+              editable={!loading}
               secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
               returnKeyType="done"
               onSubmitEditing={() => void handleLogin()}
               placeholder="Password"
@@ -261,7 +252,7 @@ export function LoginScreen({
               <Text style={styles.ctaTxt}>Sign In  →</Text>
             )}
           </PressableScale>
-        </Animated.View>
+        </View>
 
         <View style={styles.quietFooter}>
           <View style={styles.quietDot} />
@@ -420,19 +411,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   inputBox: {
-    backgroundColor: 'rgba(248, 250, 252, 0.92)',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 16,
-  },
-  inputBoxFocused: {
-    borderColor: '#6366F1',
     backgroundColor: '#FFFFFF',
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    elevation: 3,
+    borderWidth: 1.2,
+    borderColor: '#CBD5E1',
+    borderRadius: 16,
   },
   passwordRow: {
     flexDirection: 'row',
