@@ -6,6 +6,7 @@ const ACCESS_KEY = 'dgyard_mobile_access_token';
 const REFRESH_KEY = 'dgyard_mobile_refresh_token';
 const USER_KEY = 'dgyard_mobile_user';
 const API_URL_KEY = 'dgyard_mobile_api_url';
+export const OFFLINE_MOBILE_TOKEN = 'OFFLINE_MODE';
 
 const DEFAULT_API_URL =
   (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ||
@@ -68,7 +69,21 @@ export async function clearStoredSession(): Promise<void> {
   ]);
 }
 
+export async function isMobileOfflineSession(): Promise<boolean> {
+  const { accessToken } = await getStoredSession();
+  return accessToken === OFFLINE_MOBILE_TOKEN;
+}
+
+export function isMobileNetworkError(err: unknown): boolean {
+  if (err instanceof TypeError) return true;
+  return (
+    err instanceof Error &&
+    /network request failed|failed to fetch|timeout|econnrefused|offline/i.test(err.message)
+  );
+}
+
 async function tryRefresh(baseUrl: string, refreshToken: string): Promise<string | null> {
+  if (!refreshToken || refreshToken === OFFLINE_MOBILE_TOKEN) return null;
   try {
     const res = await fetch(`${baseUrl}/auth/refresh`, {
       method: 'POST',
@@ -95,9 +110,13 @@ export async function mobileApiFetch<T>(
   const baseUrl = await getApiBaseUrl();
   const { accessToken, refreshToken } = await getStoredSession();
 
+  if (accessToken === OFFLINE_MOBILE_TOKEN && !path.startsWith('/auth/')) {
+    throw new Error('Offline login session active. Re-authenticate online to sync.');
+  }
+
   const buildHeaders = (token: string | null) => ({
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(token && token !== OFFLINE_MOBILE_TOKEN ? { Authorization: `Bearer ${token}` } : {}),
     ...((options.headers as Record<string, string>) || {}),
   });
 

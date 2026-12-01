@@ -34,7 +34,12 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { syncPendingWebQueue } from '@/lib/api-client';
+import {
+  isOfflineSessionToken,
+  pullWebLocalSnapshot,
+  syncPendingWebQueue,
+} from '@/lib/api-client';
+import { getSnapshotCounts } from '@/lib/local-db';
 import { useAuth } from '@/lib/auth-context';
 import {
   SYNC_CHANGE_EVENT,
@@ -100,17 +105,25 @@ export function ErpShell({
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apiUrlDraft, setApiUrlDraft] = useState('');
   const [urlSavedFlash, setUrlSavedFlash] = useState(false);
+  const [localCounts, setLocalCounts] = useState(() => getSnapshotCounts());
+  const [offlineAuthNotice, setOfflineAuthNotice] = useState(false);
 
   const refreshSyncState = React.useCallback(() => {
     setSyncQueue(getWebSyncQueue());
     setAutoSync(getAutoSyncEnabled());
     setLastSyncAt(getLastSyncAt());
     setApiUrlDraft(getWebApiBaseUrl());
+    setLocalCounts(getSnapshotCounts());
+    setOfflineAuthNotice(isOfflineSessionToken());
   }, []);
 
   const handleRunSync = React.useCallback(
     async (retryFailed = false) => {
       if (!user || syncing) return;
+      if (isOfflineSessionToken()) {
+        setOfflineAuthNotice(true);
+        return;
+      }
       setSyncing(true);
       try {
         if (retryFailed) retryFailedQueuedItems();
@@ -130,7 +143,7 @@ export function ErpShell({
 
     const onOnline = () => {
       setIsOnline(true);
-      if (getAutoSyncEnabled() && user) {
+      if (getAutoSyncEnabled() && user && !isOfflineSessionToken()) {
         void handleRunSync(false);
       }
     };
@@ -140,10 +153,20 @@ export function ErpShell({
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener(SYNC_CHANGE_EVENT, onSyncChange);
+
+    const interval = window.setInterval(() => {
+      if (navigator.onLine && getAutoSyncEnabled() && user && !isOfflineSessionToken()) {
+        void pullWebLocalSnapshot(false)
+          .then(() => refreshSyncState())
+          .catch(() => {});
+      }
+    }, 180_000);
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener(SYNC_CHANGE_EVENT, onSyncChange);
+      window.clearInterval(interval);
     };
   }, [user, refreshSyncState, handleRunSync]);
 
@@ -454,6 +477,38 @@ export function ErpShell({
                   />
                 </button>
               </div>
+
+              <div className="grid grid-cols-4 gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3 text-center">
+                <div>
+                  <div className="text-sm font-extrabold text-indigo-700">{localCounts.products}</div>
+                  <div className="text-[10px] font-medium text-slate-600">Products</div>
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-indigo-700">{localCounts.dealers}</div>
+                  <div className="text-[10px] font-medium text-slate-600">Dealers</div>
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-indigo-700">{localCounts.salesInvoices}</div>
+                  <div className="text-[10px] font-medium text-slate-600">Invoices</div>
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-indigo-700">{localCounts.payments}</div>
+                  <div className="text-[10px] font-medium text-slate-600">Payments</div>
+                </div>
+              </div>
+
+              {offlineAuthNotice && isOnline && (
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11px] text-amber-800">
+                  <span>Signed in offline. Sign in online once to upload queued data.</span>
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    className="shrink-0 rounded-lg bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700"
+                  >
+                    Re-Sign In
+                  </button>
+                </div>
+              )}
 
               <div className="flex gap-2.5">
                 <button

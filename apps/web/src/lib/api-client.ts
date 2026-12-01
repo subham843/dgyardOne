@@ -1,14 +1,17 @@
+import { hydrateLocalDatabase, queryLocalSnapshotGet, setPersistentCachedGet } from './local-db';
 import {
   enqueueWebMutation,
   flushWebOfflineQueue,
   getCachedApiGet,
   getWebApiBaseUrl,
+  pullWebSnapshot,
   setCachedApiGet,
 } from './offline-sync';
 
 const ACCESS_KEY = 'dgyard_access_token';
 const REFRESH_KEY = 'dgyard_refresh_token';
 const USER_KEY = 'dgyard_user_session';
+export const OFFLINE_SESSION_TOKEN = 'OFFLINE_MODE';
 
 export function getStoredTokens() {
   if (typeof window === 'undefined') return { accessToken: null, refreshToken: null };
@@ -44,10 +47,19 @@ export function clearStoredSession() {
   localStorage.removeItem(USER_KEY);
 }
 
-function isNetworkError(err: unknown): boolean {
+export function isOfflineSessionToken(): boolean {
+  const { accessToken } = getStoredTokens();
+  return accessToken === OFFLINE_SESSION_TOKEN;
+}
+
+export function isNetworkError(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
   if (err instanceof TypeError) return true;
-  return err instanceof Error && /failed to fetch|networkerror|network request/i.test(err.message);
+  return err instanceof Error && /failed to fetch|networkerror|network request|load failed/i.test(err.message);
+}
+
+function getLocalFallbackForPath<T>(path: string): T | null {
+  return queryLocalSnapshotGet<T>(path) ?? getCachedApiGet<T>(path);
 }
 
 export async function apiFetch<T>(
@@ -57,17 +69,21 @@ export async function apiFetch<T>(
   const method = (options.method || 'GET').toUpperCase();
   const baseUrl = getWebApiBaseUrl();
 
-  if (method === 'GET' && typeof navigator !== 'undefined' && !navigator.onLine) {
-    const cached = getCachedApiGet<T>(path);
+  await hydrateLocalDatabase();
+
+  const { accessToken } = getStoredTokens();
+  const isOfflineMode = accessToken === OFFLINE_SESSION_TOKEN && !path.startsWith('/auth/');
+
+  if (method === 'GET' && ((typeof navigator !== 'undefined' && !navigator.onLine) || isOfflineMode)) {
+    const cached = getLocalFallbackForPath<T>(path);
     if (cached !== null) return cached;
   }
 
-  const { accessToken } = getStoredTokens();
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
-  if (accessToken) {
+  if (accessToken && accessToken !== OFFLINE_SESSION_TOKEN) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
 
@@ -76,7 +92,7 @@ export async function apiFetch<T>(
     res = await fetch(`${baseUrl}${path}`, { ...options, headers });
   } catch (err) {
     if (method === 'GET' && isNetworkError(err)) {
-      const cached = getCachedApiGet<T>(path);
+      const cached = getLocalFallbackForPath<T>(path);
       if (cached !== null) return cached;
     }
     throw err;
@@ -84,7 +100,7 @@ export async function apiFetch<T>(
 
   if (res.status === 401) {
     const { refreshToken } = getStoredTokens();
-    if (refreshToken && !path.startsWith('/auth/')) {
+    if (refreshToken && refreshToken !== OFFLINE_SESSION_TOKEN && !path.startsWith('/auth/')) {
       const refreshRes = await fetch(`${baseUrl}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -114,7 +130,7 @@ export async function apiFetch<T>(
       method === 'GET' &&
       (res.status === 503 || /database.*unreachable|can't reach database/i.test(textMsg))
     ) {
-      const cached = getCachedApiGet<T>(path);
+      const cached = getLocalFallbackForPath<T>(path);
       if (cached !== null) return cached;
     }
     throw new Error(textMsg);
@@ -124,6 +140,7 @@ export async function apiFetch<T>(
   const parsed = (await res.json()) as T;
   if (method === 'GET') {
     setCachedApiGet(path, parsed);
+    void setPersistentCachedGet(path, parsed);
   }
   return parsed;
 }
@@ -133,10 +150,17 @@ export async function apiFetchWithOfflineQueue<T>(
   method: 'POST' | 'PATCH',
   body: Record<string, unknown>,
   label: string,
-): Promise<{ queuedOffline: false; data: T } | { queuedOffline: true }> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    enqueueWebMutation(method, path, body, label);
-    return { queuedOffline: true };
+): Promise<{ queuedOffline: false; data: T } | { queuedOffline: true; tempId: string }> {
+  const tempId =
+    (typeof body.tempId === 'string' && body.tempId) ||
+    `offline-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  if (
+    isOfflineSessionToken() ||
+    (typeof navigator !== 'undefined' && !navigator.onLine)
+  ) {
+    const item = enqueueWebMutation(method, path, { ...body, tempId }, label);
+    return { queuedOffline: true, tempId: (item.body.tempId as string) || tempId };
   }
 
   try {
@@ -146,9 +170,10 @@ export async function apiFetchWithOfflineQueue<T>(
     });
     return { queuedOffline: false, data };
   } catch (err) {
-    if (isNetworkError(err)) {
-      enqueueWebMutation(method, path, body, label);
-      return { queuedOffline: true };
+    const msg = err instanceof Error ? err.message : '';
+    if (isNetworkError(err) || /database.*unreachable|can't reach database|503/i.test(msg)) {
+      const item = enqueueWebMutation(method, path, { ...body, tempId }, label);
+      return { queuedOffline: true, tempId: (item.body.tempId as string) || tempId };
     }
     throw err;
   }
@@ -156,4 +181,8 @@ export async function apiFetchWithOfflineQueue<T>(
 
 export async function syncPendingWebQueue(includeFailed = false) {
   return flushWebOfflineQueue((p, init) => apiFetch(p, init), includeFailed);
+}
+
+export async function pullWebLocalSnapshot(forceFull = false) {
+  return pullWebSnapshot((p, init) => apiFetch(p, init), forceFull);
 }

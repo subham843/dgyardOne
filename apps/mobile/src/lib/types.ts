@@ -38,6 +38,29 @@ export interface CachedProduct {
   brandName: string | null;
 }
 
+export interface CachedOrder {
+  id: string;
+  orderNumber: string;
+  dealerId: string;
+  dealerName: string;
+  status: string;
+  totalAmount: number;
+  totalQuantity: number;
+  orderDate: string;
+}
+
+export interface CachedInvoice {
+  id: string;
+  invoiceNumber: string;
+  dealerId: string;
+  dealerName: string;
+  paymentStatus: string;
+  totalAmount: number;
+  paidAmount: number;
+  balanceAmount: number;
+  invoiceDate: string;
+}
+
 export type SyncActionType =
   | 'CREATE_ORDER'
   | 'CREATE_COLLECTION'

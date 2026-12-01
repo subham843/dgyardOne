@@ -1,3 +1,22 @@
+import {
+  getDesktopSyncQueueMirror,
+  getLocalSnapshot,
+  getPersistentCachedGet,
+  hydrateLocalDatabase,
+  mergeSyncPullSnapshot,
+  queryLocalSnapshotGet,
+  saveDesktopSyncMetaMirror,
+  saveDesktopSyncQueueMirror,
+  setPersistentCachedGet,
+  type SyncPullSnapshot,
+} from './local-db';
+
+const QUEUE_KEY = 'dgyard_web_sync_queue';
+const AUTO_SYNC_KEY = 'dgyard_web_auto_sync';
+const LAST_SYNC_KEY = 'dgyard_web_last_sync';
+const CACHE_PREFIX = 'dgyard_web_get_cache:';
+const API_URL_OVERRIDE_KEY = 'dgyard_web_api_url';
+
 export interface WebSyncQueueItem {
   id: string;
   method: 'POST' | 'PATCH';
@@ -9,16 +28,56 @@ export interface WebSyncQueueItem {
   createdAt: string;
 }
 
-const QUEUE_KEY = 'dgyard_web_sync_queue';
-const AUTO_SYNC_KEY = 'dgyard_web_auto_sync';
-const LAST_SYNC_KEY = 'dgyard_web_last_sync';
-const CACHE_PREFIX = 'dgyard_web_get_cache:';
-const API_URL_OVERRIDE_KEY = 'dgyard_web_api_url';
-export const SYNC_CHANGE_EVENT = 'dgyard-sync-change';
+export const SYNC_CHANGE_EVENT = 'dgyard:sync-state-changed';
+
+export type SyncEventType =
+  | 'CREATE_DEALER'
+  | 'CREATE_SUPPLIER'
+  | 'CREATE_PRODUCT'
+  | 'CREATE_ORDER'
+  | 'CREATE_SALES_INVOICE'
+  | 'CREATE_PURCHASE_BILL'
+  | 'CREATE_PAYMENT'
+  | 'START_VISIT'
+  | 'CHECK_IN'
+  | 'CHECK_OUT';
+
+const ROUTE_TO_SYNC_EVENT: Array<{
+  method: 'POST';
+  path: string;
+  eventType: SyncEventType;
+}> = [
+  { method: 'POST', path: '/dealers', eventType: 'CREATE_DEALER' },
+  { method: 'POST', path: '/suppliers', eventType: 'CREATE_SUPPLIER' },
+  { method: 'POST', path: '/masters/products', eventType: 'CREATE_PRODUCT' },
+  { method: 'POST', path: '/orders', eventType: 'CREATE_ORDER' },
+  { method: 'POST', path: '/sales/invoices', eventType: 'CREATE_SALES_INVOICE' },
+  { method: 'POST', path: '/purchases/bills', eventType: 'CREATE_PURCHASE_BILL' },
+  { method: 'POST', path: '/collections', eventType: 'CREATE_PAYMENT' },
+  { method: 'POST', path: '/visits/start', eventType: 'START_VISIT' },
+  { method: 'POST', path: '/attendance/check-in', eventType: 'CHECK_IN' },
+  { method: 'POST', path: '/attendance/check-out', eventType: 'CHECK_OUT' },
+];
+
+export interface SyncPushResponse {
+  serverTime: string;
+  appliedCount: number;
+  duplicateCount: number;
+  failedCount: number;
+  idMap: Record<string, string>;
+  results: Array<{
+    clientRequestId: string;
+    eventType: string;
+    status: 'APPLIED' | 'DUPLICATE_SKIPPED' | 'FAILED';
+    entityId?: string | null;
+    documentNumber?: string | null;
+    error?: string;
+  }>;
+}
 
 function emitSyncChange() {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(SYNC_CHANGE_EVENT));
+    window.dispatchEvent(new CustomEvent(SYNC_CHANGE_EVENT));
   }
 }
 
@@ -40,6 +99,10 @@ export function setWebApiBaseUrl(url: string): void {
 
 export function getCachedApiGet<T>(path: string): T | null {
   if (typeof window === 'undefined') return null;
+
+  const fromLocalDb = queryLocalSnapshotGet<T>(path) ?? getPersistentCachedGet<T>(path);
+  if (fromLocalDb !== null) return fromLocalDb;
+
   const raw = localStorage.getItem(`${CACHE_PREFIX}${path}`);
   if (!raw) return null;
   try {
@@ -51,6 +114,7 @@ export function getCachedApiGet<T>(path: string): T | null {
 
 export function setCachedApiGet(path: string, data: unknown): void {
   if (typeof window === 'undefined') return;
+  void setPersistentCachedGet(path, data);
   try {
     localStorage.setItem(`${CACHE_PREFIX}${path}`, JSON.stringify(data));
   } catch {
@@ -72,6 +136,36 @@ export function getWebSyncQueue(): WebSyncQueueItem[] {
 function saveWebSyncQueue(items: WebSyncQueueItem[]): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+  void saveDesktopSyncQueueMirror(items);
+  emitSyncChange();
+}
+
+export async function initOfflineSyncState(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  await hydrateLocalDatabase();
+
+  const existingLocal = getWebSyncQueue();
+  if (existingLocal.length === 0) {
+    const desktopQueue = await getDesktopSyncQueueMirror<WebSyncQueueItem>();
+    if (desktopQueue && desktopQueue.length > 0) {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(desktopQueue));
+    }
+  }
+
+  try {
+    const desktopState = await window.dgyardDesktop?.db?.getState();
+    if (desktopState?.meta?.lastSyncAt && !localStorage.getItem(LAST_SYNC_KEY)) {
+      localStorage.setItem(LAST_SYNC_KEY, desktopState.meta.lastSyncAt);
+    }
+    if (
+      desktopState?.meta?.autoSync !== undefined &&
+      localStorage.getItem(AUTO_SYNC_KEY) === null
+    ) {
+      localStorage.setItem(AUTO_SYNC_KEY, desktopState.meta.autoSync ? 'true' : 'false');
+    }
+  } catch {
+    // ignore
+  }
   emitSyncChange();
 }
 
@@ -84,6 +178,7 @@ export function getAutoSyncEnabled(): boolean {
 export function setAutoSyncEnabled(enabled: boolean): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem(AUTO_SYNC_KEY, enabled ? 'true' : 'false');
+  void saveDesktopSyncMetaMirror({ autoSync: enabled });
   emitSyncChange();
 }
 
@@ -95,6 +190,7 @@ export function getLastSyncAt(): string | null {
 export function setLastSyncAt(iso: string): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem(LAST_SYNC_KEY, iso);
+  void saveDesktopSyncMetaMirror({ lastSyncAt: iso });
   emitSyncChange();
 }
 
@@ -104,22 +200,22 @@ export function enqueueWebMutation(
   body: Record<string, unknown>,
   label: string,
 ): WebSyncQueueItem {
+  const queue = getWebSyncQueue();
   const id = `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const nextBody = { ...body };
-  if ((path === '/orders' || path === '/collections') && !nextBody.clientRequestId) {
-    nextBody.clientRequestId = id;
-  }
   const item: WebSyncQueueItem = {
     id,
     method,
     path,
-    body: nextBody,
+    body: {
+      ...body,
+      clientRequestId: (body.clientRequestId as string | undefined) || id,
+    },
     label,
     status: 'PENDING',
     createdAt: new Date().toISOString(),
   };
-  const current = getWebSyncQueue();
-  saveWebSyncQueue([...current, item]);
+  queue.push(item);
+  saveWebSyncQueue(queue);
   return item;
 }
 
@@ -137,46 +233,178 @@ export function retryFailedQueuedItems(): void {
   saveWebSyncQueue(updated);
 }
 
+export function resolveBatchSyncEventType(
+  method: 'POST' | 'PATCH',
+  path: string,
+): SyncEventType | null {
+  if (method !== 'POST') return null;
+  const basePath = path.split('?')[0].replace(/\/+$/, '');
+  const found = ROUTE_TO_SYNC_EVENT.find((r) => r.path === basePath);
+  return found?.eventType ?? null;
+}
+
+function applyIdMapToValue(value: unknown, idMap: Record<string, string>): unknown {
+  if (!idMap || Object.keys(idMap).length === 0) return value;
+  if (typeof value === 'string') {
+    return idMap[value] ?? value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => applyIdMapToValue(item, idMap));
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = applyIdMapToValue(v, idMap);
+    }
+    return out;
+  }
+  return value;
+}
+
+export async function pullWebSnapshot(
+  sender: (path: string, init: RequestInit) => Promise<unknown>,
+  forceFull = false,
+): Promise<{ pulled: boolean; serverTime?: string }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { pulled: false };
+  }
+  await hydrateLocalDatabase();
+  const hasSnapshot = getLocalSnapshot() !== null;
+  const since = !forceFull && hasSnapshot ? getLastSyncAt() : null;
+  const qs = since ? `?since=${encodeURIComponent(since)}` : '';
+
+  const snapshot = (await sender(`/sync/pull${qs}`, {
+    method: 'GET',
+  })) as SyncPullSnapshot;
+
+  await mergeSyncPullSnapshot(snapshot);
+  if (snapshot?.serverTime) {
+    setLastSyncAt(snapshot.serverTime);
+  } else {
+    setLastSyncAt(new Date().toISOString());
+  }
+  return { pulled: true, serverTime: snapshot?.serverTime };
+}
+
 export async function flushWebOfflineQueue(
   sender: (path: string, init: RequestInit) => Promise<unknown>,
   includeFailed = false,
-): Promise<{ synced: number; failed: number }> {
+): Promise<{ synced: number; failed: number; pulled: boolean }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { synced: 0, failed: 0 };
+    return { synced: 0, failed: 0, pulled: false };
   }
 
+  await initOfflineSyncState();
+
   const queue = getWebSyncQueue();
-  if (queue.length === 0) {
-    setLastSyncAt(new Date().toISOString());
-    return { synced: 0, failed: 0 };
-  }
+  const runnable = queue.filter(
+    (q) => q.status === 'PENDING' || (includeFailed && q.status === 'FAILED'),
+  );
 
   let synced = 0;
   let failed = 0;
-  const remaining: WebSyncQueueItem[] = [];
+  const remaining: WebSyncQueueItem[] = queue.filter((q) => !runnable.some((r) => r.id === q.id));
 
-  for (const item of queue) {
-    if (item.status === 'FAILED' && !includeFailed) {
-      remaining.push(item);
-      continue;
+  // Separate queue into batchable `/sync/push` events vs fallback direct REST calls
+  const batchEntries: Array<{
+    item: WebSyncQueueItem;
+    eventType: SyncEventType;
+  }> = [];
+  const directItems: WebSyncQueueItem[] = [];
+
+  for (const item of runnable) {
+    const mappedType = resolveBatchSyncEventType(item.method, item.path);
+    if (mappedType) {
+      batchEntries.push({ item, eventType: mappedType });
+    } else {
+      directItems.push(item);
     }
+  }
+
+  let latestIdMap: Record<string, string> = {};
+
+  if (batchEntries.length > 0) {
+    try {
+      const pushRes = (await sender('/sync/push', {
+        method: 'POST',
+        body: JSON.stringify({
+          events: batchEntries.map(({ item, eventType }) => ({
+            clientRequestId: (item.body.clientRequestId as string | undefined) || item.id,
+            eventType,
+            payload: item.body,
+          })),
+        }),
+      })) as SyncPushResponse;
+
+      latestIdMap = pushRes?.idMap || {};
+      const resultsById = new Map(
+        (pushRes?.results || []).map((r) => [r.clientRequestId, r]),
+      );
+
+      for (const { item } of batchEntries) {
+        const reqId = (item.body.clientRequestId as string | undefined) || item.id;
+        const result = resultsById.get(reqId);
+        if (result && (result.status === 'APPLIED' || result.status === 'DUPLICATE_SKIPPED')) {
+          synced += 1;
+        } else {
+          failed += 1;
+          remaining.push({
+            ...item,
+            status: 'FAILED',
+            errorMessage: result?.error || 'Batch push rejected item',
+          });
+        }
+      }
+    } catch (err) {
+      // Fallback if batch push itself failed (network, offline, or auth issue)
+      const errMsg = err instanceof Error ? err.message : 'Batch sync failed';
+      for (const { item } of batchEntries) {
+        failed += 1;
+        remaining.push({
+          ...item,
+          status: 'FAILED',
+          errorMessage: errMsg,
+        });
+      }
+    }
+  }
+
+  for (const item of directItems) {
+    const remappedBody = applyIdMapToValue(item.body, latestIdMap) as Record<string, unknown>;
     try {
       await sender(item.path, {
         method: item.method,
-        body: JSON.stringify(item.body),
+        body: JSON.stringify(remappedBody),
       });
       synced += 1;
     } catch (err) {
       failed += 1;
       remaining.push({
         ...item,
+        body: remappedBody,
         status: 'FAILED',
         errorMessage: err instanceof Error ? err.message : 'Sync failed',
       });
     }
   }
 
-  saveWebSyncQueue(remaining);
-  setLastSyncAt(new Date().toISOString());
-  return { synced, failed };
+  // Remap any temp IDs inside remaining failed items so retries pick up real IDs
+  const remappedRemaining = remaining.map((item) => ({
+    ...item,
+    body: applyIdMapToValue(item.body, latestIdMap) as Record<string, unknown>,
+  }));
+  saveWebSyncQueue(remappedRemaining);
+
+  // Pull latest server changes into IndexedDB + Desktop file store
+  let pulled = false;
+  try {
+    const pullRes = await pullWebSnapshot(sender, false);
+    pulled = pullRes.pulled;
+  } catch {
+    if (synced > 0) {
+      setLastSyncAt(new Date().toISOString());
+    }
+  }
+
+  return { synced, failed, pulled };
 }

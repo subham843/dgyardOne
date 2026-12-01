@@ -1,13 +1,90 @@
 import * as SQLite from 'expo-sqlite';
 import type {
   CachedDealer,
+  CachedInvoice,
+  CachedOrder,
   CachedProduct,
+  MobileSessionUser,
   SyncActionType,
   SyncQueueRow,
   SyncSettings,
 } from './types';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+function sha256HexSync(input: string): string {
+  const utf8 = unescape(encodeURIComponent(input));
+  const words: number[] = [];
+  for (let i = 0; i < utf8.length; i++) {
+    words[i >> 2] |= (utf8.charCodeAt(i) & 0xff) << (24 - (i % 4) * 8);
+  }
+  const bitLen = utf8.length * 8;
+  words[bitLen >> 5] |= 0x80 << (24 - (bitLen % 32));
+  words[((bitLen + 64) >> 9) * 16 + 15] = bitLen;
+
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const H = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ];
+  const w = new Array<number>(64);
+  const rotr = (n: number, x: number) => (x >>> n) | (x << (32 - n));
+
+  for (let i = 0; i < words.length; i += 16) {
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let t = 0; t < 64; t++) {
+      if (t < 16) {
+        w[t] = words[i + t] | 0;
+      } else {
+        const s0 = rotr(7, w[t - 15]) ^ rotr(18, w[t - 15]) ^ (w[t - 15] >>> 3);
+        const s1 = rotr(17, w[t - 2]) ^ rotr(19, w[t - 2]) ^ (w[t - 2] >>> 10);
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+      }
+      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[t] + w[t]) | 0;
+      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) | 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) | 0;
+    }
+    H[0] = (H[0] + a) | 0;
+    H[1] = (H[1] + b) | 0;
+    H[2] = (H[2] + c) | 0;
+    H[3] = (H[3] + d) | 0;
+    H[4] = (H[4] + e) | 0;
+    H[5] = (H[5] + f) | 0;
+    H[6] = (H[6] + g) | 0;
+    H[7] = (H[7] + h) | 0;
+  }
+
+  return H.map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+function hashOfflinePassword(password: string, salt: string): string {
+  let acc = sha256HexSync(`${salt}:dgyard-one-mobile:${password}`);
+  for (let round = 0; round < 3; round++) {
+    acc = sha256HexSync(acc);
+  }
+  return acc;
+}
 
 export function getOfflineDb(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
@@ -37,6 +114,34 @@ export function getOfflineDb(): Promise<SQLite.SQLiteDatabase> {
           current_stock INTEGER NOT NULL DEFAULT 0,
           brand_name TEXT
         );
+        CREATE TABLE IF NOT EXISTS cached_orders (
+          id TEXT PRIMARY KEY,
+          order_number TEXT NOT NULL,
+          dealer_id TEXT NOT NULL,
+          dealer_name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          total_amount REAL NOT NULL DEFAULT 0,
+          total_quantity INTEGER NOT NULL DEFAULT 0,
+          order_date TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS cached_invoices (
+          id TEXT PRIMARY KEY,
+          invoice_number TEXT NOT NULL,
+          dealer_id TEXT NOT NULL,
+          dealer_name TEXT NOT NULL,
+          payment_status TEXT NOT NULL,
+          total_amount REAL NOT NULL DEFAULT 0,
+          paid_amount REAL NOT NULL DEFAULT 0,
+          balance_amount REAL NOT NULL DEFAULT 0,
+          invoice_date TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS offline_auth (
+          identifier_key TEXT PRIMARY KEY,
+          salt TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          user_json TEXT NOT NULL,
+          saved_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS sync_queue (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           client_request_id TEXT NOT NULL UNIQUE,
@@ -57,13 +162,68 @@ export function getOfflineDb(): Promise<SQLite.SQLiteDatabase> {
   return dbPromise;
 }
 
-export async function replaceCachedDealers(dealers: CachedDealer[]): Promise<void> {
+export async function saveOfflineAuthVerifier(
+  identifier: string,
+  password: string,
+  user: MobileSessionUser,
+): Promise<void> {
+  const keys = new Set<string>();
+  if (identifier.trim()) keys.add(identifier.trim().toLowerCase());
+  if (user.mobile?.trim()) keys.add(user.mobile.trim().toLowerCase());
+  if (user.email?.trim()) keys.add(user.email.trim().toLowerCase());
+  if (keys.size === 0 || !password) return;
+
+  const salt = `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
+  const hash = hashOfflinePassword(password, salt);
+  const userJson = JSON.stringify(user);
+  const savedAt = new Date().toISOString();
+
   const db = await getOfflineDb();
   await db.withTransactionAsync(async () => {
-    await db.runAsync('DELETE FROM cached_dealers');
+    for (const k of keys) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO offline_auth (identifier_key, salt, password_hash, user_json, saved_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [k, salt, hash, userJson, savedAt],
+      );
+    }
+  });
+}
+
+export async function verifyOfflineAuthVerifier(
+  identifier: string,
+  password: string,
+): Promise<MobileSessionUser | null> {
+  const key = identifier.trim().toLowerCase();
+  if (!key || !password) return null;
+  const db = await getOfflineDb();
+  const row = await db.getFirstAsync<{
+    salt: string;
+    password_hash: string;
+    user_json: string;
+  }>(`SELECT salt, password_hash, user_json FROM offline_auth WHERE identifier_key = ?`, [key]);
+  if (!row) return null;
+  const candidate = hashOfflinePassword(password, row.salt);
+  if (candidate !== row.password_hash) return null;
+  try {
+    return JSON.parse(row.user_json) as MobileSessionUser;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertCachedDealers(
+  dealers: CachedDealer[],
+  replaceAll = true,
+): Promise<void> {
+  const db = await getOfflineDb();
+  await db.withTransactionAsync(async () => {
+    if (replaceAll) {
+      await db.runAsync('DELETE FROM cached_dealers');
+    }
     for (const d of dealers) {
       await db.runAsync(
-        `INSERT INTO cached_dealers (id, name, shop_name, mobile, gstin, category, credit_limit, outstanding, city)
+        `INSERT OR REPLACE INTO cached_dealers (id, name, shop_name, mobile, gstin, category, credit_limit, outstanding, city)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           d.id,
@@ -79,6 +239,10 @@ export async function replaceCachedDealers(dealers: CachedDealer[]): Promise<voi
       );
     }
   });
+}
+
+export async function replaceCachedDealers(dealers: CachedDealer[]): Promise<void> {
+  return upsertCachedDealers(dealers, true);
 }
 
 export async function getCachedDealers(search = ''): Promise<CachedDealer[]> {
@@ -113,13 +277,18 @@ export async function getCachedDealers(search = ''): Promise<CachedDealer[]> {
   }));
 }
 
-export async function replaceCachedProducts(products: CachedProduct[]): Promise<void> {
+export async function upsertCachedProducts(
+  products: CachedProduct[],
+  replaceAll = true,
+): Promise<void> {
   const db = await getOfflineDb();
   await db.withTransactionAsync(async () => {
-    await db.runAsync('DELETE FROM cached_products');
+    if (replaceAll) {
+      await db.runAsync('DELETE FROM cached_products');
+    }
     for (const p of products) {
       await db.runAsync(
-        `INSERT INTO cached_products (id, name, sku, barcode, dealer_price, selling_price, tax_percent, current_stock, brand_name)
+        `INSERT OR REPLACE INTO cached_products (id, name, sku, barcode, dealer_price, selling_price, tax_percent, current_stock, brand_name)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           p.id,
@@ -135,6 +304,10 @@ export async function replaceCachedProducts(products: CachedProduct[]): Promise<
       );
     }
   });
+}
+
+export async function replaceCachedProducts(products: CachedProduct[]): Promise<void> {
+  return upsertCachedProducts(products, true);
 }
 
 export async function getCachedProducts(search = ''): Promise<CachedProduct[]> {
@@ -167,6 +340,134 @@ export async function getCachedProducts(search = ''): Promise<CachedProduct[]> {
     currentStock: r.current_stock,
     brandName: r.brand_name,
   }));
+}
+
+export async function upsertCachedOrders(
+  orders: CachedOrder[],
+  replaceAll = true,
+): Promise<void> {
+  const db = await getOfflineDb();
+  await db.withTransactionAsync(async () => {
+    if (replaceAll) {
+      await db.runAsync('DELETE FROM cached_orders');
+    }
+    for (const o of orders) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO cached_orders (id, order_number, dealer_id, dealer_name, status, total_amount, total_quantity, order_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          o.id,
+          o.orderNumber,
+          o.dealerId,
+          o.dealerName,
+          o.status,
+          o.totalAmount,
+          o.totalQuantity,
+          o.orderDate,
+        ],
+      );
+    }
+  });
+}
+
+export async function getCachedOrders(): Promise<CachedOrder[]> {
+  const db = await getOfflineDb();
+  const rows = await db.getAllAsync<{
+    id: string;
+    order_number: string;
+    dealer_id: string;
+    dealer_name: string;
+    status: string;
+    total_amount: number;
+    total_quantity: number;
+    order_date: string;
+  }>(`SELECT * FROM cached_orders ORDER BY order_date DESC LIMIT 200`);
+  return rows.map((r) => ({
+    id: r.id,
+    orderNumber: r.order_number,
+    dealerId: r.dealer_id,
+    dealerName: r.dealer_name,
+    status: r.status,
+    totalAmount: r.total_amount,
+    totalQuantity: r.total_quantity,
+    orderDate: r.order_date,
+  }));
+}
+
+export async function upsertCachedInvoices(
+  invoices: CachedInvoice[],
+  replaceAll = true,
+): Promise<void> {
+  const db = await getOfflineDb();
+  await db.withTransactionAsync(async () => {
+    if (replaceAll) {
+      await db.runAsync('DELETE FROM cached_invoices');
+    }
+    for (const inv of invoices) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO cached_invoices (id, invoice_number, dealer_id, dealer_name, payment_status, total_amount, paid_amount, balance_amount, invoice_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          inv.id,
+          inv.invoiceNumber,
+          inv.dealerId,
+          inv.dealerName,
+          inv.paymentStatus,
+          inv.totalAmount,
+          inv.paidAmount,
+          inv.balanceAmount,
+          inv.invoiceDate,
+        ],
+      );
+    }
+  });
+}
+
+export async function getCachedInvoices(): Promise<CachedInvoice[]> {
+  const db = await getOfflineDb();
+  const rows = await db.getAllAsync<{
+    id: string;
+    invoice_number: string;
+    dealer_id: string;
+    dealer_name: string;
+    payment_status: string;
+    total_amount: number;
+    paid_amount: number;
+    balance_amount: number;
+    invoice_date: string;
+  }>(`SELECT * FROM cached_invoices ORDER BY invoice_date DESC LIMIT 200`);
+  return rows.map((r) => ({
+    id: r.id,
+    invoiceNumber: r.invoice_number,
+    dealerId: r.dealer_id,
+    dealerName: r.dealer_name,
+    paymentStatus: r.payment_status,
+    totalAmount: r.total_amount,
+    paidAmount: r.paid_amount,
+    balanceAmount: r.balance_amount,
+    invoiceDate: r.invoice_date,
+  }));
+}
+
+export async function getOfflineCacheStats(): Promise<{
+  dealers: number;
+  products: number;
+  orders: number;
+  invoices: number;
+}> {
+  const db = await getOfflineDb();
+  const [d, p, o, i] = await Promise.all([
+    db.getFirstAsync<{ cnt: number }>(`SELECT COUNT(*) as cnt FROM cached_dealers`),
+    db.getFirstAsync<{ cnt: number }>(`SELECT COUNT(*) as cnt FROM cached_products`),
+    db.getFirstAsync<{ cnt: number }>(`SELECT COUNT(*) as cnt FROM cached_orders`),
+    db.getFirstAsync<{ cnt: number }>(`SELECT COUNT(*) as cnt FROM cached_invoices`),
+  ]);
+  return {
+    dealers: d?.cnt ?? 0,
+    products: p?.cnt ?? 0,
+    orders: o?.cnt ?? 0,
+    invoices: i?.cnt ?? 0,
+  };
 }
 
 export function generateClientRequestId(prefix: string): string {

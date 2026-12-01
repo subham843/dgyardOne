@@ -11,11 +11,17 @@ import {
   View,
 } from 'react-native';
 import {
+  OFFLINE_MOBILE_TOKEN,
   getApiBaseUrl,
+  isMobileNetworkError,
   mobileApiFetch,
   saveStoredSession,
   setApiBaseUrl,
 } from '../lib/api';
+import {
+  saveOfflineAuthVerifier,
+  verifyOfflineAuthVerifier,
+} from '../lib/offline-db';
 import { pullMastersToCache } from '../lib/sync-engine';
 import { COLORS, commonStyles } from '../lib/theme';
 import type { MobileSessionUser } from '../lib/types';
@@ -61,14 +67,34 @@ export function LoginScreen({
         }),
       });
       await saveStoredSession(data.accessToken, data.refreshToken, data.user);
+      await saveOfflineAuthVerifier(identifier.trim(), password, data.user);
       try {
-        await pullMastersToCache();
+        await pullMastersToCache(false);
       } catch {
         // Offline or non-master role can still proceed
       }
       onLoggedIn(data.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed. Check credentials or API URL.');
+      const msg = err instanceof Error ? err.message : '';
+      const canTryOffline =
+        isMobileNetworkError(err) || /database.*unreachable|503/i.test(msg);
+      if (canTryOffline) {
+        const offlineUser = await verifyOfflineAuthVerifier(identifier.trim(), password);
+        if (offlineUser) {
+          await saveStoredSession(
+            OFFLINE_MOBILE_TOKEN,
+            OFFLINE_MOBILE_TOKEN,
+            offlineUser,
+          );
+          onLoggedIn(offlineUser);
+          return;
+        }
+        setError(
+          'Offline and no saved credentials found on this phone. Connect to internet once to sign in.',
+        );
+      } else {
+        setError(msg || 'Login failed. Check credentials or API URL.');
+      }
     } finally {
       setLoading(false);
     }
@@ -81,8 +107,8 @@ export function LoginScreen({
     >
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
-          <Text style={styles.brand}>D.G.YARD • DIGITAL SECURE SMART LIVING</Text>
-          <Text style={styles.title}>Cosmetic Distribution Field App</Text>
+          <Text style={styles.brand}>D.G.Yard One • Intelligent Distribution</Text>
+          <Text style={styles.title}>D.G.Yard One Field App</Text>
           <Text style={styles.subtitle}>
             Sign in with your ERP mobile number or email to sync dealers, orders, attendance, and collections.
           </Text>

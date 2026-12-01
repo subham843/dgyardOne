@@ -4,12 +4,21 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useRouter } from 'next/navigation';
 import type { PermissionCode, UserRoleCode } from '@dgyard/shared';
 import {
+  OFFLINE_SESSION_TOKEN,
   apiFetch,
   clearStoredSession,
   getStoredTokens,
   getStoredUser,
+  isNetworkError,
+  pullWebLocalSnapshot,
   setStoredSession,
 } from './api-client';
+import {
+  hydrateLocalDatabase,
+  saveOfflineLoginCredentials,
+  verifyOfflineLoginCredentials,
+} from './local-db';
+import { initOfflineSyncState } from './offline-sync';
 
 export interface SessionUser {
   profileId: string;
@@ -19,7 +28,11 @@ export interface SessionUser {
   email: string | null;
   roleCode: UserRoleCode;
   roleName: string;
-  business: { id: string; name: string; tagline: string | null };
+  business: {
+    id: string;
+    name: string;
+    tagline: string | null;
+  };
   branch: { id: string; name: string; code: string } | null;
   godown: { id: string; name: string; code: string } | null;
   permissions: PermissionCode[];
@@ -32,7 +45,7 @@ interface AuthContextValue {
   logout: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -40,32 +53,81 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    const cached = getStoredUser<SessionUser>();
-    const { accessToken } = getStoredTokens();
-    if (cached && accessToken) {
-      setUser(cached);
+    let active = true;
+    async function bootstrap() {
+      await Promise.all([hydrateLocalDatabase(), initOfflineSyncState()]);
+      if (!active) return;
+
+      const cached = getStoredUser<SessionUser>();
+      const { accessToken } = getStoredTokens();
+      if (cached && accessToken) {
+        setUser(cached);
+        if (
+          accessToken !== OFFLINE_SESSION_TOKEN &&
+          typeof navigator !== 'undefined' &&
+          navigator.onLine
+        ) {
+          void pullWebLocalSnapshot(false).catch(() => {});
+        }
+      }
+      setLoading(false);
     }
-    setLoading(false);
+    void bootstrap();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = useCallback(
     async (identifier: string, password: string) => {
-      const data = await apiFetch<{
-        accessToken: string;
-        refreshToken: string;
-        user: SessionUser;
-      }>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          identifier,
-          password,
-          platform: 'WEB',
-          deviceName: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 80) : 'Web',
-        }),
-      });
-      setStoredSession(data.accessToken, data.refreshToken, data.user);
-      setUser(data.user);
-      router.replace('/dashboard');
+      const cleanIdentifier = identifier.trim();
+      try {
+        const data = await apiFetch<{
+          accessToken: string;
+          refreshToken: string;
+          user: SessionUser;
+        }>('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            identifier: cleanIdentifier,
+            password,
+            platform: typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop ? 'DESKTOP' : 'WEB',
+            deviceName:
+              typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop
+                ? `D.G.Yard One Desktop (${window.dgyardDesktop.platform})`
+                : typeof navigator !== 'undefined'
+                  ? navigator.userAgent.slice(0, 80)
+                  : 'Web',
+          }),
+        });
+        setStoredSession(data.accessToken, data.refreshToken, data.user);
+        await saveOfflineLoginCredentials(cleanIdentifier, password, data.user);
+        setUser(data.user);
+        void pullWebLocalSnapshot(false).catch(() => {});
+        router.replace('/dashboard');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        const allowOfflineFallback =
+          isNetworkError(err) || /database.*unreachable|can't reach database|503/i.test(msg);
+
+        if (allowOfflineFallback) {
+          const offlineUser = await verifyOfflineLoginCredentials<SessionUser>(
+            cleanIdentifier,
+            password,
+          );
+          if (offlineUser) {
+            setStoredSession(OFFLINE_SESSION_TOKEN, OFFLINE_SESSION_TOKEN, offlineUser);
+            await hydrateLocalDatabase();
+            setUser(offlineUser);
+            router.replace('/dashboard');
+            return;
+          }
+          throw new Error(
+            'Offline and no saved credentials found on this device. Connect to internet once to sign in and download local data.',
+          );
+        }
+        throw err;
+      }
     },
     [router],
   );
@@ -73,10 +135,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     const { refreshToken } = getStoredTokens();
     try {
-      await apiFetch('/auth/logout', {
-        method: 'POST',
-        body: JSON.stringify({ refreshToken: refreshToken ?? undefined }),
-      });
+      if (refreshToken && refreshToken !== OFFLINE_SESSION_TOKEN) {
+        await apiFetch('/auth/logout', {
+          method: 'POST',
+          body: JSON.stringify({ refreshToken }),
+        });
+      }
     } catch {
       // Ignore network errors on logout
     }
@@ -92,8 +156,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function useAuth() {
+export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
   return ctx;
 }

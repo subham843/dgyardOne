@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { getCachedDealers, getCachedProducts } from '../lib/offline-db';
+import { getOfflineCacheStats } from '../lib/offline-db';
 import { COLORS, commonStyles } from '../lib/theme';
 import type { MobileSessionUser, SyncSettings } from '../lib/types';
 
@@ -43,11 +43,15 @@ export function HomeScreen({
 }) {
   const [dealerCount, setDealerCount] = useState(0);
   const [productCount, setProductCount] = useState(0);
+  const [orderCount, setOrderCount] = useState(0);
+  const [invoiceCount, setInvoiceCount] = useState(0);
 
   const loadCacheCounts = useCallback(async () => {
-    const [d, p] = await Promise.all([getCachedDealers(), getCachedProducts()]);
-    setDealerCount(d.length);
-    setProductCount(p.length);
+    const stats = await getOfflineCacheStats();
+    setDealerCount(stats.dealers);
+    setProductCount(stats.products);
+    setOrderCount(stats.orders);
+    setInvoiceCount(stats.invoices);
   }, []);
 
   useEffect(() => {
@@ -117,6 +121,17 @@ export function HomeScreen({
             {pendingCount}
           </Text>
           <Text style={styles.statLbl}>Queued Offline</Text>
+        </View>
+      </View>
+
+      <View style={styles.statsRow}>
+        <View style={[commonStyles.card, styles.statBox]}>
+          <Text style={styles.statNum}>{orderCount}</Text>
+          <Text style={styles.statLbl}>Cached Orders</Text>
+        </View>
+        <View style={[commonStyles.card, styles.statBox]}>
+          <Text style={styles.statNum}>{invoiceCount}</Text>
+          <Text style={styles.statLbl}>Cached Invoices</Text>
         </View>
       </View>
 

@@ -2,8 +2,8 @@
   "name": "@dgyard/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "D.G.YARD Cosmetic Distribution ERP - Windows Desktop Application",
-  "author": "D.G.YARD",
+  "description": "D.G.Yard One - Offline-First Windows Desktop Application",
+  "author": "D.G.Yard",
   "main": "main.js",
   "scripts": {
     "prepare:web": "node copy-web.js",
@@ -15,8 +15,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.dgyard.erp.desktop",
-    "productName": "D.G.YARD Cosmetic ERP",
+    "appId": "com.dgyard.one.desktop",
+    "productName": "D.G.Yard One",
     "electronVersion": "33.4.11",
     "electronDist": "../../node_modules/electron/dist",
     "npmRebuild": false,
@@ -26,6 +26,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "local-store.js",
       "web-dist/**/*"
     ],
     "win": {
@@ -43,7 +44,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "D.G.YARD Cosmetic ERP"
+      "shortcutName": "D.G.Yard One"
     }
   }
 }

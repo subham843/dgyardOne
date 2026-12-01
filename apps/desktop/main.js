@@ -1,7 +1,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { app, BrowserWindow, Menu, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, session, shell, ipcMain } = require('electron');
+const { DesktopLocalStore } = require('./local-store');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -87,7 +88,7 @@ function buildDesktopMenu() {
       submenu: [
         { label: 'Print Current Screen', accelerator: 'CmdOrCtrl+P', click: () => mainWindow?.webContents.print() },
         { type: 'separator' },
-        { role: 'quit', label: 'Exit D.G.YARD ERP' },
+        { role: 'quit', label: 'Exit D.G.Yard One' },
       ],
     },
     {
@@ -134,6 +135,24 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    const localStore = new DesktopLocalStore(app.getPath('userData'));
+
+    ipcMain.handle('dgyard:db:getState', () => localStore.getState());
+    ipcMain.handle('dgyard:db:saveSnapshot', (_event, snapshot) =>
+      localStore.saveSnapshot(snapshot),
+    );
+    ipcMain.handle('dgyard:db:setCacheEntry', (_event, key, value) =>
+      localStore.setCacheEntry(key, value),
+    );
+    ipcMain.handle('dgyard:db:setQueue', (_event, queue) => localStore.setQueue(queue));
+    ipcMain.handle('dgyard:db:setMeta', (_event, patch) => localStore.setMeta(patch));
+    ipcMain.handle('dgyard:db:saveAuth', (_event, payload) =>
+      localStore.saveAuth(payload?.identifier, payload?.password, payload?.user),
+    );
+    ipcMain.handle('dgyard:db:verifyOfflineLogin', (_event, payload) =>
+      localStore.verifyOfflineLogin(payload?.identifier, payload?.password),
+    );
+
     const webRoot = resolveWebRoot();
     const started = await startStaticServer(webRoot);
     server = started.server;
@@ -151,7 +170,7 @@ if (!gotLock) {
       height: 860,
       minWidth: 1024,
       minHeight: 680,
-      title: 'D.G.YARD Cosmetic ERP',
+      title: 'D.G.Yard One',
       backgroundColor: '#f8fafc',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
