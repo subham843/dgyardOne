@@ -6,7 +6,6 @@ import {
   Linking,
   Modal,
   Platform,
-  SafeAreaView,
   StatusBar,
   StyleSheet,
   Text,
@@ -482,7 +481,7 @@ export default function App() {
   if (booting) {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <SafeAreaView style={styles.center}>
+        <View style={styles.center}>
           <Image
             source={require('./assets/icon.png')}
             style={{ width: 64, height: 64, borderRadius: 16, marginBottom: 14 }}
@@ -494,7 +493,7 @@ export default function App() {
           <Text style={{ marginTop: 2, fontSize: 11, fontWeight: '700', color: COLORS.primary }}>
             Power By D.G.Yard
           </Text>
-        </SafeAreaView>
+        </View>
       </GestureHandlerRootView>
     );
   }
@@ -502,7 +501,7 @@ export default function App() {
   if (!user) {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <SafeAreaView style={styles.root}>
+        <View style={styles.root}>
           <StatusBar barStyle="dark-content" />
           <LoginScreen
             onLoggedIn={(u) => {
@@ -515,7 +514,7 @@ export default function App() {
               void refreshAttendanceGate(u, true);
             }}
           />
-        </SafeAreaView>
+        </View>
       </GestureHandlerRootView>
     );
   }
@@ -553,7 +552,7 @@ export default function App() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaView style={styles.root}>
+      <View style={styles.root}>
       <StatusBar barStyle="dark-content" />
 
       {/* iOS Top Navigation Header with Android Status Bar Inset */}
@@ -875,7 +874,7 @@ export default function App() {
           })}
         </View>
       </View>
-    </SafeAreaView>
+    </View>
     </GestureHandlerRootView>
   );
 }

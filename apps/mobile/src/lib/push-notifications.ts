@@ -55,7 +55,6 @@ export async function registerDevicePushToken(): Promise<string | null> {
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#4F46E5',
-        sound: 'default',
       });
     }
 

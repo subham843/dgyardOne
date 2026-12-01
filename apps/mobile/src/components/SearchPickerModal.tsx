@@ -3,7 +3,6 @@ import {
   FlatList,
   Modal,
   Platform,
-  SafeAreaView,
   StatusBar,
   StyleSheet,
   Text,
@@ -54,7 +53,7 @@ export function SearchPickerModal({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
         <View style={styles.header}>
           <Text style={styles.title}>{title}</Text>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -111,7 +110,7 @@ export function SearchPickerModal({
             </View>
           }
         />
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }

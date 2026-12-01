@@ -4,7 +4,6 @@ import {
   Linking,
   Modal,
   Platform,
-  SafeAreaView,
   ScrollView,
   Share,
   StatusBar,
@@ -158,7 +157,7 @@ export function InvoiceSheetModal({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
         <View style={styles.topBar}>
           <View>
             <Text style={styles.topTitle}>Invoice Format &amp; Share</Text>
@@ -389,7 +388,7 @@ export function InvoiceSheetModal({
             </TouchableOpacity>
           ) : null}
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
