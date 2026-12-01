@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { WEB_SIDEBAR_ITEMS, hasAnyPermission } from '@dgyard/shared';
 import {
+  Banknote,
   BarChart3,
   Bell,
   Boxes,
@@ -68,6 +69,7 @@ const NAV_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> 
   accounts: Landmark,
   staff: Users,
   attendance: Clock,
+  payroll: Banknote,
   'live-tracking': MapPin,
   'field-visits': Compass,
   delivery: Truck,

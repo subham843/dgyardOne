@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
-import { PERMISSIONS, USER_ROLES } from '@dgyard/shared';
+import { PERMISSIONS, USER_ROLES, WEEK_DAYS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -18,6 +18,16 @@ const createStaffSchema = z.object({
   godownId: z.string().uuid().optional(),
   employeeCode: z.string().max(30).optional(),
   designation: z.string().max(80).optional(),
+  shiftStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  shiftEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  weekOffDays: z.array(z.enum(WEEK_DAYS)).max(7).optional(),
+  monthlySalary: z.number().min(0).optional(),
+  overtimeHourlyRate: z.number().min(0).optional(),
+  bankAccountNumber: z.string().max(40).optional(),
+  bankIfsc: z.string().max(20).optional(),
+  bankName: z.string().max(100).optional(),
+  upiId: z.string().max(100).optional(),
+  locationConsent: z.boolean().optional(),
 });
 
 const updateStaffSchema = z.object({
@@ -28,6 +38,16 @@ const updateStaffSchema = z.object({
   branchId: z.string().uuid().nullable().optional(),
   godownId: z.string().uuid().nullable().optional(),
   designation: z.string().max(80).nullable().optional(),
+  shiftStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  shiftEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  weekOffDays: z.array(z.enum(WEEK_DAYS)).max(7).optional(),
+  monthlySalary: z.number().min(0).optional(),
+  overtimeHourlyRate: z.number().min(0).optional(),
+  bankAccountNumber: z.string().max(40).nullable().optional(),
+  bankIfsc: z.string().max(20).nullable().optional(),
+  bankName: z.string().max(100).nullable().optional(),
+  upiId: z.string().max(100).nullable().optional(),
+  locationConsent: z.boolean().optional(),
   isActive: z.boolean().optional(),
   newPassword: z.string().min(6).max(100).optional(),
 });

@@ -37,9 +37,25 @@ export const ATTENDANCE_STATUSES = [
   'HALF_DAY',
   'ABSENT',
   'LEAVE',
+  'WEEK_OFF',
+  'HOLIDAY',
   'PENDING_APPROVAL',
 ] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
+
+export const WEEK_DAYS = [
+  'SUNDAY',
+  'MONDAY',
+  'TUESDAY',
+  'WEDNESDAY',
+  'THURSDAY',
+  'FRIDAY',
+  'SATURDAY',
+] as const;
+export type WeekDay = (typeof WEEK_DAYS)[number];
+
+export const HOLIDAY_TYPES = ['FESTIVAL', 'NATIONAL', 'COMPANY'] as const;
+export type HolidayType = (typeof HOLIDAY_TYPES)[number];
 
 export const DELIVERY_STATUSES = [
   'PENDING_DELIVERY',

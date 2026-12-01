@@ -1,3 +1,4 @@
+import { WEEK_DAYS, type WeekDay } from './enums';
 import { PERMISSIONS, type PermissionCode } from './roles';
 
 export function getIstDateString(now: Date = new Date(), utcOffsetMinutes = 330): string {
@@ -6,6 +7,32 @@ export function getIstDateString(now: Date = new Date(), utcOffsetMinutes = 330)
   const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
   const d = String(ist.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function getIstWeekday(date: Date, utcOffsetMinutes = 330): WeekDay {
+  const ist = new Date(date.getTime() + utcOffsetMinutes * 60 * 1000);
+  return WEEK_DAYS[ist.getUTCDay()];
+}
+
+export function computeWorkedAndOvertimeMinutes(
+  checkInAt: Date,
+  checkOutAt: Date,
+  shiftEndHHMM = '20:00',
+  utcOffsetMinutes = 330,
+): { workedMinutes: number; overtimeMinutes: number } {
+  const workedMinutes = Math.max(
+    0,
+    Math.round((checkOutAt.getTime() - checkInAt.getTime()) / 60_000),
+  );
+  const parts = (shiftEndHHMM || '20:00').split(':').map(Number);
+  const eh = Number.isFinite(parts[0]) ? parts[0] : 20;
+  const em = Number.isFinite(parts[1]) ? parts[1] : 0;
+  const endMinutes = eh * 60 + em;
+
+  const outIst = new Date(checkOutAt.getTime() + utcOffsetMinutes * 60 * 1000);
+  const outMinutes = outIst.getUTCHours() * 60 + outIst.getUTCMinutes();
+  const overtimeMinutes = Math.max(0, outMinutes - endMinutes);
+  return { workedMinutes, overtimeMinutes };
 }
 
 export function hasWorkingHoursEnded(

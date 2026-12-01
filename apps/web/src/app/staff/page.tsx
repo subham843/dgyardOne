@@ -1,7 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { PERMISSIONS, ROLE_METADATA, USER_ROLES, type UserRoleCode } from '@dgyard/shared';
+import {
+  PERMISSIONS,
+  ROLE_METADATA,
+  USER_ROLES,
+  WEEK_DAYS,
+  type UserRoleCode,
+  type WeekDay,
+} from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -16,6 +23,16 @@ interface StaffMemberRow {
   employeeCode: string | null;
   designation: string | null;
   isActive: boolean;
+  shiftStart: string;
+  shiftEnd: string;
+  weekOffDays: string[];
+  monthlySalary: number;
+  overtimeHourlyRate: number;
+  bankAccountNumber: string | null;
+  bankIfsc: string | null;
+  bankName: string | null;
+  upiId: string | null;
+  locationConsent: boolean;
   profile: {
     id: string;
     fullName: string;
@@ -27,6 +44,16 @@ interface StaffMemberRow {
   branch: { id: string; code: string; name: string } | null;
   godown: { id: string; code: string; name: string } | null;
 }
+
+const WEEKDAY_SHORT: Record<WeekDay, string> = {
+  SUNDAY: 'Sun',
+  MONDAY: 'Mon',
+  TUESDAY: 'Tue',
+  WEDNESDAY: 'Wed',
+  THURSDAY: 'Thu',
+  FRIDAY: 'Fri',
+  SATURDAY: 'Sat',
+};
 
 export default function StaffPage() {
   const { user } = useAuth();
@@ -47,6 +74,15 @@ export default function StaffPage() {
   const [password, setPassword] = useState('');
   const [roleCode, setRoleCode] = useState<UserRoleCode>('SALES_REP');
   const [designation, setDesignation] = useState('');
+  const [shiftStart, setShiftStart] = useState('09:00');
+  const [shiftEnd, setShiftEnd] = useState('20:00');
+  const [weekOffDays, setWeekOffDays] = useState<WeekDay[]>(['SUNDAY']);
+  const [monthlySalary, setMonthlySalary] = useState('15000');
+  const [overtimeHourlyRate, setOvertimeHourlyRate] = useState('0');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [bankIfsc, setBankIfsc] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [upiId, setUpiId] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -58,6 +94,15 @@ export default function StaffPage() {
     setPassword('');
     setRoleCode('SALES_REP');
     setDesignation('');
+    setShiftStart('09:00');
+    setShiftEnd('20:00');
+    setWeekOffDays(['SUNDAY']);
+    setMonthlySalary('15000');
+    setOvertimeHourlyRate('0');
+    setBankAccountNumber('');
+    setBankIfsc('');
+    setBankName('');
+    setUpiId('');
     setIsActive(true);
   }, []);
 
@@ -90,8 +135,27 @@ export default function StaffPage() {
     setPassword('');
     setRoleCode(member.role.code);
     setDesignation(member.designation ?? '');
+    setShiftStart(member.shiftStart || '09:00');
+    setShiftEnd(member.shiftEnd || '20:00');
+    setWeekOffDays(
+      member.weekOffDays && member.weekOffDays.length > 0
+        ? (member.weekOffDays as WeekDay[])
+        : ['SUNDAY'],
+    );
+    setMonthlySalary(String(member.monthlySalary ?? 0));
+    setOvertimeHourlyRate(String(member.overtimeHourlyRate ?? 0));
+    setBankAccountNumber(member.bankAccountNumber ?? '');
+    setBankIfsc(member.bankIfsc ?? '');
+    setBankName(member.bankName ?? '');
+    setUpiId(member.upiId ?? '');
     setIsActive(member.isActive);
     setShowForm(true);
+  }
+
+  function toggleWeekOffDay(day: WeekDay) {
+    setWeekOffDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day],
+    );
   }
 
   async function handleSaveStaff(e: React.FormEvent) {
@@ -100,6 +164,8 @@ export default function StaffPage() {
     setError(null);
     setNotice(null);
     try {
+      const salaryNum = Math.max(0, Number(monthlySalary || 0));
+      const otRateNum = Math.max(0, Number(overtimeHourlyRate || 0));
       if (editingMemberId) {
         await apiFetch(`/staff/${editingMemberId}`, {
           method: 'PATCH',
@@ -109,11 +175,20 @@ export default function StaffPage() {
             email: email.trim() || null,
             roleCode,
             designation: designation.trim() || null,
+            shiftStart,
+            shiftEnd,
+            weekOffDays,
+            monthlySalary: salaryNum,
+            overtimeHourlyRate: otRateNum,
+            bankAccountNumber: bankAccountNumber.trim() || null,
+            bankIfsc: bankIfsc.trim().toUpperCase() || null,
+            bankName: bankName.trim() || null,
+            upiId: upiId.trim() || null,
             isActive,
             ...(password.trim() ? { newPassword: password.trim() } : {}),
           }),
         });
-        setNotice(`Staff "${fullName}" updated.`);
+        setNotice(`Staff "${fullName}" updated with shift, week-off & salary profile.`);
       } else {
         await apiFetch('/staff', {
           method: 'POST',
@@ -124,9 +199,19 @@ export default function StaffPage() {
             password,
             roleCode,
             designation: designation || undefined,
+            shiftStart,
+            shiftEnd,
+            weekOffDays,
+            monthlySalary: salaryNum,
+            overtimeHourlyRate: otRateNum,
+            bankAccountNumber: bankAccountNumber.trim() || undefined,
+            bankIfsc: bankIfsc.trim().toUpperCase() || undefined,
+            bankName: bankName.trim() || undefined,
+            upiId: upiId.trim() || undefined,
+            locationConsent: true,
           }),
         });
-        setNotice(`Staff "${fullName}" created.`);
+        setNotice(`Staff "${fullName}" created with shift, week-off & salary profile.`);
       }
       resetForm();
       setShowForm(false);
@@ -211,8 +296,8 @@ export default function StaffPage() {
 
   return (
     <ErpShell
-      title="Staff Management"
-      subtitle="Add, edit, assign roles and activate/deactivate staff members"
+      title="Staff, Shifts & Salary Profiles"
+      subtitle="Configure staff roles, working hours, individual week-offs, salary & bank/UPI payout details"
     >
       <div className="mb-4 flex items-center justify-between">
         <div className="text-sm text-slate-600">Total Staff: {staff.length}</div>
@@ -339,6 +424,7 @@ export default function StaffPage() {
             <input
               value={designation}
               onChange={(e) => setDesignation(e.target.value)}
+              placeholder="e.g. Territory Sales Officer"
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -356,7 +442,120 @@ export default function StaffPage() {
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
-          <div className="sm:col-span-3 flex justify-end gap-2">
+
+          <div className="sm:col-span-3 border-t border-slate-100 pt-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Working Hours, Week-Off & Attendance Rules
+            </h3>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Shift Start Time</label>
+            <input
+              type="time"
+              value={shiftStart}
+              onChange={(e) => setShiftStart(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Shift End Time</label>
+            <input
+              type="time"
+              value={shiftEnd}
+              onChange={(e) => setShiftEnd(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Weekly Off Day(s) — Auto Paid
+            </label>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {WEEK_DAYS.map((day) => {
+                const selected = weekOffDays.includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => toggleWeekOffDay(day)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      selected
+                        ? 'bg-blue-600 text-white'
+                        : 'border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {WEEKDAY_SHORT[day]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="sm:col-span-3 border-t border-slate-100 pt-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Salary & Bank / UPI Payout Details
+            </h3>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Monthly Salary (₹)</label>
+            <input
+              type="number"
+              min="0"
+              step="100"
+              value={monthlySalary}
+              onChange={(e) => setMonthlySalary(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Overtime Rate (₹ / Hr)</label>
+            <input
+              type="number"
+              min="0"
+              step="10"
+              value={overtimeHourlyRate}
+              onChange={(e) => setOvertimeHourlyRate(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">UPI ID (Optional)</label>
+            <input
+              value={upiId}
+              onChange={(e) => setUpiId(e.target.value)}
+              placeholder="name@okicici / mobile@ybl"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Bank Account Number</label>
+            <input
+              value={bankAccountNumber}
+              onChange={(e) => setBankAccountNumber(e.target.value)}
+              placeholder="Account Number"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">IFSC Code</label>
+            <input
+              value={bankIfsc}
+              onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
+              placeholder="SBIN0001234"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Bank Name</label>
+            <input
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              placeholder="State Bank of India"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="sm:col-span-3 flex justify-end gap-2 pt-2">
             {editingMemberId && (
               <button
                 type="button"
@@ -405,10 +604,10 @@ export default function StaffPage() {
                   />
                 </th>
               )}
-              <th className="px-4 py-3">Name</th>
+              <th className="px-4 py-3">Name & Role</th>
               <th className="px-4 py-3">Mobile</th>
-              <th className="px-4 py-3">Role</th>
-              <th className="px-4 py-3">Branch / Godown</th>
+              <th className="px-4 py-3">Shift & Week-Off</th>
+              <th className="px-4 py-3">Salary & Payout</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
@@ -446,14 +645,34 @@ export default function StaffPage() {
                     )}
                     <td className="px-4 py-3 font-medium text-slate-900">
                       {m.profile.fullName}
-                      {m.designation && (
-                        <div className="text-xs font-normal text-slate-500">{m.designation}</div>
-                      )}
+                      <div className="text-xs font-normal text-slate-500">
+                        {m.role.name}
+                        {m.designation ? ` · ${m.designation}` : ''}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-slate-700">{m.profile.mobile}</td>
-                    <td className="px-4 py-3 text-slate-700">{m.role.name}</td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {m.branch?.name ?? '—'} / {m.godown?.name ?? '—'}
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      <div className="font-semibold">
+                        {m.shiftStart || '09:00'} – {m.shiftEnd || '20:00'}
+                      </div>
+                      <div className="text-slate-500">
+                        Off:{' '}
+                        {(m.weekOffDays && m.weekOffDays.length > 0 ? m.weekOffDays : ['SUNDAY'])
+                          .map((d) => WEEKDAY_SHORT[d as WeekDay] ?? d)
+                          .join(', ')}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      <div className="font-semibold text-slate-900">
+                        ₹{Number(m.monthlySalary ?? 0).toLocaleString('en-IN')}/mo
+                      </div>
+                      <div className="text-slate-500">
+                        {m.upiId
+                          ? `UPI: ${m.upiId}`
+                          : m.bankAccountNumber
+                            ? `A/C: ••••${m.bankAccountNumber.slice(-4)} (${m.bankIfsc || ''})`
+                            : 'Bank/UPI not set'}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <span

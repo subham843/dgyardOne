@@ -61,12 +61,29 @@ export class TrackingService {
       );
     }
 
-    const start = business?.workingHoursStart ?? '09:00';
-    const end = business?.workingHoursEnd ?? '20:00';
+    const start = member?.shiftStart || business?.workingHoursStart || '09:00';
+    const end = member?.shiftEnd || business?.workingHoursEnd || '20:00';
+
+    const todayIstDate = (() => {
+      const now = new Date();
+      const ist = new Date(now.getTime() + 330 * 60 * 1000);
+      return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()));
+    })();
+    const activeShift = await this.prisma.staffAttendance.findUnique({
+      where: {
+        memberId_attendanceDate: {
+          memberId: user.memberId,
+          attendanceDate: todayIstDate,
+        },
+      },
+      select: { checkInAt: true, checkOutAt: true },
+    });
+    const isCheckedInOnDuty = Boolean(activeShift?.checkInAt && !activeShift?.checkOutAt);
 
     const validPings = pings.filter((p) => {
       const dt = new Date(p.recordedAt);
-      return !Number.isNaN(dt.getTime()) && isWithinWorkingHours(dt, start, end);
+      if (Number.isNaN(dt.getTime())) return false;
+      return isCheckedInOnDuty || isWithinWorkingHours(dt, start, end);
     });
 
     if (validPings.length === 0) {
@@ -105,7 +122,7 @@ export class TrackingService {
       where: {
         businessId,
         isActive: true,
-        role: { code: { in: ['SALES_REP', 'SALES_MANAGER'] } },
+        role: { code: { not: 'OWNER' } },
       },
       include: {
         profile: { select: { fullName: true, mobile: true, avatarUrl: true } },
@@ -171,5 +188,56 @@ export class TrackingService {
         collectionsToday: m.collectedPayments.reduce((s, p) => s + Number(p.amount), 0),
       };
     });
+  }
+
+  async getMemberRouteTrail(businessId: string, memberId: string, dateStr?: string) {
+    const targetDate = dateStr ? new Date(`${dateStr}T00:00:00.000Z`) : new Date();
+    const ist = new Date(targetDate.getTime() + 330 * 60 * 1000);
+    const dayStart = new Date(
+      Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 330 * 60 * 1000,
+    );
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
+    const attDateOnly = new Date(
+      Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()),
+    );
+
+    const [attendance, pings] = await Promise.all([
+      this.prisma.staffAttendance.findFirst({
+        where: { businessId, memberId, attendanceDate: attDateOnly },
+        include: {
+          member: {
+            include: {
+              profile: { select: { fullName: true, mobile: true } },
+              role: { select: { name: true } },
+            },
+          },
+          photos: { orderBy: { capturedAt: 'asc' } },
+        },
+      }),
+      this.prisma.staffLocationLog.findMany({
+        where: { businessId, memberId, recordedAt: { gte: dayStart, lte: dayEnd } },
+        orderBy: { recordedAt: 'asc' },
+      }),
+    ]);
+
+    return {
+      date: attDateOnly.toISOString().slice(0, 10),
+      attendance: attendance
+        ? {
+            ...attendance,
+            checkInLat: attendance.checkInLat ? Number(attendance.checkInLat) : null,
+            checkInLng: attendance.checkInLng ? Number(attendance.checkInLng) : null,
+            checkOutLat: attendance.checkOutLat ? Number(attendance.checkOutLat) : null,
+            checkOutLng: attendance.checkOutLng ? Number(attendance.checkOutLng) : null,
+          }
+        : null,
+      pings: pings.map((p) => ({
+        id: p.id,
+        latitude: Number(p.latitude),
+        longitude: Number(p.longitude),
+        accuracy: p.accuracy,
+        recordedAt: p.recordedAt,
+      })),
+    };
   }
 }

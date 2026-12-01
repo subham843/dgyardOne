@@ -81,6 +81,16 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
     anyOfPermissions: [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE],
   },
   {
+    key: 'payroll',
+    label: 'Payroll & Holidays',
+    href: '/payroll',
+    anyOfPermissions: [
+      PERMISSIONS.STAFF_VIEW,
+      PERMISSIONS.STAFF_MANAGE,
+      PERMISSIONS.ACCOUNTING_VIEW,
+    ],
+  },
+  {
     key: 'attendance',
     label: 'Attendance',
     href: '/attendance',

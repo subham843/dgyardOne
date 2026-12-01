@@ -1,65 +1,234 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import {
+  PERMISSIONS,
+  ROLE_METADATA,
+  USER_ROLES,
+  WEEK_DAYS,
+  type UserRoleCode,
+  type WeekDay,
+} from '@dgyard/shared';
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { mobileApiFetch } from '../lib/api';
 import { enqueueOfflineAction } from '../lib/offline-db';
-import { COLORS, commonStyles, formatShortDate } from '../lib/theme';
+import { COLORS, RADIUS, commonStyles, formatShortDate } from '../lib/theme';
 
 interface StaffRow {
   id: string;
   isActive: boolean;
+  shiftStart?: string;
+  shiftEnd?: string;
+  weekOffDays?: string[];
+  monthlySalary?: number;
+  overtimeHourlyRate?: number;
+  bankAccountNumber?: string | null;
+  bankIfsc?: string | null;
+  bankName?: string | null;
+  upiId?: string | null;
   profile: { fullName: string; mobile: string; email: string | null };
-  role: { name: string; code: string };
+  role: { name: string; code: UserRoleCode };
 }
 
 interface TeamTrackingRow {
   memberId: string;
   fullName: string;
   roleName: string;
-  lastPingAt: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  isInsideWorkingHours?: boolean;
+  attendanceStatus?: string;
+  onDuty?: boolean;
+  latestLocation: {
+    latitude: number;
+    longitude: number;
+    recordedAt: string;
+  } | null;
+  routePoints?: Array<{ latitude: number; longitude: number; recordedAt: string }>;
 }
+
+interface HolidayRow {
+  id: string;
+  holidayDate: string;
+  name: string;
+  holidayType: string;
+  isPaid: boolean;
+}
+
+const WEEKDAY_SHORT: Record<WeekDay, string> = {
+  SUNDAY: 'Sun',
+  MONDAY: 'Mon',
+  TUESDAY: 'Tue',
+  WEDNESDAY: 'Wed',
+  THURSDAY: 'Thu',
+  FRIDAY: 'Fri',
+  SATURDAY: 'Sat',
+};
 
 export function StaffTrackingScreen({
   online,
+  permissions = [],
   initialTab = 'staff',
   onQueueUpdated,
 }: {
   online: boolean;
-  initialTab?: 'staff' | 'tracking';
+  permissions?: string[];
+  initialTab?: 'staff' | 'tracking' | 'holidays';
   onQueueUpdated: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState<'staff' | 'tracking'>(initialTab);
+  const canManage = permissions.includes(PERMISSIONS.STAFF_MANAGE);
+  const canManageHolidays = permissions.includes(PERMISSIONS.SETTINGS_MANAGE);
+
+  const [tab, setTab] = useState<'staff' | 'tracking' | 'holidays'>(initialTab);
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [teamLocations, setTeamLocations] = useState<TeamTrackingRow[]>([]);
+  const [holidays, setHolidays] = useState<HolidayRow[]>([]);
   const [pingBusy, setPingBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [fullName, setFullName] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [password, setPassword] = useState('');
+  const [roleCode, setRoleCode] = useState<UserRoleCode>('SALES_REP');
+  const [shiftStart, setShiftStart] = useState('09:00');
+  const [shiftEnd, setShiftEnd] = useState('20:00');
+  const [weekOffDays, setWeekOffDays] = useState<WeekDay[]>(['SUNDAY']);
+  const [monthlySalary, setMonthlySalary] = useState('15000');
+  const [upiId, setUpiId] = useState('');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [bankIfsc, setBankIfsc] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [savingStaff, setSavingStaff] = useState(false);
+
+  const [holDate, setHolDate] = useState(new Date().toISOString().slice(0, 10));
+  const [holName, setHolName] = useState('');
+
   const loadData = useCallback(async () => {
     if (!online) return;
     const today = new Date().toISOString().slice(0, 10);
-    const [st, tr] = await Promise.allSettled([
+    const [st, tr, hl] = await Promise.allSettled([
       mobileApiFetch<StaffRow[]>('/staff'),
       mobileApiFetch<TeamTrackingRow[]>(`/tracking/team?date=${today}`),
+      mobileApiFetch<HolidayRow[]>('/attendance/holidays'),
     ]);
     if (st.status === 'fulfilled') setStaff(st.value);
     if (tr.status === 'fulfilled') setTeamLocations(tr.value);
+    if (hl.status === 'fulfilled') setHolidays(hl.value);
   }, [online]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  function openNewStaffModal() {
+    setEditingId(null);
+    setFullName('');
+    setMobile('');
+    setPassword('');
+    setRoleCode('SALES_REP');
+    setShiftStart('09:00');
+    setShiftEnd('20:00');
+    setWeekOffDays(['SUNDAY']);
+    setMonthlySalary('15000');
+    setUpiId('');
+    setBankAccountNumber('');
+    setBankIfsc('');
+    setBankName('');
+    setStaffModalOpen(true);
+  }
+
+  function openEditStaffModal(m: StaffRow) {
+    setEditingId(m.id);
+    setFullName(m.profile.fullName);
+    setMobile(m.profile.mobile);
+    setPassword('');
+    setRoleCode(m.role.code);
+    setShiftStart(m.shiftStart || '09:00');
+    setShiftEnd(m.shiftEnd || '20:00');
+    setWeekOffDays(
+      m.weekOffDays && m.weekOffDays.length > 0 ? (m.weekOffDays as WeekDay[]) : ['SUNDAY'],
+    );
+    setMonthlySalary(String(m.monthlySalary ?? 0));
+    setUpiId(m.upiId ?? '');
+    setBankAccountNumber(m.bankAccountNumber ?? '');
+    setBankIfsc(m.bankIfsc ?? '');
+    setBankName(m.bankName ?? '');
+    setStaffModalOpen(true);
+  }
+
+  async function handleSaveStaff() {
+    if (!fullName.trim() || !mobile.trim()) {
+      setErrorMsg('Name and mobile are required');
+      return;
+    }
+    setSavingStaff(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const payload = {
+        fullName: fullName.trim(),
+        mobile: mobile.trim(),
+        roleCode,
+        shiftStart,
+        shiftEnd,
+        weekOffDays,
+        monthlySalary: Math.max(0, Number(monthlySalary || 0)),
+        upiId: upiId.trim() || undefined,
+        bankAccountNumber: bankAccountNumber.trim() || undefined,
+        bankIfsc: bankIfsc.trim().toUpperCase() || undefined,
+        bankName: bankName.trim() || undefined,
+      };
+      if (editingId) {
+        await mobileApiFetch(`/staff/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        setStatusMsg('Staff shift, week-off & salary updated.');
+      } else {
+        await mobileApiFetch('/staff', {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, password: password || '123456', locationConsent: true }),
+        });
+        setStatusMsg('Staff account created with shift & salary settings.');
+      }
+      setStaffModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save staff');
+    } finally {
+      setSavingStaff(false);
+    }
+  }
+
+  async function handleAddHoliday() {
+    if (!holName.trim()) return;
+    setErrorMsg(null);
+    try {
+      await mobileApiFetch('/attendance/holidays', {
+        method: 'POST',
+        body: JSON.stringify({
+          holidayDate: holDate,
+          name: holName.trim(),
+          holidayType: 'FESTIVAL',
+          isPaid: true,
+        }),
+      });
+      setHolName('');
+      setStatusMsg('Festival holiday saved.');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save holiday');
+    }
+  }
 
   async function handleSendPing() {
     setPingBusy(true);
@@ -75,10 +244,10 @@ export function StaffTrackingScreen({
       const payload = {
         pings: [
           {
-            capturedAt: new Date().toISOString(),
+            recordedAt: new Date().toISOString(),
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude,
-            accuracyMeters: pos.coords.accuracy ?? undefined,
+            accuracy: pos.coords.accuracy ?? undefined,
           },
         ],
       };
@@ -112,8 +281,9 @@ export function StaffTrackingScreen({
         value={tab}
         onChange={setTab}
         options={[
-          { key: 'staff', label: `Staff Team (${staff.length})` },
-          { key: 'tracking', label: `Live Tracking (${teamLocations.length})` },
+          { key: 'staff', label: `Staff (${staff.length})` },
+          { key: 'tracking', label: `GPS Track (${teamLocations.length})` },
+          { key: 'holidays', label: `Holidays (${holidays.length})` },
         ]}
       />
 
@@ -128,57 +298,204 @@ export function StaffTrackingScreen({
         </View>
       ) : null}
 
-      <View style={commonStyles.card}>
-        <Text style={commonStyles.cardTitle}>My Duty GPS Check</Text>
-        <TouchableOpacity
-          onPress={() => void handleSendPing()}
-          disabled={pingBusy}
-          style={commonStyles.primaryBtn}
-        >
-          {pingBusy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={commonStyles.primaryBtnText}>Send Live GPS Ping</Text>}
-        </TouchableOpacity>
-      </View>
+      {tab === 'tracking' && (
+        <View style={commonStyles.card}>
+          <Text style={commonStyles.cardTitle}>My Duty GPS Check</Text>
+          <TouchableOpacity
+            onPress={() => void handleSendPing()}
+            disabled={pingBusy}
+            style={commonStyles.primaryBtn}
+          >
+            {pingBusy ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={commonStyles.primaryBtnText}>Send Live GPS Ping Now</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
 
       {tab === 'staff' ? (
-        staff.length === 0 ? (
-          <EmptyNotice title="No staff directory loaded" />
+        <>
+          {canManage && online && (
+            <TouchableOpacity onPress={openNewStaffModal} style={[commonStyles.primaryBtn, { marginBottom: 10 }]}>
+              <Text style={commonStyles.primaryBtnText}>+ Add Staff with Shift & Salary</Text>
+            </TouchableOpacity>
+          )}
+          {staff.length === 0 ? (
+            <EmptyNotice title="No staff directory loaded" />
+          ) : (
+            staff.map((m) => (
+              <View key={m.id} style={commonStyles.card}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.name}>{m.profile.fullName}</Text>
+                    <Text style={styles.sub}>
+                      {m.role.name} • {m.profile.mobile}
+                    </Text>
+                    <Text style={styles.sub}>
+                      Shift {m.shiftStart || '09:00'}–{m.shiftEnd || '20:00'} • Off:{' '}
+                      {(m.weekOffDays?.length ? m.weekOffDays : ['SUNDAY'])
+                        .map((d) => WEEKDAY_SHORT[d as WeekDay] ?? d)
+                        .join(', ')}
+                    </Text>
+                    <Text style={[styles.sub, { color: COLORS.emerald, fontWeight: '700' }]}>
+                      Salary: ₹{Number(m.monthlySalary ?? 0).toLocaleString('en-IN')}/mo
+                      {m.upiId ? ` • ${m.upiId}` : ''}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                    <StatusPill label={m.isActive ? 'ACTIVE' : 'INACTIVE'} tone={m.isActive ? 'emerald' : 'slate'} />
+                    {canManage && online && (
+                      <TouchableOpacity onPress={() => openEditStaffModal(m)} style={styles.editBtn}>
+                        <Text style={styles.editBtnTxt}>Edit</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              </View>
+            ))
+          )}
+        </>
+      ) : tab === 'tracking' ? (
+        teamLocations.length === 0 ? (
+          <EmptyNotice title="No team GPS logs today" />
         ) : (
-          staff.map((m) => (
-            <View key={m.id} style={commonStyles.card}>
+          teamLocations.map((t) => (
+            <View key={t.memberId} style={commonStyles.card}>
               <View style={styles.rowBetween}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.name}>{m.profile.fullName}</Text>
+                  <Text style={styles.name}>{t.fullName}</Text>
                   <Text style={styles.sub}>
-                    {m.role.name} • {m.profile.mobile}
+                    {t.roleName} • {t.latestLocation ? formatShortDate(t.latestLocation.recordedAt) : 'No ping today'}
                   </Text>
+                  {t.latestLocation && (
+                    <Text style={styles.sub}>
+                      GPS: {t.latestLocation.latitude.toFixed(5)}, {t.latestLocation.longitude.toFixed(5)} (
+                      {t.routePoints?.length ?? 1} pts)
+                    </Text>
+                  )}
                 </View>
-                <StatusPill label={m.isActive ? 'ACTIVE' : 'INACTIVE'} tone={m.isActive ? 'emerald' : 'slate'} />
+                <StatusPill
+                  label={t.onDuty ? 'ON DUTY' : t.latestLocation ? 'LOGGED' : t.attendanceStatus || 'OFF'}
+                  tone={t.onDuty ? 'emerald' : t.latestLocation ? 'sky' : 'slate'}
+                />
               </View>
             </View>
           ))
         )
-      ) : teamLocations.length === 0 ? (
-        <EmptyNotice title="No team GPS logs today" />
       ) : (
-        teamLocations.map((t) => (
-          <View key={t.memberId} style={commonStyles.card}>
-            <View style={styles.rowBetween}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.name}>{t.fullName}</Text>
-                <Text style={styles.sub}>
-                  {t.roleName} • {t.lastPingAt ? formatShortDate(t.lastPingAt) : 'No ping today'}
-                </Text>
-                {t.latitude !== null && t.longitude !== null && (
-                  <Text style={styles.sub}>
-                    GPS: {t.latitude.toFixed(5)}, {t.longitude.toFixed(5)}
-                  </Text>
-                )}
-              </View>
-              <StatusPill label={t.latitude ? 'LOCATED' : 'OFF DUTY'} tone={t.latitude ? 'sky' : 'slate'} />
+        <>
+          {canManageHolidays && online && (
+            <View style={commonStyles.card}>
+              <Text style={commonStyles.cardTitle}>Add Festival / Paid Holiday</Text>
+              <TextInput
+                style={styles.input}
+                value={holDate}
+                onChangeText={setHolDate}
+                placeholder="YYYY-MM-DD"
+              />
+              <TextInput
+                style={styles.input}
+                value={holName}
+                onChangeText={setHolName}
+                placeholder="Holiday Name (e.g. Diwali / Holi)"
+              />
+              <TouchableOpacity onPress={() => void handleAddHoliday()} style={[commonStyles.primaryBtn, { marginTop: 8 }]}>
+                <Text style={commonStyles.primaryBtnText}>Save Paid Holiday</Text>
+              </TouchableOpacity>
             </View>
-          </View>
-        ))
+          )}
+          {holidays.length === 0 ? (
+            <EmptyNotice title="No company holidays configured" subtitle="Staff week-offs are still paid automatically." />
+          ) : (
+            holidays.map((h) => (
+              <View key={h.id} style={commonStyles.card}>
+                <View style={styles.rowBetween}>
+                  <View>
+                    <Text style={styles.name}>{h.name}</Text>
+                    <Text style={styles.sub}>
+                      {h.holidayDate} • {h.holidayType}
+                    </Text>
+                  </View>
+                  <StatusPill label={h.isPaid ? 'PAID' : 'UNPAID'} tone={h.isPaid ? 'emerald' : 'amber'} />
+                </View>
+              </View>
+            ))
+          )}
+        </>
       )}
+
+      <Modal visible={staffModalOpen} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <ScrollView contentContainerStyle={styles.modalCard}>
+            <Text style={styles.name}>{editingId ? 'Edit Staff Shift & Salary' : 'Add Staff Account'}</Text>
+            <TextInput style={styles.input} placeholder="Full Name *" value={fullName} onChangeText={setFullName} />
+            <TextInput style={styles.input} placeholder="Mobile Number *" keyboardType="phone-pad" value={mobile} onChangeText={setMobile} />
+            {!editingId && (
+              <TextInput style={styles.input} placeholder="Password (min 6 chars) *" secureTextEntry value={password} onChangeText={setPassword} />
+            )}
+            <Text style={styles.label}>Role</Text>
+            <View style={styles.chipWrap}>
+              {USER_ROLES.slice(0, 6).map((code) => (
+                <TouchableOpacity
+                  key={code}
+                  onPress={() => setRoleCode(code)}
+                  style={[styles.chip, roleCode === code && styles.chipActive]}
+                >
+                  <Text style={[styles.chipTxt, roleCode === code && { color: '#FFF' }]}>
+                    {ROLE_METADATA[code].label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Shift Start (HH:MM)</Text>
+                <TextInput style={styles.input} value={shiftStart} onChangeText={setShiftStart} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Shift End (HH:MM)</Text>
+                <TextInput style={styles.input} value={shiftEnd} onChangeText={setShiftEnd} />
+              </View>
+            </View>
+            <Text style={styles.label}>Weekly Off Day(s)</Text>
+            <View style={styles.chipWrap}>
+              {WEEK_DAYS.map((day) => {
+                const active = weekOffDays.includes(day);
+                return (
+                  <TouchableOpacity
+                    key={day}
+                    onPress={() =>
+                      setWeekOffDays((prev) =>
+                        prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day],
+                      )
+                    }
+                    style={[styles.chip, active && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipTxt, active && { color: '#FFF' }]}>{WEEKDAY_SHORT[day]}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TextInput style={styles.input} placeholder="Monthly Salary (₹)" keyboardType="numeric" value={monthlySalary} onChangeText={setMonthlySalary} />
+            <TextInput style={styles.input} placeholder="UPI ID (Optional)" value={upiId} onChangeText={setUpiId} />
+            <TextInput style={styles.input} placeholder="Bank Account Number" value={bankAccountNumber} onChangeText={setBankAccountNumber} />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput style={[styles.input, { flex: 1 }]} placeholder="IFSC Code" value={bankIfsc} onChangeText={setBankIfsc} />
+              <TextInput style={[styles.input, { flex: 1 }]} placeholder="Bank Name" value={bankName} onChangeText={setBankName} />
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity onPress={() => setStaffModalOpen(false)} style={styles.cancelBtn}>
+                <Text style={styles.cancelTxt}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => void handleSaveStaff()} disabled={savingStaff} style={styles.saveBtn}>
+                <Text style={styles.saveTxt}>{savingStaff ? 'Saving...' : 'Save Staff'}</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -187,4 +504,18 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   name: { fontSize: 15, fontWeight: '700', color: COLORS.text },
   sub: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  editBtn: { backgroundColor: '#F1F5F9', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
+  editBtnTxt: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 10, marginTop: 6, fontSize: 13, backgroundColor: '#FFF' },
+  label: { fontSize: 11, fontWeight: '700', color: COLORS.muted, marginTop: 8 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  chip: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8, backgroundColor: '#F1F5F9' },
+  chipActive: { backgroundColor: COLORS.primary },
+  chipTxt: { fontSize: 11, fontWeight: '700', color: COLORS.text },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center', padding: 16 },
+  modalCard: { backgroundColor: '#FFF', borderRadius: RADIUS.lg, padding: 16 },
+  cancelBtn: { flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center' },
+  cancelTxt: { fontWeight: '700', color: COLORS.text },
+  saveBtn: { flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: COLORS.primary, alignItems: 'center' },
+  saveTxt: { fontWeight: '800', color: '#FFF' },
 });

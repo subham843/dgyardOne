@@ -70,6 +70,8 @@ enum AttendanceStatus {
   HALF_DAY
   ABSENT
   LEAVE
+  WEEK_OFF
+  HOLIDAY
   PENDING_APPROVAL
 }
 
@@ -186,6 +188,9 @@ model Business {
   documentSequences  DocumentSequence[]
   syncEvents         SyncEvent[]
   appSettings        AppSetting[]
+  companyHolidays    CompanyHoliday[]
+  payrollRuns        PayrollRun[]
+  payslips           StaffPayslip[]
 
   @@map("businesses")
 }
@@ -314,9 +319,18 @@ model BusinessMember {
   roleId           String    @map("role_id") @db.Uuid
   branchId         String?   @map("branch_id") @db.Uuid
   godownId         String?   @map("godown_id") @db.Uuid
-  employeeCode     String?   @map("employee_code")
-  designation      String?
-  locationConsent  Boolean   @default(false) @map("location_consent")
+  employeeCode       String?   @map("employee_code")
+  designation        String?
+  shiftStart         String    @default("09:00") @map("shift_start")
+  shiftEnd           String    @default("20:00") @map("shift_end")
+  weekOffDays        String[]  @default(["SUNDAY"]) @map("week_off_days")
+  monthlySalary      Decimal   @default(0) @map("monthly_salary") @db.Decimal(12, 2)
+  overtimeHourlyRate Decimal   @default(0) @map("overtime_hourly_rate") @db.Decimal(10, 2)
+  bankAccountNumber  String?   @map("bank_account_number")
+  bankIfsc           String?   @map("bank_ifsc")
+  bankName           String?   @map("bank_name")
+  upiId              String?   @map("upi_id")
+  locationConsent    Boolean   @default(true) @map("location_consent")
   isActive         Boolean   @default(true) @map("is_active")
   joinedAt         DateTime  @default(now()) @map("joined_at")
   deactivatedAt    DateTime? @map("deactivated_at")
@@ -342,6 +356,7 @@ model BusinessMember {
   staffExpenses     StaffExpense[]
   deliveries        Delivery[]
   notifications     Notification[]
+  payslips          StaffPayslip[]
 
   @@unique([businessId, profileId])
   @@unique([businessId, employeeCode])
@@ -1201,6 +1216,8 @@ model StaffAttendance {
   checkOutLng      Decimal?         @map("check_out_lng") @db.Decimal(10, 7)
   checkOutAccuracy Float?           @map("check_out_accuracy")
   status           AttendanceStatus @default(PRESENT)
+  workedMinutes    Int              @default(0) @map("worked_minutes")
+  overtimeMinutes  Int              @default(0) @map("overtime_minutes")
   deviceInfo       String?          @map("device_info")
   correctionReason String?          @map("correction_reason")
   createdAt        DateTime         @default(now()) @map("created_at")
@@ -1221,6 +1238,7 @@ model AttendancePhoto {
   attendanceId   String    @map("attendance_id") @db.Uuid
   photoType      PhotoType @map("photo_type")
   storageKey     String?   @map("storage_key")
+  photoDataUrl   String?   @map("photo_data_url")
   mimeType       String    @default("image/webp") @map("mime_type")
   fileSizeBytes  Int?      @map("file_size_bytes")
   capturedAt     DateTime  @default(now()) @map("captured_at")
@@ -1527,4 +1545,72 @@ model AppSetting {
 
   @@unique([businessId, key])
   @@map("app_settings")
+}
+
+model CompanyHoliday {
+  id          String   @id @default(uuid()) @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  holidayDate DateTime @map("holiday_date") @db.Date
+  name        String
+  holidayType String   @default("FESTIVAL") @map("holiday_type")
+  isPaid      Boolean  @default(true) @map("is_paid")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, holidayDate])
+  @@map("company_holidays")
+}
+
+model PayrollRun {
+  id          String         @id @default(uuid()) @db.Uuid
+  businessId  String         @map("business_id") @db.Uuid
+  month       Int
+  year        Int
+  status      String         @default("DRAFT")
+  totalNetPay Decimal        @default(0) @map("total_net_pay") @db.Decimal(14, 2)
+  notes       String?
+  generatedAt DateTime       @default(now()) @map("generated_at")
+  finalizedAt DateTime?      @map("finalized_at")
+
+  business Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  payslips StaffPayslip[]
+
+  @@unique([businessId, month, year])
+  @@map("payroll_runs")
+}
+
+model StaffPayslip {
+  id                String    @id @default(uuid()) @db.Uuid
+  payrollRunId      String    @map("payroll_run_id") @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  memberId          String    @map("member_id") @db.Uuid
+  daysInMonth       Int       @map("days_in_month")
+  presentDays       Decimal   @default(0) @map("present_days") @db.Decimal(5, 1)
+  lateDays          Int       @default(0) @map("late_days")
+  halfDays          Int       @default(0) @map("half_days")
+  weekOffDays       Int       @default(0) @map("week_off_days")
+  holidayDays       Int       @default(0) @map("holiday_days")
+  absentDays        Int       @default(0) @map("absent_days")
+  payableDays       Decimal   @default(0) @map("payable_days") @db.Decimal(5, 1)
+  baseMonthlySalary Decimal   @default(0) @map("base_monthly_salary") @db.Decimal(12, 2)
+  earnedBaseSalary  Decimal   @default(0) @map("earned_base_salary") @db.Decimal(12, 2)
+  overtimeMinutes   Int       @default(0) @map("overtime_minutes")
+  overtimePay       Decimal   @default(0) @map("overtime_pay") @db.Decimal(12, 2)
+  bonusAmount       Decimal   @default(0) @map("bonus_amount") @db.Decimal(12, 2)
+  deductionAmount   Decimal   @default(0) @map("deduction_amount") @db.Decimal(12, 2)
+  netSalary         Decimal   @default(0) @map("net_salary") @db.Decimal(12, 2)
+  paymentStatus     String    @default("UNPAID") @map("payment_status")
+  paymentMode       String?   @map("payment_mode")
+  paymentRef        String?   @map("payment_ref")
+  paidAt            DateTime? @map("paid_at")
+  remarks           String?
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  payrollRun PayrollRun     @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  business   Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  member     BusinessMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([payrollRunId, memberId])
+  @@map("staff_payslips")
 }

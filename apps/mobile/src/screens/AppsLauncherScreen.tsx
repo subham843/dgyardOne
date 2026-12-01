@@ -133,6 +133,20 @@ export function AppsLauncherScreen({
       visible: hasAnyPermission(perms, [PERMISSIONS.ATTENDANCE_SELF, PERMISSIONS.ATTENDANCE_VIEW_ALL]),
     },
     {
+      key: 'payroll',
+      title: 'Payroll & Holidays',
+      subtitle: 'Salaries, Bonus, OT & Slips',
+      badge: 'SAL',
+      bg: COLORS.emeraldSoft,
+      fg: COLORS.emerald,
+      visible: hasAnyPermission(perms, [
+        PERMISSIONS.STAFF_VIEW,
+        PERMISSIONS.STAFF_MANAGE,
+        PERMISSIONS.ACCOUNTING_VIEW,
+        PERMISSIONS.ATTENDANCE_SELF,
+      ]),
+    },
+    {
       key: 'expenses',
       title: 'Expenses & Claims',
       subtitle: 'Staff & Business Expenses',

@@ -18,7 +18,7 @@ export class StaffService {
   ) {}
 
   async listStaff(businessId: string) {
-    return this.prisma.businessMember.findMany({
+    const members = await this.prisma.businessMember.findMany({
       where: { businessId },
       include: {
         profile: {
@@ -37,6 +37,11 @@ export class StaffService {
       },
       orderBy: [{ isActive: 'desc' }, { createdAt: 'asc' }],
     });
+    return members.map((m) => ({
+      ...m,
+      monthlySalary: Number(m.monthlySalary),
+      overtimeHourlyRate: Number(m.overtimeHourlyRate),
+    }));
   }
 
   async createStaff(
@@ -52,6 +57,16 @@ export class StaffService {
       godownId?: string;
       employeeCode?: string;
       designation?: string;
+      shiftStart?: string;
+      shiftEnd?: string;
+      weekOffDays?: string[];
+      monthlySalary?: number;
+      overtimeHourlyRate?: number;
+      bankAccountNumber?: string;
+      bankIfsc?: string;
+      bankName?: string;
+      upiId?: string;
+      locationConsent?: boolean;
     },
   ) {
     const role = await this.prisma.role.findUnique({
@@ -86,6 +101,11 @@ export class StaffService {
         },
       });
 
+      const business = await tx.business.findUnique({
+        where: { id: businessId },
+        select: { workingHoursStart: true, workingHoursEnd: true },
+      });
+
       const member = await tx.businessMember.create({
         data: {
           businessId,
@@ -95,6 +115,17 @@ export class StaffService {
           godownId: input.godownId ?? null,
           employeeCode: input.employeeCode ?? null,
           designation: input.designation ?? null,
+          shiftStart: input.shiftStart ?? business?.workingHoursStart ?? '09:00',
+          shiftEnd: input.shiftEnd ?? business?.workingHoursEnd ?? '20:00',
+          weekOffDays:
+            input.weekOffDays && input.weekOffDays.length > 0 ? input.weekOffDays : ['SUNDAY'],
+          monthlySalary: input.monthlySalary ?? 0,
+          overtimeHourlyRate: input.overtimeHourlyRate ?? 0,
+          bankAccountNumber: input.bankAccountNumber?.trim() || null,
+          bankIfsc: input.bankIfsc?.trim().toUpperCase() || null,
+          bankName: input.bankName?.trim() || null,
+          upiId: input.upiId?.trim() || null,
+          locationConsent: input.locationConsent ?? true,
           isActive: true,
         },
         include: {
@@ -138,6 +169,16 @@ export class StaffService {
       branchId?: string | null;
       godownId?: string | null;
       designation?: string | null;
+      shiftStart?: string;
+      shiftEnd?: string;
+      weekOffDays?: string[];
+      monthlySalary?: number;
+      overtimeHourlyRate?: number;
+      bankAccountNumber?: string | null;
+      bankIfsc?: string | null;
+      bankName?: string | null;
+      upiId?: string | null;
+      locationConsent?: boolean;
       isActive?: boolean;
       newPassword?: string;
     },
@@ -214,6 +255,23 @@ export class StaffService {
           branchId: input.branchId === undefined ? undefined : input.branchId,
           godownId: input.godownId === undefined ? undefined : input.godownId,
           designation: input.designation,
+          shiftStart: input.shiftStart,
+          shiftEnd: input.shiftEnd,
+          weekOffDays: input.weekOffDays,
+          monthlySalary: input.monthlySalary,
+          overtimeHourlyRate: input.overtimeHourlyRate,
+          bankAccountNumber:
+            input.bankAccountNumber === undefined
+              ? undefined
+              : input.bankAccountNumber?.trim() || null,
+          bankIfsc:
+            input.bankIfsc === undefined
+              ? undefined
+              : input.bankIfsc?.trim().toUpperCase() || null,
+          bankName:
+            input.bankName === undefined ? undefined : input.bankName?.trim() || null,
+          upiId: input.upiId === undefined ? undefined : input.upiId?.trim() || null,
+          locationConsent: input.locationConsent,
           isActive: input.isActive,
           deactivatedAt: input.isActive === false ? new Date() : input.isActive === true ? null : undefined,
         },

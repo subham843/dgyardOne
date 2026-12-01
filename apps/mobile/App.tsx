@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import * as Location from 'expo-location';
 import {
   PERMISSIONS,
   hasAnyPermission,
@@ -27,6 +28,7 @@ import {
   mobileApiFetch,
 } from './src/lib/api';
 import {
+  enqueueOfflineAction,
   getCachedBusinessProfile,
   getLocalAttendanceMark,
   getPendingQueueCount,
@@ -48,6 +50,7 @@ import { InventoryScreen } from './src/screens/InventoryScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { OrdersScreen } from './src/screens/OrdersScreen';
+import { PayrollScreen } from './src/screens/PayrollScreen';
 import { ProductsScreen } from './src/screens/ProductsScreen';
 import { PurchasesScreen } from './src/screens/PurchasesScreen';
 import { ReportsScreen } from './src/screens/ReportsScreen';
@@ -71,6 +74,7 @@ const MODULE_TITLES: Record<MobileModuleKey, string> = {
   deliveries: 'Delivery Queue',
   visits: 'Field Visits',
   attendance: 'Attendance',
+  payroll: 'Payroll & Salary',
   expenses: 'Expenses & Claims',
   accounts: 'Accounts & Finance',
   reports: 'Business Reports',
@@ -195,19 +199,22 @@ export default function App() {
         try {
           const [attRes, prefRes] = await Promise.allSettled([
             mobileApiFetch<{
+              myShift?: { shiftStart?: string; shiftEnd?: string };
               records: Array<{ memberId: string; checkInAt: string | null; checkOutAt: string | null }>;
             }>('/attendance/dashboard'),
             mobileApiFetch<{ workingHoursStart?: string; workingHoursEnd?: string }>(
               '/business/preferences',
             ),
           ]);
-          if (attRes.status === 'fulfilled') {
-            todayRecord =
-              attRes.value.records.find((r) => r.memberId === targetUser!.memberId) ?? null;
-          }
           if (prefRes.status === 'fulfilled') {
             start = prefRes.value.workingHoursStart || start;
             end = prefRes.value.workingHoursEnd || end;
+          }
+          if (attRes.status === 'fulfilled') {
+            todayRecord =
+              attRes.value.records.find((r) => r.memberId === targetUser!.memberId) ?? null;
+            if (attRes.value.myShift?.shiftStart) start = attRes.value.myShift.shiftStart;
+            if (attRes.value.myShift?.shiftEnd) end = attRes.value.myShift.shiftEnd;
           }
         } catch {
           // Offline fallback continues cleanly
@@ -287,6 +294,72 @@ export default function App() {
     }, 60_000);
     return () => clearInterval(timer);
   }, [user, refreshAttendanceGate]);
+
+  // Continuous live GPS tracking from Check-In until Check-Out
+  useEffect(() => {
+    if (
+      !user ||
+      !attendancePhase.checkedIn ||
+      attendancePhase.checkedOut ||
+      !hasAnyPermission(user.permissions, [PERMISSIONS.LOCATION_SHARE_SELF])
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const captureAndSendPing = async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted' || cancelled) return;
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (cancelled) return;
+        const payload = {
+          pings: [
+            {
+              recordedAt: new Date().toISOString(),
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              accuracy: pos.coords.accuracy ?? undefined,
+            },
+          ],
+        };
+        if (online && !isOfflineToken) {
+          try {
+            await mobileApiFetch('/tracking/pings', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            return;
+          } catch {
+            // Queue offline below if network blip
+          }
+        }
+        await enqueueOfflineAction('LOCATION_PINGS', payload);
+        await refreshSyncMeta();
+      } catch {
+        // Ignore transient GPS timeout
+      }
+    };
+
+    void captureAndSendPing();
+    const intervalId = setInterval(() => {
+      void captureAndSendPing();
+    }, 120_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [
+    user,
+    attendancePhase.checkedIn,
+    attendancePhase.checkedOut,
+    online,
+    isOfflineToken,
+    refreshSyncMeta,
+  ]);
 
   useEffect(() => {
     const unsub = NetInfo.addEventListener((state) => {
@@ -519,12 +592,14 @@ export default function App() {
             onAttendanceUpdated={() => refreshAttendanceGate(user, false)}
           />
         )}
+        {activeModule === 'payroll' && <PayrollScreen user={user} online={online} />}
         {activeModule === 'expenses' && <ExpensesScreen online={online} />}
         {activeModule === 'accounts' && <AccountsScreen online={online} />}
         {activeModule === 'reports' && <ReportsScreen online={online} />}
         {activeModule === 'staff' && (
           <StaffTrackingScreen
             online={online}
+            permissions={user.permissions}
             initialTab="staff"
             onQueueUpdated={refreshSyncMeta}
           />
@@ -532,6 +607,7 @@ export default function App() {
         {activeModule === 'tracking' && (
           <StaffTrackingScreen
             online={online}
+            permissions={user.permissions}
             initialTab="tracking"
             onQueueUpdated={refreshSyncMeta}
           />

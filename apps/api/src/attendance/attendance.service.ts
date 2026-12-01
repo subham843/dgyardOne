@@ -5,7 +5,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AttendanceStatus, PhotoType } from '@prisma/client';
-import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
+import {
+  computeWorkedAndOvertimeMinutes,
+  getIstWeekday,
+  hasAnyPermission,
+  PERMISSIONS,
+} from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -58,8 +63,14 @@ export class AttendanceService {
     const ext = decoded.mimeType.includes('jpeg') ? 'jpg' : 'webp';
     const storageKey = `attendance-photos/${params.businessId}/${dateStr}/${params.memberId}-${params.photoType.toLowerCase()}-${Date.now()}.${ext}`;
 
+    let resolvedStorageKey: string | null = null;
+    let photoDataUrl: string | null = null;
     if (this.r2.isConfigured()) {
-      await this.r2.uploadObject(storageKey, decoded.buffer, decoded.mimeType);
+      resolvedStorageKey = storageKey;
+      await this.r2.uploadObject(resolvedStorageKey, decoded.buffer, decoded.mimeType);
+    } else {
+      resolvedStorageKey = `inline://${storageKey}`;
+      photoDataUrl = `data:${decoded.mimeType};base64,${decoded.buffer.toString('base64')}`;
     }
 
     const expiresAt = new Date(
@@ -71,7 +82,8 @@ export class AttendanceService {
         businessId: params.businessId,
         attendanceId: params.attendanceId,
         photoType: params.photoType,
-        storageKey: this.r2.isConfigured() ? storageKey : `pending-r2://${storageKey}`,
+        storageKey: resolvedStorageKey,
+        photoDataUrl,
         mimeType: decoded.mimeType,
         fileSizeBytes: decoded.buffer.byteLength,
         capturedAt: params.capturedAt,
@@ -93,8 +105,12 @@ export class AttendanceService {
     const now = new Date();
     const attendanceDate = toIstDateOnly(now);
 
-    const [business, existing] = await Promise.all([
+    const [business, member, existing] = await Promise.all([
       this.prisma.business.findUnique({ where: { id: user.businessId } }),
+      this.prisma.businessMember.findUnique({
+        where: { id: user.memberId },
+        select: { shiftStart: true, shiftEnd: true, weekOffDays: true, locationConsent: true },
+      }),
       this.prisma.staffAttendance.findUnique({
         where: {
           memberId_attendanceDate: {
@@ -109,10 +125,17 @@ export class AttendanceService {
       throw new BadRequestException('Already checked in for today');
     }
 
-    const late = business
-      ? isCheckInLate(now, business.workingHoursStart)
-      : false;
+    const effectiveShiftStart = member?.shiftStart || business?.workingHoursStart || '09:00';
+    const late = isCheckInLate(now, effectiveShiftStart);
     const status: AttendanceStatus = late ? 'LATE' : 'PRESENT';
+
+    // Ensure continuous tracking consent is active once staff checks in
+    if (member && !member.locationConsent) {
+      await this.prisma.businessMember.update({
+        where: { id: user.memberId },
+        data: { locationConsent: true },
+      });
+    }
 
     const attendance = existing
       ? await this.prisma.staffAttendance.update({
@@ -172,8 +195,12 @@ export class AttendanceService {
     const now = new Date();
     const attendanceDate = toIstDateOnly(now);
 
-    const [business, existing] = await Promise.all([
+    const [business, member, existing] = await Promise.all([
       this.prisma.business.findUnique({ where: { id: user.businessId } }),
+      this.prisma.businessMember.findUnique({
+        where: { id: user.memberId },
+        select: { shiftStart: true, shiftEnd: true },
+      }),
       this.prisma.staffAttendance.findUnique({
         where: {
           memberId_attendanceDate: {
@@ -191,6 +218,15 @@ export class AttendanceService {
       throw new BadRequestException('Already checked out for today');
     }
 
+    const effectiveShiftEnd = member?.shiftEnd || business?.workingHoursEnd || '20:00';
+    const { workedMinutes, overtimeMinutes } = computeWorkedAndOvertimeMinutes(
+      existing.checkInAt,
+      now,
+      effectiveShiftEnd,
+    );
+    const nextStatus: AttendanceStatus =
+      workedMinutes < 240 ? 'HALF_DAY' : existing.status;
+
     const updated = await this.prisma.staffAttendance.update({
       where: { id: existing.id },
       data: {
@@ -198,6 +234,9 @@ export class AttendanceService {
         checkOutLat: input.latitude,
         checkOutLng: input.longitude,
         checkOutAccuracy: input.accuracy ?? null,
+        workedMinutes,
+        overtimeMinutes,
+        status: nextStatus,
       },
     });
 
@@ -219,8 +258,19 @@ export class AttendanceService {
     const targetDate = dateStr
       ? new Date(`${dateStr}T00:00:00.000Z`)
       : toIstDateOnly(new Date());
+    const targetDayStartIstUtc = new Date(targetDate.getTime() - 330 * 60 * 1000);
+    const targetDayEndIstUtc = new Date(targetDayStartIstUtc.getTime() + 24 * 60 * 60 * 1000);
+    const weekday = getIstWeekday(targetDate);
 
-    const [members, records] = await Promise.all([
+    const [business, myMember, members, records, holidayToday, locationLogs] = await Promise.all([
+      this.prisma.business.findUnique({
+        where: { id: user.businessId },
+        select: { workingHoursStart: true, workingHoursEnd: true },
+      }),
+      this.prisma.businessMember.findUnique({
+        where: { id: user.memberId },
+        select: { shiftStart: true, shiftEnd: true, weekOffDays: true },
+      }),
       this.prisma.businessMember.findMany({
         where: {
           businessId: user.businessId,
@@ -250,7 +300,47 @@ export class AttendanceService {
         },
         orderBy: { checkInAt: 'asc' },
       }),
+      this.prisma.companyHoliday.findUnique({
+        where: {
+          businessId_holidayDate: {
+            businessId: user.businessId,
+            holidayDate: targetDate,
+          },
+        },
+      }),
+      this.prisma.staffLocationLog.findMany({
+        where: {
+          businessId: user.businessId,
+          ...(canViewAll ? {} : { memberId: user.memberId }),
+          recordedAt: {
+            gte: targetDayStartIstUtc,
+            lt: targetDayEndIstUtc,
+          },
+        },
+        orderBy: { recordedAt: 'desc' },
+      }),
     ]);
+
+    const logsByMember = new Map<
+      string,
+      { count: number; latest: { latitude: number; longitude: number; recordedAt: Date; accuracy: number | null } }
+    >();
+    for (const log of locationLogs) {
+      const entry = logsByMember.get(log.memberId);
+      if (!entry) {
+        logsByMember.set(log.memberId, {
+          count: 1,
+          latest: {
+            latitude: Number(log.latitude),
+            longitude: Number(log.longitude),
+            recordedAt: log.recordedAt,
+            accuracy: log.accuracy ?? null,
+          },
+        });
+      } else {
+        entry.count += 1;
+      }
+    }
 
     const presentCount = records.filter((r) => r.status === 'PRESENT').length;
     const lateCount = records.filter((r) => r.status === 'LATE').length;
@@ -258,32 +348,71 @@ export class AttendanceService {
     const onDutyCount = records.filter((r) => r.checkInAt && !r.checkOutAt).length;
     const missingCheckouts = records.filter((r) => r.checkInAt && !r.checkOutAt).length;
     const recordedIds = new Set(records.map((r) => r.memberId));
-    const absentMembers = members.filter((m) => !recordedIds.has(m.id));
+    const unrecordedMembers = members.filter((m) => !recordedIds.has(m.id));
+
+    const absentStaff = unrecordedMembers.map((m) => {
+      const isWeekOff = (m.weekOffDays ?? ['SUNDAY']).includes(weekday);
+      const autoStatus: AttendanceStatus = holidayToday
+        ? 'HOLIDAY'
+        : isWeekOff
+          ? 'WEEK_OFF'
+          : 'ABSENT';
+      return {
+        memberId: m.id,
+        fullName: m.profile.fullName,
+        mobile: m.profile.mobile,
+        roleName: m.role.name,
+        shiftStart: m.shiftStart || business?.workingHoursStart || '09:00',
+        shiftEnd: m.shiftEnd || business?.workingHoursEnd || '20:00',
+        weekOffDays: m.weekOffDays,
+        autoStatus,
+      };
+    });
+
+    const weekOffCount = absentStaff.filter((a) => a.autoStatus === 'WEEK_OFF').length;
+    const holidayCount = absentStaff.filter((a) => a.autoStatus === 'HOLIDAY').length;
+    const absentCount = absentStaff.filter((a) => a.autoStatus === 'ABSENT').length;
 
     return {
       date: targetDate.toISOString().slice(0, 10),
+      weekday,
+      holiday: holidayToday
+        ? {
+            id: holidayToday.id,
+            name: holidayToday.name,
+            holidayType: holidayToday.holidayType,
+            isPaid: holidayToday.isPaid,
+          }
+        : null,
+      myShift: {
+        shiftStart: myMember?.shiftStart || business?.workingHoursStart || '09:00',
+        shiftEnd: myMember?.shiftEnd || business?.workingHoursEnd || '20:00',
+        weekOffDays: myMember?.weekOffDays ?? ['SUNDAY'],
+      },
       summary: {
         totalStaff: members.length,
         present: presentCount,
         late: lateCount,
         halfDay: halfDayCount,
-        absent: absentMembers.length,
+        weekOff: weekOffCount,
+        holiday: holidayCount,
+        absent: absentCount,
         onDuty: onDutyCount,
         missingCheckouts,
       },
-      records: records.map((r) => ({
-        ...r,
-        checkInLat: r.checkInLat ? Number(r.checkInLat) : null,
-        checkInLng: r.checkInLng ? Number(r.checkInLng) : null,
-        checkOutLat: r.checkOutLat ? Number(r.checkOutLat) : null,
-        checkOutLng: r.checkOutLng ? Number(r.checkOutLng) : null,
-      })),
-      absentStaff: absentMembers.map((m) => ({
-        memberId: m.id,
-        fullName: m.profile.fullName,
-        mobile: m.profile.mobile,
-        roleName: m.role.name,
-      })),
+      records: records.map((r) => {
+        const track = logsByMember.get(r.memberId);
+        return {
+          ...r,
+          checkInLat: r.checkInLat ? Number(r.checkInLat) : null,
+          checkInLng: r.checkInLng ? Number(r.checkInLng) : null,
+          checkOutLat: r.checkOutLat ? Number(r.checkOutLat) : null,
+          checkOutLng: r.checkOutLng ? Number(r.checkOutLng) : null,
+          pingCount: track?.count ?? 0,
+          latestLocation: track?.latest ?? null,
+        };
+      }),
+      absentStaff,
     };
   }
 
@@ -357,8 +486,22 @@ export class AttendanceService {
     if (!canViewAll && photo.attendance.memberId !== user.memberId) {
       throw new ForbiddenException('Cannot access another employee attendance photo');
     }
-    if (photo.isPurged || !photo.storageKey || photo.storageKey.startsWith('pending-r2://')) {
-      throw new NotFoundException('Photo expired under 45-day retention policy or not stored in R2');
+    if (photo.isPurged) {
+      throw new NotFoundException('Photo expired under retention policy');
+    }
+
+    if (photo.photoDataUrl) {
+      const base64Part = photo.photoDataUrl.includes(',')
+        ? photo.photoDataUrl.split(',')[1]
+        : photo.photoDataUrl;
+      return {
+        bytes: Buffer.from(base64Part, 'base64'),
+        mimeType: photo.mimeType,
+      };
+    }
+
+    if (!photo.storageKey || photo.storageKey.startsWith('pending-r2://') || photo.storageKey.startsWith('inline://')) {
+      throw new NotFoundException('Photo object not found in storage');
     }
 
     const bytes = await this.r2.getObjectBytes(photo.storageKey);
@@ -369,5 +512,76 @@ export class AttendanceService {
 
   runRetentionPurgeNow() {
     return this.retention.purgeExpiredAttendancePhotos();
+  }
+
+  async listHolidays(businessId: string, year?: number) {
+    const where: Record<string, unknown> = { businessId };
+    if (year && Number.isFinite(year)) {
+      where.holidayDate = {
+        gte: new Date(`${year}-01-01T00:00:00.000Z`),
+        lte: new Date(`${year}-12-31T00:00:00.000Z`),
+      };
+    }
+    const rows = await this.prisma.companyHoliday.findMany({
+      where,
+      orderBy: { holidayDate: 'asc' },
+    });
+    return rows.map((h) => ({
+      ...h,
+      holidayDate: h.holidayDate.toISOString().slice(0, 10),
+    }));
+  }
+
+  async createHoliday(
+    user: AuthenticatedUser,
+    input: {
+      holidayDate: string;
+      name: string;
+      holidayType?: 'FESTIVAL' | 'NATIONAL' | 'COMPANY';
+      isPaid?: boolean;
+    },
+  ) {
+    const holidayDate = new Date(`${input.holidayDate}T00:00:00.000Z`);
+    const created = await this.prisma.companyHoliday.upsert({
+      where: {
+        businessId_holidayDate: {
+          businessId: user.businessId,
+          holidayDate,
+        },
+      },
+      create: {
+        businessId: user.businessId,
+        holidayDate,
+        name: input.name.trim(),
+        holidayType: input.holidayType ?? 'FESTIVAL',
+        isPaid: input.isPaid ?? true,
+      },
+      update: {
+        name: input.name.trim(),
+        holidayType: input.holidayType ?? 'FESTIVAL',
+        isPaid: input.isPaid ?? true,
+      },
+    });
+    await this.auditService.record({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      action: 'COMPANY_HOLIDAY_UPSERTED',
+      entityType: 'CompanyHoliday',
+      entityId: created.id,
+      newValues: { date: input.holidayDate, name: created.name, isPaid: created.isPaid },
+    });
+    return {
+      ...created,
+      holidayDate: created.holidayDate.toISOString().slice(0, 10),
+    };
+  }
+
+  async deleteHoliday(user: AuthenticatedUser, holidayId: string) {
+    const existing = await this.prisma.companyHoliday.findFirst({
+      where: { id: holidayId, businessId: user.businessId },
+    });
+    if (!existing) throw new NotFoundException('Holiday not found');
+    await this.prisma.companyHoliday.delete({ where: { id: holidayId } });
+    return { deleted: true, id: holidayId };
   }
 }

@@ -57,4 +57,14 @@ export class TrackingController {
   ) {
     return this.trackingService.getTeamLiveLocations(user.businessId, date);
   }
+
+  @Get('member-trail')
+  @RequirePermissions(PERMISSIONS.LOCATION_VIEW_TEAM)
+  getMemberTrail(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('memberId') memberId: string,
+    @Query('date') date?: string,
+  ) {
+    return this.trackingService.getMemberRouteTrail(user.businessId, memberId, date);
+  }
 }

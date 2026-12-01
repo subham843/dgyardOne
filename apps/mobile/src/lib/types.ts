@@ -130,6 +130,7 @@ export type MobileModuleKey =
   | 'deliveries'
   | 'visits'
   | 'attendance'
+  | 'payroll'
   | 'expenses'
   | 'accounts'
   | 'reports'

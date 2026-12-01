@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Param,
@@ -12,7 +13,12 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { ATTENDANCE_STATUSES, hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
+import {
+  ATTENDANCE_STATUSES,
+  HOLIDAY_TYPES,
+  hasAnyPermission,
+  PERMISSIONS,
+} from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -42,6 +48,13 @@ const correctSchema = z.object({
 
 const holdSchema = z.object({
   holdForAudit: z.boolean(),
+});
+
+const createHolidaySchema = z.object({
+  holidayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+  name: z.string().min(2).max(120),
+  holidayType: z.enum(HOLIDAY_TYPES).optional(),
+  isPaid: z.boolean().optional(),
 });
 
 @Controller('attendance')
@@ -91,6 +104,35 @@ export class AttendanceController {
     @Body(new ZodValidationPipe(correctSchema)) body: z.infer<typeof correctSchema>,
   ) {
     return this.attendanceService.correctAttendance(user, id, body);
+  }
+
+  @Get('holidays')
+  listHolidays(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('year') year?: string,
+  ) {
+    return this.attendanceService.listHolidays(
+      user.businessId,
+      year ? Number(year) : undefined,
+    );
+  }
+
+  @Post('holidays')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  createHoliday(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createHolidaySchema)) body: z.infer<typeof createHolidaySchema>,
+  ) {
+    return this.attendanceService.createHoliday(user, body);
+  }
+
+  @Delete('holidays/:id')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  deleteHoliday(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.attendanceService.deleteHoliday(user, id);
   }
 
   @Patch('photos/:photoId/hold')
