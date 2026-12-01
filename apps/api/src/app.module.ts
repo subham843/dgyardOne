@@ -24,6 +24,7 @@ import { SalesModule } from './sales/sales.module';
 import { StaffModule } from './staff/staff.module';
 import { StorageModule } from './storage/storage.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
+import { SyncModule } from './sync/sync.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { VisitsModule } from './visits/visits.module';
 
@@ -58,6 +59,7 @@ import { VisitsModule } from './visits/visits.module';
     AccountingModule,
     ExpensesModule,
     ReportsModule,
+    SyncModule,
   ],
   controllers: [HealthController],
 })
