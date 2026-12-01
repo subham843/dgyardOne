@@ -684,11 +684,13 @@ export class PurchasesService {
       },
     });
 
-    void this.notificationsService?.notifySafe({
+    void this.notificationsService?.notifyRoles({
       businessId,
+      roleCodes: ['OWNER', 'ACCOUNTANT', 'STORE_MANAGER'],
       eventType: 'PURCHASE_BILL_CREATED',
       title: `Purchase Bill • ${bill.billNumber}`,
       body: `Supplier invoice ${bill.supplierInvoiceNumber || bill.billNumber} posted for ₹${Number(totalAmount).toFixed(2)}.`,
+      targetScreen: 'purchases',
     });
 
     return bill;

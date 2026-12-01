@@ -357,11 +357,13 @@ export class SalesService {
       },
     });
 
-    void this.notificationsService?.notifySafe({
+    void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
+      roleCodes: ['OWNER', 'ACCOUNTANT', 'STORE_MANAGER'],
       eventType: 'SALES_INVOICE_CREATED',
       title: `New Sales Bill • ${invoice.invoiceNumber}`,
       body: `${dealer.shopName} billed ₹${Number(totalAmount).toFixed(2)} by ${user.fullName || 'Staff'}.`,
+      targetScreen: 'sales',
     });
 
     return invoice;

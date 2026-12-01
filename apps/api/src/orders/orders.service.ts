@@ -226,11 +226,13 @@ export class OrdersService {
     });
 
     const staffName = order.bookedBy?.profile?.fullName || user.fullName || 'Staff';
-    void this.notificationsService?.notifySafe({
+    void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
+      roleCodes: ['OWNER', 'SALES_MANAGER', 'STORE_MANAGER'],
       eventType: 'ORDER_BOOKED',
       title: `New Order • ${order.orderNumber}`,
       body: `${staffName} booked ${order.dealer.shopName} for ₹${Number(order.totalAmount).toFixed(2)} (${order.orderSource.replaceAll('_', ' ')}).`,
+      targetScreen: 'orders',
     });
 
     return { ...order, deduplicated: false };
@@ -594,10 +596,24 @@ export class OrdersService {
 
     void this.notificationsService?.notifySafe({
       businessId: user.businessId,
+      memberId: order.bookedById,
       eventType: 'ORDER_STATUS_UPDATED',
       title: `Order ${nextStatus.replaceAll('_', ' ')} • ${order.orderNumber}`,
       body: `Order ${order.orderNumber} updated from ${currentStatus.replaceAll('_', ' ')} to ${nextStatus.replaceAll('_', ' ')} by ${user.fullName || 'Team'}.`,
+      targetScreen: 'orders',
     });
+
+    if (nextStatus === 'APPROVED') {
+      void this.notificationsService?.notifyRoles({
+        businessId: user.businessId,
+        roleCodes: ['OWNER', 'STORE_MANAGER'],
+        excludeMemberId: order.bookedById,
+        eventType: 'ORDER_APPROVED',
+        title: `Ready for Dispatch • ${order.orderNumber}`,
+        body: `Order ${order.orderNumber} was approved by ${user.fullName || 'Manager'}.`,
+        targetScreen: 'orders',
+      });
+    }
 
     return updated;
   }

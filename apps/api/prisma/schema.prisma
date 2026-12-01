@@ -184,6 +184,7 @@ model Business {
   bankAccounts       BankAccount[]
   fiscalYears        FiscalYear[]
   notifications      Notification[]
+  pushTokens         DevicePushToken[]
   attachments        Attachment[]
   documentSequences  DocumentSequence[]
   syncEvents         SyncEvent[]
@@ -356,6 +357,7 @@ model BusinessMember {
   staffExpenses     StaffExpense[]
   deliveries        Delivery[]
   notifications     Notification[]
+  pushTokens        DevicePushToken[]
   payslips          StaffPayslip[]
 
   @@unique([businessId, profileId])
@@ -1478,20 +1480,40 @@ model FiscalYear {
 // ============================================================================
 
 model Notification {
-  id         String    @id @default(uuid()) @db.Uuid
-  businessId String    @map("business_id") @db.Uuid
-  memberId   String?   @map("member_id") @db.Uuid
-  eventType  String    @map("event_type")
-  title      String
-  body       String
-  readAt     DateTime? @map("read_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
+  id           String    @id @default(uuid()) @db.Uuid
+  businessId   String    @map("business_id") @db.Uuid
+  memberId     String?   @map("member_id") @db.Uuid
+  eventType    String    @map("event_type")
+  title        String
+  body         String
+  targetScreen String?   @map("target_screen")
+  readAt       DateTime? @map("read_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
 
   business Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   member   BusinessMember? @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   @@index([businessId, memberId, readAt])
   @@map("notifications")
+}
+
+model DevicePushToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  token      String
+  platform   String?
+  deviceName String?  @map("device_name")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  business Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  member   BusinessMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, token])
+  @@index([businessId, memberId, isActive])
+  @@map("device_push_tokens")
 }
 
 model Attachment {

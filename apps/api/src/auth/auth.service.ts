@@ -104,11 +104,13 @@ export class AuthService {
 
     if (membership.role.code !== 'OWNER') {
       const platformLabel = input.platform?.trim() || input.deviceName?.trim() || 'App';
-      void this.notificationsService?.notifySafe({
+      void this.notificationsService?.notifyRoles({
         businessId: membership.businessId,
+        roleCodes: ['OWNER', 'SALES_MANAGER'],
         eventType: 'STAFF_LOGIN',
         title: `Staff Login • ${profile.fullName}`,
         body: `${profile.fullName} (${membership.role.name}) logged in via ${platformLabel}.`,
+        targetScreen: 'staff',
       });
     }
 

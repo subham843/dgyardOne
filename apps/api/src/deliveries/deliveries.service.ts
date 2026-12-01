@@ -181,11 +181,13 @@ export class DeliveriesService {
           ? `Transport${updated.transportName ? ` (${updated.transportName})` : ''}${updated.trackingNumber ? ` • LR ${updated.trackingNumber}` : ''}`
           : `Staff Delivery${updated.assignedStaff?.profile.fullName ? ` (${updated.assignedStaff.profile.fullName})` : ''}`;
 
-    void this.notificationsService?.notifySafe({
+    void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
+      roleCodes: ['OWNER', 'STORE_MANAGER', 'SALES_MANAGER'],
       eventType: 'DELIVERY_UPDATED',
       title: `Delivery Update • ${existing.salesInvoice.invoiceNumber}`,
       body: `${existing.salesInvoice.dealer.shopName}: ${modeSummary} — Status: ${effectiveStatus.replaceAll('_', ' ')}.`,
+      targetScreen: 'deliveries',
     });
 
     if (nextAssignedStaffId && nextAssignedStaffId !== user.memberId) {
@@ -195,6 +197,7 @@ export class DeliveriesService {
         eventType: 'DELIVERY_ASSIGNED',
         title: `New Delivery Assigned • ${existing.salesInvoice.invoiceNumber}`,
         body: `Deliver order for ${existing.salesInvoice.dealer.shopName}. Status: ${effectiveStatus.replaceAll('_', ' ')}.`,
+        targetScreen: 'deliveries',
       });
     }
 

@@ -14,6 +14,7 @@ import {
   Banknote,
   BarChart3,
   Bell,
+  BellOff,
   Boxes,
   ChevronRight,
   ClipboardList,
@@ -121,16 +122,77 @@ export function ErpShell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [bellOpen, setBellOpen] = useState(false);
+  const [notifMuted, setNotifMuted] = useState(false);
+  const [browserPushPerm, setBrowserPushPerm] = useState<string>('default');
+  const [liveToast, setLiveToast] = useState<{
+    id: string;
+    title: string;
+    body: string;
+    targetScreen?: string | null;
+  } | null>(null);
+  const seenNotifIdsRef = React.useRef<Set<string> | null>(null);
   const [notifications, setNotifications] = useState<
     Array<{
       id: string;
       eventType: string;
       title: string;
       body: string;
+      targetScreen?: string | null;
       readAt: string | null;
       createdAt: string;
     }>
   >([]);
+
+  const resolveNotificationHref = React.useCallback((targetScreen?: string | null) => {
+    const map: Record<string, string> = {
+      orders: '/orders',
+      deliveries: '/deliveries',
+      sales: '/sales',
+      collections: '/collections',
+      purchases: '/purchases',
+      inventory: '/inventory',
+      attendance: '/attendance',
+      staff: '/staff',
+    };
+    return (targetScreen && map[targetScreen]) || '/notifications';
+  }, []);
+
+  const playNotificationChime = React.useCallback(() => {
+    if (notifMuted || typeof window === 'undefined') return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const playTone = (freq: number, offset: number, dur: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + offset);
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.06, now + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + dur + 0.02);
+      };
+      playTone(659.25, 0, 0.22);
+      playTone(880, 0.11, 0.34);
+    } catch {
+      // Ignore WebAudio autoplay restrictions cleanly
+    }
+  }, [notifMuted]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setNotifMuted(localStorage.getItem('dgyard_notif_muted') === '1');
+    if ('Notification' in window) {
+      setBrowserPushPerm(Notification.permission);
+    }
+  }, []);
 
   const loadNotifications = React.useCallback(async () => {
     if (!user || isOfflineSessionToken()) return;
@@ -142,23 +204,75 @@ export function ErpShell({
           eventType: string;
           title: string;
           body: string;
+          targetScreen?: string | null;
           readAt: string | null;
           createdAt: string;
         }>
       >('/notifications');
-      setNotifications(Array.isArray(rows) ? rows : []);
+      const list = Array.isArray(rows) ? rows : [];
+      setNotifications(list);
+
+      if (seenNotifIdsRef.current === null) {
+        seenNotifIdsRef.current = new Set(list.map((r) => r.id));
+        return;
+      }
+
+      const freshUnread = list.filter(
+        (r) => !r.readAt && !seenNotifIdsRef.current!.has(r.id),
+      );
+      for (const r of list) seenNotifIdsRef.current.add(r.id);
+
+      if (freshUnread.length > 0) {
+        const latest = freshUnread[0];
+        setLiveToast({
+          id: latest.id,
+          title: latest.title,
+          body: latest.body,
+          targetScreen: latest.targetScreen,
+        });
+        playNotificationChime();
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            const deskNotif = new Notification(latest.title, { body: latest.body });
+            deskNotif.onclick = () => {
+              window.focus();
+              router.push(resolveNotificationHref(latest.targetScreen));
+              deskNotif.close();
+            };
+          } catch {
+            // Ignore browser Notification exceptions
+          }
+        }
+      }
     } catch {
       // Ignore background notification fetch failures
     }
-  }, [user]);
+  }, [user, playNotificationChime, resolveNotificationHref, router]);
+
+  useEffect(() => {
+    if (!liveToast) return;
+    const t = window.setTimeout(() => setLiveToast(null), 5500);
+    return () => window.clearTimeout(t);
+  }, [liveToast]);
 
   useEffect(() => {
     if (!user) return;
     void loadNotifications();
     const timer = window.setInterval(() => {
       void loadNotifications();
-    }, 30_000);
-    return () => window.clearInterval(timer);
+    }, 15_000);
+    const onFocus = () => {
+      void loadNotifications();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [user, loadNotifications]);
 
   useEffect(() => {
@@ -538,22 +652,57 @@ export function ErpShell({
                       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                       className="absolute right-0 top-11 z-50 w-80 sm:w-96 origin-top-right overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-xl"
                     >
-                      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
+                      <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
                         <div>
                           <div className="text-xs font-bold text-slate-900">Notifications</div>
                           <div className="text-[11px] text-slate-500">
                             {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
                           </div>
                         </div>
-                        {unreadCount > 0 && (
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => void markAllNotificationsRead()}
-                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50"
+                            onClick={() => {
+                              const next = !notifMuted;
+                              setNotifMuted(next);
+                              if (typeof window !== 'undefined') {
+                                localStorage.setItem('dgyard_notif_muted', next ? '1' : '0');
+                              }
+                            }}
+                            title={notifMuted ? 'Unmute alert sound' : 'Mute alert sound'}
+                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100"
                           >
-                            Mark all read
+                            {notifMuted ? (
+                              <BellOff className="h-3.5 w-3.5 text-amber-600" />
+                            ) : (
+                              <Bell className="h-3.5 w-3.5 text-indigo-600" />
+                            )}
                           </button>
-                        )}
+                          {browserPushPerm === 'default' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (typeof window !== 'undefined' && 'Notification' in window) {
+                                  void Notification.requestPermission().then((perm) =>
+                                    setBrowserPushPerm(perm),
+                                  );
+                                }
+                              }}
+                              className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100"
+                            >
+                              Desktop Alerts
+                            </button>
+                          )}
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => void markAllNotificationsRead()}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50"
+                            >
+                              Mark all read
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
                         {notifications.length === 0 ? (
@@ -566,6 +715,10 @@ export function ErpShell({
                               key={n.id}
                               onClick={() => {
                                 if (!n.readAt) void markNotificationRead(n.id);
+                                if (n.targetScreen) {
+                                  setBellOpen(false);
+                                  router.push(resolveNotificationHref(n.targetScreen));
+                                }
                               }}
                               className={`cursor-pointer px-4 py-2.5 transition-colors hover:bg-slate-50 ${
                                 n.readAt ? 'bg-white' : 'bg-indigo-50/45'
@@ -908,6 +1061,46 @@ export function ErpShell({
             </div>
           </motion.div>
         </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {liveToast && (
+          <motion.div
+            key={liveToast.id}
+            initial={{ opacity: 0, y: -14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            onClick={() => {
+              void markNotificationRead(liveToast.id);
+              const href = resolveNotificationHref(liveToast.targetScreen);
+              setLiveToast(null);
+              router.push(href);
+            }}
+            className="fixed right-4 top-16 z-50 w-80 cursor-pointer rounded-2xl border border-indigo-200/90 bg-white/95 p-3.5 shadow-2xl backdrop-blur-xl print:hidden"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                  <Bell className="h-3.5 w-3.5" />
+                </span>
+                <div className="text-xs font-bold text-slate-900">{liveToast.title}</div>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLiveToast(null);
+                }}
+                className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Dismiss notification"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="mt-1 pl-9 text-[11px] leading-snug text-slate-600">{liveToast.body}</div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

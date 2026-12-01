@@ -19,6 +19,12 @@
       "expo-secure-store",
       "expo-sqlite",
       [
+        "expo-notifications",
+        {
+          "color": "#4F46E5"
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "D.G.Yard One uses GPS for attendance check-in/out and field visit verification.",

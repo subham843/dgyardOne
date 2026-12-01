@@ -295,11 +295,13 @@ export class CollectionsService {
       },
     });
 
-    void this.notificationsService?.notifySafe({
+    void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
+      roleCodes: ['OWNER', 'ACCOUNTANT', 'SALES_MANAGER'],
       eventType: 'PAYMENT_COLLECTED',
       title: `Payment Received • ${payment.receiptNumber}`,
       body: `${dealer.shopName} paid ₹${Number(input.amount).toFixed(2)} via ${payment.paymentMode} (Collected by ${user.fullName || 'Staff'}).`,
+      targetScreen: 'collections',
     });
 
     return { ...payment, amount: Number(payment.amount), deduplicated: false };

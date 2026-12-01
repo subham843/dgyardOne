@@ -34,6 +34,12 @@ import {
   mobileApiFetch,
 } from './src/lib/api';
 import {
+  configureForegroundNotifications,
+  registerDevicePushToken,
+  subscribeToNotificationResponses,
+  unregisterDevicePushToken,
+} from './src/lib/push-notifications';
+import {
   enqueueOfflineAction,
   getCachedBusinessProfile,
   getLocalAttendanceMark,
@@ -316,6 +322,24 @@ export default function App() {
   }, [refreshSyncMeta, refreshAttendanceGate]);
 
   useEffect(() => {
+    configureForegroundNotifications();
+    const unsub = subscribeToNotificationResponses((targetMod, notificationId) => {
+      if (notificationId) {
+        void mobileApiFetch(`/notifications/${notificationId}/read`, { method: 'PATCH' }).catch(
+          () => {},
+        );
+      }
+      navigateTo(targetMod);
+    });
+    return unsub;
+  }, [navigateTo]);
+
+  useEffect(() => {
+    if (!user || !online || isOfflineToken) return;
+    void registerDevicePushToken();
+  }, [user, online, isOfflineToken]);
+
+  useEffect(() => {
     if (!user) return;
     void refreshUnreadNotifications(user);
     const timer = setInterval(() => {
@@ -420,6 +444,7 @@ export default function App() {
     try {
       const { refreshToken, accessToken } = await getStoredSession();
       if (accessToken && accessToken !== OFFLINE_MOBILE_TOKEN) {
+        await unregisterDevicePushToken();
         await mobileApiFetch('/auth/logout', {
           method: 'POST',
           body: JSON.stringify({ refreshToken: refreshToken ?? undefined }),
@@ -674,7 +699,9 @@ export default function App() {
             onQueueUpdated={refreshSyncMeta}
           />
         )}
-        {activeModule === 'notifications' && <NotificationsScreen online={online} />}
+        {activeModule === 'notifications' && (
+          <NotificationsScreen online={online} onNavigate={navigateTo} />
+        )}
         {activeModule === 'settings' && (
           <SettingsSyncScreen
             user={user}
