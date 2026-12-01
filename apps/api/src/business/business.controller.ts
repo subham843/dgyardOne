@@ -1,0 +1,114 @@
+import { Body, Controller, Get, Patch, Post, UseGuards } from '@nestjs/common';
+import { z } from 'zod';
+import { PERMISSIONS } from '@dgyard/shared';
+import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { BusinessService } from './business.service';
+
+const updateBusinessSchema = z.object({
+  name: z.string().min(2).max(150).optional(),
+  legalName: z.string().max(150).optional(),
+  tagline: z.string().max(150).optional(),
+  gstin: z.string().max(20).optional(),
+  phone: z.string().max(20).optional(),
+  email: z.string().email().optional(),
+  address: z.string().max(300).optional(),
+  city: z.string().max(100).optional(),
+  state: z.string().max(100).optional(),
+  pinCode: z.string().max(12).optional(),
+  allowNegativeStock: z.boolean().optional(),
+  workingHoursStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  workingHoursEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  photoRetentionDays: z.number().int().min(7).max(365).optional(),
+  enableBatchNumber: z.boolean().optional(),
+  enableMfgDate: z.boolean().optional(),
+  enableExpiryDate: z.boolean().optional(),
+});
+
+const createBranchSchema = z.object({
+  code: z.string().min(2).max(20),
+  name: z.string().min(2).max(120),
+  phone: z.string().max(20).optional(),
+  address: z.string().max(300).optional(),
+  city: z.string().max(100).optional(),
+  state: z.string().max(100).optional(),
+  pinCode: z.string().max(12).optional(),
+});
+
+const createGodownSchema = z.object({
+  branchId: z.string().uuid(),
+  code: z.string().min(2).max(20),
+  name: z.string().min(2).max(120),
+  address: z.string().max(300).optional(),
+});
+
+const restoreBackupSchema = z.object({
+  mode: z.enum(['PREVIEW', 'MERGE']),
+  backup: z.record(z.string(), z.unknown()),
+});
+
+@Controller('business')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+export class BusinessController {
+  constructor(private readonly businessService: BusinessService) {}
+
+  @Get('preferences')
+  getPreferences(@CurrentUser() user: AuthenticatedUser) {
+    return this.businessService.getPreferences(user.businessId);
+  }
+
+  @Get('settings')
+  @RequirePermissions(PERMISSIONS.SETTINGS_VIEW)
+  getSettings(@CurrentUser() user: AuthenticatedUser) {
+    return this.businessService.getSettings(user.businessId);
+  }
+
+  @Patch('settings')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  updateSettings(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(updateBusinessSchema))
+    body: z.infer<typeof updateBusinessSchema>,
+  ) {
+    return this.businessService.updateSettings(user.businessId, user.memberId, body);
+  }
+
+  @Post('branches')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  createBranch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createBranchSchema))
+    body: z.infer<typeof createBranchSchema>,
+  ) {
+    return this.businessService.createBranch(user.businessId, user.memberId, body);
+  }
+
+  @Post('godowns')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  createGodown(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createGodownSchema))
+    body: z.infer<typeof createGodownSchema>,
+  ) {
+    return this.businessService.createGodown(user.businessId, user.memberId, body);
+  }
+
+  @Get('backup')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  exportBackup(@CurrentUser() user: AuthenticatedUser) {
+    return this.businessService.exportBackup(user.businessId, user.memberId);
+  }
+
+  @Post('restore')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  restoreBackup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(restoreBackupSchema))
+    body: z.infer<typeof restoreBackupSchema>,
+  ) {
+    return this.businessService.restoreBackup(user.businessId, user.memberId, body);
+  }
+}

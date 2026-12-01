@@ -1,0 +1,835 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { OrderStatus, type Prisma } from '@prisma/client';
+import { calculateLineTotals, PERMISSIONS } from '@dgyard/shared';
+import { AuditService } from '../audit/audit.service';
+import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { SequenceService } from '../common/services/sequence.service';
+import { allocateFefoBatches } from '../inventory/fefo-allocator';
+import { PrismaService } from '../prisma/prisma.service';
+
+@Injectable()
+export class SalesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sequenceService: SequenceService,
+    private readonly auditService: AuditService,
+  ) {}
+
+  private async resolveBranchId(businessId: string, preferred?: string | null): Promise<string> {
+    if (preferred) {
+      const b = await this.prisma.branch.findFirst({ where: { id: preferred, businessId } });
+      if (b) return b.id;
+    }
+    const def = await this.prisma.branch.findFirst({ where: { businessId, isDefault: true } });
+    if (!def) throw new BadRequestException('No default branch configured');
+    return def.id;
+  }
+
+  private async resolveGodownId(businessId: string, preferred?: string | null): Promise<string> {
+    if (preferred) {
+      const g = await this.prisma.godown.findFirst({ where: { id: preferred, businessId } });
+      if (g) return g.id;
+    }
+    const def = await this.prisma.godown.findFirst({ where: { businessId, isDefault: true } });
+    if (!def) throw new BadRequestException('No default godown configured');
+    return def.id;
+  }
+
+  async listInvoices(
+    businessId: string,
+    filters?: { dealerId?: string; status?: string },
+  ) {
+    const invoices = await this.prisma.salesInvoice.findMany({
+      where: {
+        businessId,
+        dealerId: filters?.dealerId || undefined,
+        status: filters?.status ? (filters.status as never) : undefined,
+      },
+      include: {
+        dealer: {
+          select: {
+            id: true,
+            name: true,
+            shopName: true,
+            mobile: true,
+            gstin: true,
+            addresses: { where: { isPrimary: true }, take: 1 },
+          },
+        },
+        branch: { select: { id: true, name: true, code: true } },
+        godown: { select: { id: true, name: true, code: true } },
+        salesOrder: { select: { id: true, orderNumber: true } },
+        items: {
+          include: {
+            product: { select: { id: true, name: true, sku: true, hsnCode: true } },
+          },
+        },
+        salesReturns: {
+          select: {
+            id: true,
+            returnNumber: true,
+            returnDate: true,
+            totalAmount: true,
+            items: {
+              select: {
+                productId: true,
+                quantity: true,
+                freeQuantity: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { invoiceDate: 'desc' },
+      take: 200,
+    });
+
+    return invoices.map((inv) => {
+      const returnedAmount = Number(
+        inv.salesReturns.reduce((sum, r) => sum + Number(r.totalAmount), 0).toFixed(2),
+      );
+      const returnedByProduct: Record<string, { quantity: number; freeQuantity: number }> = {};
+      for (const ret of inv.salesReturns) {
+        for (const rit of ret.items) {
+          const prev = returnedByProduct[rit.productId] ?? { quantity: 0, freeQuantity: 0 };
+          prev.quantity += rit.quantity;
+          prev.freeQuantity += rit.freeQuantity;
+          returnedByProduct[rit.productId] = prev;
+        }
+      }
+      const totalAmount = Number(inv.totalAmount);
+      const paidAmount = Number(inv.paidAmount);
+      return {
+        ...inv,
+        subtotal: Number(inv.subtotal),
+        discountAmount: Number(inv.discountAmount),
+        taxAmount: Number(inv.taxAmount),
+        totalAmount,
+        paidAmount,
+        returnedAmount,
+        returnedByProduct,
+        balanceAmount: Number(Math.max(0, totalAmount - paidAmount - returnedAmount).toFixed(2)),
+        items: inv.items.map((it) => ({
+          ...it,
+          unitPrice: Number(it.unitPrice),
+          discountAmount: Number(it.discountAmount),
+          taxAmount: Number(it.taxAmount),
+          totalAmount: Number(it.totalAmount),
+        })),
+      };
+    });
+  }
+
+  async createInvoice(
+    user: AuthenticatedUser,
+    input: {
+      dealerId: string;
+      branchId?: string;
+      godownId?: string;
+      salesOrderId?: string;
+      isPartialDispatch?: boolean;
+      isGstInvoice?: boolean;
+      invoiceDate?: string;
+      items: Array<{
+        productId: string;
+        quantity: number;
+        freeQuantity?: number;
+        discountPercent?: number;
+      }>;
+    },
+  ) {
+    const [business, dealer] = await Promise.all([
+      this.prisma.business.findUnique({ where: { id: user.businessId } }),
+      this.prisma.dealer.findFirst({
+        where: { id: input.dealerId, businessId: user.businessId, isActive: true },
+      }),
+    ]);
+    if (!business) throw new NotFoundException('Business not found');
+    if (!dealer) throw new NotFoundException('Active dealer not found');
+
+    if (input.salesOrderId) {
+      const order = await this.prisma.salesOrder.findFirst({
+        where: { id: input.salesOrderId, businessId: user.businessId, dealerId: dealer.id },
+      });
+      if (!order) throw new NotFoundException('Sales order not found for dealer');
+      if (!['APPROVED', 'PARTIALLY_FULFILLED'].includes(order.status)) {
+        throw new BadRequestException(
+          `Order ${order.orderNumber} must be APPROVED before invoicing (current: ${order.status})`,
+        );
+      }
+    }
+
+    const branchId = await this.resolveBranchId(user.businessId, input.branchId ?? user.branchId);
+    const godownId = await this.resolveGodownId(user.businessId, input.godownId ?? user.godownId);
+    const isGst = input.isGstInvoice !== false;
+
+    const productIds = [...new Set(input.items.map((i) => i.productId))];
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: productIds }, businessId: user.businessId, isActive: true },
+    });
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    let subtotal = 0;
+    let discountAmount = 0;
+    let taxAmount = 0;
+    let totalAmount = 0;
+    let hasDiscount = false;
+
+    const invoiceItems = input.items.map((it) => {
+      const prod = productMap.get(it.productId);
+      if (!prod) throw new NotFoundException(`Active product ${it.productId} not found`);
+
+      const unitPrice =
+        Number(prod.dealerPrice) > 0 ? Number(prod.dealerPrice) : Number(prod.sellingPrice);
+      const discPct = it.discountPercent ?? 0;
+      if (discPct > 0) hasDiscount = true;
+
+      const calc = calculateLineTotals({
+        quantity: it.quantity,
+        unitPrice,
+        discountPercent: discPct,
+        taxPercent: Number(prod.taxPercent),
+        isGstApplicable: isGst,
+      });
+
+      subtotal += calc.grossAmount;
+      discountAmount += calc.discountAmount;
+      taxAmount += calc.taxAmount;
+      totalAmount += calc.netAmount;
+
+      return {
+        productId: prod.id,
+        quantity: it.quantity,
+        freeQuantity: it.freeQuantity ?? 0,
+        unitPrice,
+        discountAmount: calc.discountAmount,
+        taxAmount: calc.taxAmount,
+        totalAmount: calc.netAmount,
+      };
+    });
+
+    if (hasDiscount && !user.permissions.includes(PERMISSIONS.DISCOUNT_APPROVE)) {
+      throw new ForbiddenException('Discounted billing requires discount approval permission');
+    }
+
+    subtotal = Number(subtotal.toFixed(2));
+    discountAmount = Number(discountAmount.toFixed(2));
+    taxAmount = Number(taxAmount.toFixed(2));
+    totalAmount = Number(totalAmount.toFixed(2));
+
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      const invoiceNumber = await this.sequenceService.nextNumber(
+        tx,
+        user.businessId,
+        'SALES_INVOICE',
+        'INV-',
+      );
+      const invoiceDate = input.invoiceDate ? new Date(input.invoiceDate) : new Date();
+
+      const createdInvoice = await tx.salesInvoice.create({
+        data: {
+          businessId: user.businessId,
+          branchId,
+          godownId,
+          dealerId: dealer.id,
+          salesOrderId: input.salesOrderId ?? null,
+          invoiceNumber,
+          invoiceDate,
+          isGstInvoice: isGst,
+          subtotal,
+          discountAmount,
+          taxAmount,
+          totalAmount,
+          items: { create: invoiceItems },
+        },
+        include: {
+          dealer: { select: { id: true, name: true, shopName: true, mobile: true } },
+          items: { include: { product: { select: { id: true, name: true, sku: true } } } },
+        },
+      });
+
+      // Deduct stock via FEFO across batches in chosen godown
+      for (const item of invoiceItems) {
+        const deductTotal = item.quantity + item.freeQuantity;
+        const balances = await tx.inventoryBalance.findMany({
+          where: {
+            businessId: user.businessId,
+            godownId,
+            productId: item.productId,
+          },
+          include: { batch: true },
+        });
+
+        const allocations = allocateFefoBatches(
+          balances.map((b) => ({
+            batchId: b.batchId,
+            batchNumber: b.batch.batchNumber,
+            availableQty: b.quantity,
+            expiryDate: b.batch.expiryDate,
+            createdAt: b.batch.createdAt,
+          })),
+          deductTotal,
+          business.allowNegativeStock,
+        );
+
+        for (const alloc of allocations) {
+          await tx.inventoryBalance.update({
+            where: {
+              godownId_productId_batchId: {
+                godownId,
+                productId: item.productId,
+                batchId: alloc.batchId,
+              },
+            },
+            data: { quantity: { decrement: alloc.quantity } },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              businessId: user.businessId,
+              godownId,
+              productId: item.productId,
+              batchId: alloc.batchId,
+              movementType: 'SALE_OUT',
+              quantityDelta: -alloc.quantity,
+              referenceType: 'SALES_INVOICE',
+              referenceId: createdInvoice.id,
+              remarks: `Invoice ${createdInvoice.invoiceNumber} (FEFO batch ${alloc.batchNumber})`,
+            },
+          });
+        }
+      }
+
+      // Create Delivery tracking record
+      await tx.delivery.create({
+        data: {
+          businessId: user.businessId,
+          salesInvoiceId: createdInvoice.id,
+          status: 'PENDING_DELIVERY',
+        },
+      });
+
+      // Update Sales Order status if converted from order
+      if (input.salesOrderId) {
+        const nextOrderStatus: OrderStatus = input.isPartialDispatch
+          ? 'PARTIALLY_FULFILLED'
+          : 'DISPATCHED';
+        await tx.salesOrder.update({
+          where: { id: input.salesOrderId },
+          data: { status: nextOrderStatus },
+        });
+      }
+
+      // Post balanced accounting journal entry
+      await this.postInvoiceJournal(tx, {
+        businessId: user.businessId,
+        invoiceId: createdInvoice.id,
+        invoiceNumber: createdInvoice.invoiceNumber,
+        invoiceDate,
+        dealerShop: dealer.shopName,
+        netSales: Number((subtotal - discountAmount).toFixed(2)),
+        taxAmount,
+        totalAmount,
+      });
+
+      return createdInvoice;
+    }, { timeout: 25000, maxWait: 10000 });
+
+    await this.auditService.record({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      action: 'SALES_INVOICE_CREATED',
+      entityType: 'SalesInvoice',
+      entityId: invoice.id,
+      newValues: {
+        invoiceNumber: invoice.invoiceNumber,
+        dealerId: dealer.id,
+        salesOrderId: input.salesOrderId ?? null,
+        totalAmount,
+      },
+    });
+
+    return invoice;
+  }
+
+  private async postInvoiceJournal(
+    tx: Prisma.TransactionClient,
+    params: {
+      businessId: string;
+      invoiceId: string;
+      invoiceNumber: string;
+      invoiceDate: Date;
+      dealerShop: string;
+      netSales: number;
+      taxAmount: number;
+      totalAmount: number;
+    },
+  ) {
+    if (params.totalAmount <= 0) return;
+    const [arAcc, salesAcc, gstAcc] = await Promise.all([
+      tx.chartOfAccount.findUnique({
+        where: { businessId_code: { businessId: params.businessId, code: '1100' } },
+      }),
+      tx.chartOfAccount.findUnique({
+        where: { businessId_code: { businessId: params.businessId, code: '4000' } },
+      }),
+      tx.chartOfAccount.findUnique({
+        where: { businessId_code: { businessId: params.businessId, code: '2200' } },
+      }),
+    ]);
+    if (!arAcc || !salesAcc) return;
+
+    const entryNumber = await this.sequenceService.nextNumber(
+      tx,
+      params.businessId,
+      'JOURNAL_ENTRY',
+      'JV-',
+    );
+
+    const lines: Array<{ accountId: string; debit: number; credit: number }> = [
+      { accountId: arAcc.id, debit: params.totalAmount, credit: 0 },
+      {
+        accountId: salesAcc.id,
+        debit: 0,
+        credit: gstAcc ? params.netSales : params.totalAmount,
+      },
+    ];
+    if (gstAcc && params.taxAmount > 0) {
+      lines.push({ accountId: gstAcc.id, debit: 0, credit: params.taxAmount });
+    }
+
+    await tx.journalEntry.create({
+      data: {
+        businessId: params.businessId,
+        entryNumber,
+        entryDate: params.invoiceDate,
+        referenceType: 'SALES_INVOICE',
+        referenceId: params.invoiceId,
+        narration: `Sales Invoice ${params.invoiceNumber} (${params.dealerShop})`,
+        lines: { create: lines },
+      },
+    });
+  }
+
+  async listSalesReturns(businessId: string) {
+    const rows = await this.prisma.salesReturn.findMany({
+      where: { businessId },
+      include: {
+        dealer: { select: { id: true, name: true, shopName: true } },
+        salesInvoice: { select: { id: true, invoiceNumber: true } },
+        creditNotes: true,
+        items: {
+          include: {
+            product: { select: { id: true, name: true, sku: true } },
+            godown: { select: { id: true, name: true, code: true } },
+          },
+        },
+      },
+      orderBy: { returnDate: 'desc' },
+    });
+    return rows.map((r) => ({
+      ...r,
+      subtotal: Number(r.subtotal),
+      taxAmount: Number(r.taxAmount),
+      totalAmount: Number(r.totalAmount),
+      creditNotes: r.creditNotes.map((cn) => ({ ...cn, amount: Number(cn.amount) })),
+      items: r.items.map((it) => ({
+        ...it,
+        unitPrice: Number(it.unitPrice),
+        discountAmount: Number(it.discountAmount),
+        taxAmount: Number(it.taxAmount),
+        totalAmount: Number(it.totalAmount),
+      })),
+    }));
+  }
+
+  async createSalesReturn(
+    user: AuthenticatedUser,
+    input: {
+      dealerId: string;
+      salesInvoiceId?: string;
+      godownId?: string;
+      returnDate: string;
+      totalAmount?: number;
+      reason?: string;
+      items?: Array<{
+        productId: string;
+        godownId?: string;
+        batchNumber?: string;
+        quantity: number;
+        freeQuantity?: number;
+        restock?: boolean;
+      }>;
+      restockItem?: {
+        godownId: string;
+        productId: string;
+        batchNumber: string;
+        quantity: number;
+      };
+    },
+  ) {
+    const dealer = await this.prisma.dealer.findFirst({
+      where: { id: input.dealerId, businessId: user.businessId },
+    });
+    if (!dealer) throw new NotFoundException('Dealer not found');
+
+    const invoice = input.salesInvoiceId
+      ? await this.prisma.salesInvoice.findFirst({
+          where: {
+            id: input.salesInvoiceId,
+            businessId: user.businessId,
+            dealerId: dealer.id,
+          },
+          include: {
+            items: { include: { product: { select: { id: true, name: true } } } },
+            salesReturns: { include: { items: true } },
+          },
+        })
+      : null;
+
+    if (input.salesInvoiceId && !invoice) {
+      throw new NotFoundException('Sales invoice not found for dealer');
+    }
+    if (invoice && invoice.status === 'CANCELLED') {
+      throw new BadRequestException(
+        `Cannot record goods return against cancelled invoice ${invoice.invoiceNumber}`,
+      );
+    }
+
+    const defaultGodownId = await this.resolveGodownId(
+      user.businessId,
+      input.godownId ?? invoice?.godownId ?? user.godownId,
+    );
+
+    const preparedItems: Array<{
+      productId: string;
+      godownId: string;
+      batchNumber: string;
+      quantity: number;
+      freeQuantity: number;
+      unitPrice: number;
+      discountAmount: number;
+      taxAmount: number;
+      totalAmount: number;
+      restock: boolean;
+    }> = [];
+
+    let subtotal = 0;
+    let taxAmount = 0;
+    let totalAmount = input.totalAmount ?? 0;
+
+    if (input.items && input.items.length > 0) {
+      const alreadyReturned = new Map<string, { qty: number; free: number }>();
+      const soldBatches = new Map<string, string>();
+
+      if (invoice) {
+        for (const ret of invoice.salesReturns) {
+          for (const rit of ret.items) {
+            const prev = alreadyReturned.get(rit.productId) ?? { qty: 0, free: 0 };
+            prev.qty += rit.quantity;
+            prev.free += rit.freeQuantity;
+            alreadyReturned.set(rit.productId, prev);
+          }
+        }
+        const saleOuts = await this.prisma.stockMovement.findMany({
+          where: {
+            businessId: user.businessId,
+            referenceType: 'SALES_INVOICE',
+            referenceId: invoice.id,
+          },
+          include: { batch: { select: { batchNumber: true } } },
+        });
+        for (const mv of saleOuts) {
+          if (mv.batch?.batchNumber && !soldBatches.has(mv.productId)) {
+            soldBatches.set(mv.productId, mv.batch.batchNumber);
+          }
+        }
+      }
+
+      const productIds = [...new Set(input.items.map((i) => i.productId))];
+      const products = await this.prisma.product.findMany({
+        where: { id: { in: productIds }, businessId: user.businessId },
+      });
+      const productMap = new Map(products.map((p) => [p.id, p]));
+      const invoiceItemMap = new Map((invoice?.items ?? []).map((it) => [it.productId, it]));
+
+      let itemsSubtotal = 0;
+      let itemsTax = 0;
+      let itemsTotal = 0;
+
+      for (const item of input.items) {
+        const prod = productMap.get(item.productId);
+        if (!prod) throw new NotFoundException(`Product ${item.productId} not found`);
+
+        const freeQty = item.freeQuantity ?? 0;
+        let unitPrice = 0;
+        let lineDiscount = 0;
+        let lineTax = 0;
+        let lineTotal = 0;
+
+        if (invoice) {
+          const invItem = invoiceItemMap.get(item.productId);
+          if (!invItem) {
+            throw new BadRequestException(
+              `Product ${prod.name} is not present on invoice ${invoice.invoiceNumber}`,
+            );
+          }
+          const prevRet = alreadyReturned.get(item.productId) ?? { qty: 0, free: 0 };
+          const maxReturnQty = Math.max(0, invItem.quantity - prevRet.qty);
+          const maxReturnFree = Math.max(0, invItem.freeQuantity - prevRet.free);
+          if (item.quantity > maxReturnQty) {
+            throw new BadRequestException(
+              `Return qty (${item.quantity}) exceeds remaining returnable qty (${maxReturnQty}) for ${prod.name}`,
+            );
+          }
+          if (freeQty > maxReturnFree) {
+            throw new BadRequestException(
+              `Return free qty (${freeQty}) exceeds remaining returnable free qty (${maxReturnFree}) for ${prod.name}`,
+            );
+          }
+
+          prevRet.qty += item.quantity;
+          prevRet.free += freeQty;
+          alreadyReturned.set(item.productId, prevRet);
+
+          const ratio = item.quantity / invItem.quantity;
+          unitPrice = Number(invItem.unitPrice);
+          lineDiscount = Number((Number(invItem.discountAmount) * ratio).toFixed(2));
+          lineTax = Number((Number(invItem.taxAmount) * ratio).toFixed(2));
+          lineTotal = Number((Number(invItem.totalAmount) * ratio).toFixed(2));
+          itemsSubtotal += Number((lineTotal - lineTax).toFixed(2));
+        } else {
+          unitPrice =
+            Number(prod.dealerPrice) > 0 ? Number(prod.dealerPrice) : Number(prod.sellingPrice);
+          const calc = calculateLineTotals({
+            quantity: item.quantity,
+            unitPrice,
+            discountPercent: 0,
+            taxPercent: Number(prod.taxPercent),
+            isGstApplicable: true,
+          });
+          lineDiscount = calc.discountAmount;
+          lineTax = calc.taxAmount;
+          lineTotal = calc.netAmount;
+          itemsSubtotal += calc.taxableAmount;
+        }
+
+        itemsTax += lineTax;
+        itemsTotal += lineTotal;
+
+        const godownId = item.godownId
+          ? await this.resolveGodownId(user.businessId, item.godownId)
+          : defaultGodownId;
+        const batchNumber =
+          item.batchNumber?.trim() || soldBatches.get(item.productId) || 'GENERAL';
+
+        preparedItems.push({
+          productId: item.productId,
+          godownId,
+          batchNumber,
+          quantity: item.quantity,
+          freeQuantity: freeQty,
+          unitPrice,
+          discountAmount: lineDiscount,
+          taxAmount: lineTax,
+          totalAmount: lineTotal,
+          restock: item.restock !== false,
+        });
+      }
+
+      subtotal = Number(itemsSubtotal.toFixed(2));
+      taxAmount = Number(itemsTax.toFixed(2));
+      totalAmount = Number((input.totalAmount ?? itemsTotal).toFixed(2));
+    }
+
+    if (totalAmount <= 0) {
+      throw new BadRequestException('Return total amount must be greater than zero');
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const returnNumber = await this.sequenceService.nextNumber(
+        tx,
+        user.businessId,
+        'SALES_RETURN',
+        'SR-',
+      );
+      const noteNumber = await this.sequenceService.nextNumber(
+        tx,
+        user.businessId,
+        'CREDIT_NOTE',
+        'CN-',
+      );
+      const returnDate = new Date(input.returnDate);
+
+      const salesReturn = await tx.salesReturn.create({
+        data: {
+          businessId: user.businessId,
+          dealerId: dealer.id,
+          salesInvoiceId: invoice?.id ?? null,
+          returnNumber,
+          returnDate,
+          subtotal: subtotal > 0 ? subtotal : totalAmount,
+          taxAmount,
+          totalAmount,
+          reason: input.reason?.trim() || null,
+          ...(preparedItems.length > 0 ? { items: { create: preparedItems } } : {}),
+        },
+        include: {
+          items: {
+            include: { product: { select: { id: true, name: true, sku: true } } },
+          },
+        },
+      });
+
+      const creditNote = await tx.creditNote.create({
+        data: {
+          businessId: user.businessId,
+          dealerId: dealer.id,
+          salesReturnId: salesReturn.id,
+          noteNumber,
+          noteDate: returnDate,
+          amount: totalAmount,
+          remarks:
+            input.reason?.trim() ||
+            `Credit Note for ${returnNumber}${invoice ? ` (Inv ${invoice.invoiceNumber})` : ''}`,
+        },
+      });
+
+      const restockEntries =
+        preparedItems.length > 0
+          ? preparedItems
+              .filter((p) => p.restock && p.quantity + p.freeQuantity > 0)
+              .map((p) => ({
+                godownId: p.godownId,
+                productId: p.productId,
+                batchNumber: p.batchNumber,
+                quantity: p.quantity + p.freeQuantity,
+              }))
+          : input.restockItem
+            ? [input.restockItem]
+            : [];
+
+      for (const rItem of restockEntries) {
+        const batch = await tx.productBatch.upsert({
+          where: {
+            businessId_productId_batchNumber: {
+              businessId: user.businessId,
+              productId: rItem.productId,
+              batchNumber: rItem.batchNumber.trim(),
+            },
+          },
+          update: {},
+          create: {
+            businessId: user.businessId,
+            productId: rItem.productId,
+            batchNumber: rItem.batchNumber.trim(),
+          },
+        });
+
+        await tx.inventoryBalance.upsert({
+          where: {
+            godownId_productId_batchId: {
+              godownId: rItem.godownId,
+              productId: rItem.productId,
+              batchId: batch.id,
+            },
+          },
+          update: { quantity: { increment: rItem.quantity } },
+          create: {
+            businessId: user.businessId,
+            godownId: rItem.godownId,
+            productId: rItem.productId,
+            batchId: batch.id,
+            quantity: rItem.quantity,
+          },
+        });
+
+        await tx.stockMovement.create({
+          data: {
+            businessId: user.businessId,
+            godownId: rItem.godownId,
+            productId: rItem.productId,
+            batchId: batch.id,
+            movementType: 'SALES_RETURN_IN',
+            quantityDelta: rItem.quantity,
+            referenceType: 'SALES_RETURN',
+            referenceId: salesReturn.id,
+            remarks: `Goods Return ${returnNumber}${invoice ? ` (Inv ${invoice.invoiceNumber})` : ''}`,
+          },
+        });
+      }
+
+      const [salesAcc, arAcc, gstAcc] = await Promise.all([
+        tx.chartOfAccount.findUnique({
+          where: { businessId_code: { businessId: user.businessId, code: '4000' } },
+        }),
+        tx.chartOfAccount.findUnique({
+          where: { businessId_code: { businessId: user.businessId, code: '1100' } },
+        }),
+        tx.chartOfAccount.findUnique({
+          where: { businessId_code: { businessId: user.businessId, code: '2200' } },
+        }),
+      ]);
+      if (salesAcc && arAcc) {
+        const entryNumber = await this.sequenceService.nextNumber(
+          tx,
+          user.businessId,
+          'JOURNAL_ENTRY',
+          'JV-',
+        );
+        const debitLines: Array<{ accountId: string; debit: number; credit: number }> =
+          gstAcc && taxAmount > 0 && taxAmount < totalAmount
+            ? [
+                {
+                  accountId: salesAcc.id,
+                  debit: Number((totalAmount - taxAmount).toFixed(2)),
+                  credit: 0,
+                },
+                { accountId: gstAcc.id, debit: taxAmount, credit: 0 },
+              ]
+            : [{ accountId: salesAcc.id, debit: totalAmount, credit: 0 }];
+
+        await tx.journalEntry.create({
+          data: {
+            businessId: user.businessId,
+            entryNumber,
+            entryDate: returnDate,
+            referenceType: 'CREDIT_NOTE',
+            referenceId: creditNote.id,
+            narration: `Sales Return ${returnNumber} / ${noteNumber} (${dealer.shopName})`,
+            lines: {
+              create: [
+                ...debitLines,
+                { accountId: arAcc.id, debit: 0, credit: totalAmount },
+              ],
+            },
+          },
+        });
+      }
+
+      return { salesReturn, creditNote };
+    }, { timeout: 25000, maxWait: 10000 });
+
+    await this.auditService.record({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      action: 'SALES_RETURN_CREATED',
+      entityType: 'SalesReturn',
+      entityId: result.salesReturn.id,
+      newValues: {
+        returnNumber: result.salesReturn.returnNumber,
+        noteNumber: result.creditNote.noteNumber,
+        salesInvoiceId: invoice?.id ?? null,
+        amount: totalAmount,
+        itemCount: preparedItems.length,
+      },
+    });
+
+    return result;
+  }
+}

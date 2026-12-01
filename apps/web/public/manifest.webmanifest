@@ -1,0 +1,9 @@
+{
+  "name": "D.G.Yard One",
+  "short_name": "D.G.Yard One",
+  "description": "D.G.Yard One — Intelligent Cosmetic Distribution, Billing, Inventory, Accounting & Field Operations Suite",
+  "start_url": "/dashboard/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#4f46e5"
+}

@@ -1,0 +1,311 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import * as Location from 'expo-location';
+import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { mobileApiFetch } from '../lib/api';
+import { enqueueOfflineAction, getCachedDealers } from '../lib/offline-db';
+import { isDeviceOnline } from '../lib/sync-engine';
+import { COLORS, commonStyles } from '../lib/theme';
+import type { CachedDealer } from '../lib/types';
+
+interface VisitRow {
+  id: string;
+  status: string;
+  checkInAt: string;
+  checkOutAt: string | null;
+  dealer: { id: string; shopName: string; mobile: string };
+  notes: Array<{ id: string; note: string }>;
+}
+
+export function VisitsScreen({
+  preselectedDealerId,
+  onClearPreselect,
+  onQueueUpdated,
+}: {
+  preselectedDealerId?: string | null;
+  onClearPreselect?: () => void;
+  onQueueUpdated: () => Promise<void>;
+}) {
+  const [dealers, setDealers] = useState<CachedDealer[]>([]);
+  const [dealerId, setDealerId] = useState('');
+  const [note, setNote] = useState('');
+  const [endNote, setEndNote] = useState('');
+  const [followUpDate, setFollowUpDate] = useState('');
+  const [visits, setVisits] = useState<VisitRow[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    const d = await getCachedDealers();
+    setDealers(d);
+    try {
+      const online = await isDeviceOnline();
+      if (!online) return;
+      const rows = await mobileApiFetch<VisitRow[]>('/visits');
+      setVisits(rows);
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (preselectedDealerId) {
+      setDealerId(preselectedDealerId);
+      onClearPreselect?.();
+    }
+  }, [preselectedDealerId, onClearPreselect]);
+
+  const dealerItems: PickerItem[] = useMemo(
+    () =>
+      dealers.map((d) => ({
+        id: d.id,
+        title: d.shopName,
+        subtitle: `${d.mobile} • Due ₹${d.outstanding.toFixed(0)}`,
+        keywords: `${d.name} ${d.city ?? ''}`,
+      })),
+    [dealers],
+  );
+
+  const selectedDealer = dealers.find((d) => d.id === dealerId) ?? null;
+  const activeVisit = visits.find((v) => v.status === 'IN_PROGRESS') ?? null;
+
+  async function captureCoords(): Promise<{ latitude?: number; longitude?: number }> {
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') return {};
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      return { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+    } catch {
+      return {};
+    }
+  }
+
+  async function handleStartVisit() {
+    if (!dealerId) {
+      setError('Select a Dealer first.');
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const coords = await captureCoords();
+      const payload = {
+        dealerId,
+        ...coords,
+        note: note.trim() || undefined,
+      };
+      const online = await isDeviceOnline();
+      if (online) {
+        try {
+          await mobileApiFetch('/visits/start', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          setSuccess('Dealer visit checked in.');
+          await loadData();
+        } catch {
+          await enqueueOfflineAction('START_VISIT', payload);
+          setSuccess('Visit check-in queued offline.');
+        }
+      } else {
+        await enqueueOfflineAction('START_VISIT', payload);
+        setSuccess('Device offline: Visit check-in queued.');
+      }
+      setNote('');
+      await onQueueUpdated();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleEndVisit(visitId: string) {
+    setSubmitting(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const payload = {
+        visitId,
+        note: endNote.trim() || undefined,
+        nextFollowUpAt: followUpDate.trim() || undefined,
+      };
+      const online = await isDeviceOnline();
+      if (online) {
+        await mobileApiFetch(`/visits/${visitId}/end`, {
+          method: 'POST',
+          body: JSON.stringify({
+            note: payload.note,
+            nextFollowUpAt: payload.nextFollowUpAt,
+          }),
+        });
+        setSuccess('Visit completed.');
+        await loadData();
+      } else {
+        await enqueueOfflineAction('END_VISIT', payload);
+        setSuccess('Visit completion queued offline.');
+      }
+      setEndNote('');
+      setFollowUpDate('');
+      await onQueueUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to end visit');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
+      {error ? (
+        <View style={commonStyles.errorBanner}>
+          <Text style={commonStyles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+      {success ? (
+        <View style={commonStyles.successBanner}>
+          <Text style={commonStyles.successText}>{success}</Text>
+        </View>
+      ) : null}
+
+      {activeVisit ? (
+        <View style={[commonStyles.card, styles.activeCard]}>
+          <Text style={[commonStyles.label, { color: COLORS.amber }]}>ACTIVE SHOP VISIT</Text>
+          <Text style={styles.activeShop}>{activeVisit.dealer.shopName}</Text>
+          <Text style={styles.meta}>
+            Checked in: {new Date(activeVisit.checkInAt).toLocaleTimeString('en-IN')}
+          </Text>
+          <Text style={[commonStyles.label, { marginTop: 10 }]}>Closing Remarks</Text>
+          <TextInput
+            value={endNote}
+            onChangeText={setEndNote}
+            placeholder="Outcome / feedback..."
+            style={commonStyles.input}
+          />
+          <Text style={[commonStyles.label, { marginTop: 8 }]}>Next Follow-Up (YYYY-MM-DD)</Text>
+          <TextInput
+            value={followUpDate}
+            onChangeText={setFollowUpDate}
+            placeholder="Optional e.g. 2026-12-05"
+            style={commonStyles.input}
+          />
+          <TouchableOpacity
+            onPress={() => void handleEndVisit(activeVisit.id)}
+            disabled={submitting}
+            style={[commonStyles.primaryBtn, { marginTop: 12, backgroundColor: COLORS.emerald }]}
+          >
+            <Text style={commonStyles.primaryBtnText}>End Visit</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={commonStyles.card}>
+          <Text style={commonStyles.cardTitle}>Start New Shop Visit</Text>
+          <Text style={commonStyles.label}>Dealer / Shop *</Text>
+          <TouchableOpacity onPress={() => setPickerOpen(true)} style={styles.pickerBtn}>
+            <Text style={selectedDealer ? styles.pickerValue : styles.pickerPlaceholder}>
+              {selectedDealer ? selectedDealer.shopName : 'Tap to search Dealer...'}
+            </Text>
+          </TouchableOpacity>
+
+          <Text style={[commonStyles.label, { marginTop: 10 }]}>Visit Note</Text>
+          <TextInput
+            value={note}
+            onChangeText={setNote}
+            placeholder="Stock pitch, collection follow-up..."
+            style={commonStyles.input}
+          />
+
+          <TouchableOpacity
+            onPress={() => void handleStartVisit()}
+            disabled={submitting}
+            style={[commonStyles.primaryBtn, { marginTop: 12 }]}
+          >
+            {submitting ? (
+              <ActivityIndicator color="#ffffff" />
+            ) : (
+              <Text style={commonStyles.primaryBtnText}>Check-In Visit (GPS)</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
+      <View style={commonStyles.card}>
+        <Text style={commonStyles.cardTitle}>Recent Dealer Visits</Text>
+        {visits.length === 0 ? (
+          <Text style={styles.meta}>No online visits loaded yet.</Text>
+        ) : (
+          visits.slice(0, 15).map((v) => (
+            <View key={v.id} style={styles.visitRow}>
+              <View style={styles.rowBetween}>
+                <Text style={{ fontWeight: '700', color: COLORS.text }}>{v.dealer.shopName}</Text>
+                <Text style={styles.status}>{v.status}</Text>
+              </View>
+              <Text style={styles.meta}>
+                In: {new Date(v.checkInAt).toLocaleString('en-IN')}
+                {v.checkOutAt
+                  ? ` • Out: ${new Date(v.checkOutAt).toLocaleTimeString('en-IN')}`
+                  : ''}
+              </Text>
+              {v.notes[0] ? (
+                <Text style={{ fontSize: 12, color: COLORS.text, marginTop: 3 }}>
+                  Note: {v.notes[0].note}
+                </Text>
+              ) : null}
+            </View>
+          ))
+        )}
+      </View>
+
+      <SearchPickerModal
+        visible={pickerOpen}
+        title="Select Dealer for Visit"
+        placeholder="Search shop or mobile..."
+        items={dealerItems}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(item) => {
+          setDealerId(item.id);
+          setPickerOpen(false);
+        }}
+      />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  activeCard: { backgroundColor: COLORS.amberSoft, borderColor: '#fde68a' },
+  activeShop: { fontSize: 17, fontWeight: '800', color: COLORS.text },
+  pickerBtn: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    backgroundColor: '#ffffff',
+  },
+  pickerValue: { fontSize: 13, fontWeight: '600', color: COLORS.text },
+  pickerPlaceholder: { fontSize: 13, color: COLORS.muted },
+  visitRow: {
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+    paddingTop: 8,
+    marginTop: 8,
+  },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  meta: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  status: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+});

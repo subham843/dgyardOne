@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "D.G.YARD ERP",
+    "slug": "dgyard-cosmetic-erp",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.dgyard.erp",
+      "permissions": [
+        "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "D.G.YARD ERP uses GPS for attendance check-in/out and field visit verification.",
+          "locationAlwaysAndWhenInUsePermission": "D.G.YARD ERP shares duty location during working hours (09:00-20:00 IST) when consented."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "D.G.YARD ERP captures compressed attendance check-in/out selfies."
+        }
+      ]
+    ],
+    "extra": {
+      "apiBaseUrl": "http://10.0.2.2:4000/api/v1"
+    }
+  }
+}

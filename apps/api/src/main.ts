@@ -1,0 +1,55 @@
+import dns from 'node:dns';
+import { Logger } from '@nestjs/common';
+import { HttpAdapterHost, NestFactory } from '@nestjs/core';
+import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
+import { AppModule } from './app.module';
+import { DbConnectivityExceptionFilter } from './common/filters/db-connectivity.filter';
+
+dns.setDefaultResultOrder('ipv4first');
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  const httpAdapter = app.getHttpAdapter().getInstance();
+  if (typeof httpAdapter?.disable === 'function') {
+    httpAdapter.disable('x-powered-by');
+  }
+
+  // Defensive security headers & bounded payload size for backups/compressed attendance selfies
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+  app.use(json({ limit: '15mb' }));
+  app.use(urlencoded({ extended: true, limit: '15mb' }));
+
+  app.setGlobalPrefix('api/v1');
+  const { httpAdapter: nestHttpAdapter } = app.get(HttpAdapterHost);
+  app.useGlobalFilters(new DbConnectivityExceptionFilter(nestHttpAdapter));
+
+  const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  app.enableCors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      if (
+        corsOrigins.includes(origin) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+    credentials: true,
+  });
+
+  const port = Number(process.env.API_PORT || 4000);
+  await app.listen(port);
+  Logger.log(`D.G.YARD ERP API listening on port ${port}`, 'Bootstrap');
+}
+
+bootstrap();

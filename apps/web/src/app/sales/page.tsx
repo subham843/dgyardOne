@@ -1,0 +1,1498 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { calculateLineTotals } from '@dgyard/shared';
+import { ErpShell } from '@/components/erp-shell';
+import {
+  QuickDealerModal,
+  QuickProductModal,
+  type QuickDealerInitial,
+  type QuickProductInitial,
+} from '@/components/quick-master-modals';
+import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
+import { apiFetch, apiFetchWithOfflineQueue } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-context';
+import { handleTallyEnter } from '@/lib/tally-keyboard';
+
+interface Dealer {
+  id: string;
+  name: string;
+  shopName: string;
+  mobile: string;
+  gstin: string | null;
+  outstanding: number;
+}
+
+interface Product {
+  id: string;
+  name: string;
+  sku: string;
+  hsnCode: string | null;
+  purchasePrice: number;
+  dealerPrice: number;
+  sellingPrice: number;
+  taxPercent: number;
+  currentStock: number;
+}
+
+interface Godown {
+  id: string;
+  code: string;
+  name: string;
+}
+
+interface ApprovedOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  dealer: { id: string; name: string; shopName: string };
+  items: Array<{
+    productId: string;
+    productName: string;
+    quantity: number;
+    freeQuantity: number;
+    discountPercent: number;
+  }>;
+}
+
+interface SalesInvoice {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  isGstInvoice: boolean;
+  godownId?: string;
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  returnedAmount?: number;
+  returnedByProduct?: Record<string, { quantity: number; freeQuantity: number }>;
+  balanceAmount: number;
+  status: string;
+  dealer: {
+    id: string;
+    name: string;
+    shopName: string;
+    mobile: string;
+    gstin: string | null;
+  };
+  salesOrder: { orderNumber: string } | null;
+  items: Array<{
+    id: string;
+    productId: string;
+    quantity: number;
+    freeQuantity: number;
+    unitPrice: number;
+    discountAmount: number;
+    taxAmount: number;
+    totalAmount: number;
+    product: { name: string; sku: string; hsnCode: string | null };
+  }>;
+}
+
+interface SalesReturnRow {
+  id: string;
+  returnNumber: string;
+  returnDate: string;
+  totalAmount: number;
+  reason: string | null;
+  dealer: { shopName: string };
+  salesInvoice?: { id: string; invoiceNumber: string } | null;
+  creditNotes: Array<{ noteNumber: string; amount: number }>;
+  items?: Array<{
+    id: string;
+    quantity: number;
+    freeQuantity: number;
+    restock: boolean;
+    totalAmount: number;
+    product: { id: string; name: string; sku: string };
+  }>;
+}
+
+interface ReturnLineDraft {
+  productId: string;
+  productName?: string;
+  sku?: string;
+  invoicedQty?: number;
+  invoicedFreeQty?: number;
+  alreadyReturnedQty?: number;
+  alreadyReturnedFreeQty?: number;
+  unitNetPerQty?: number;
+  quantity: number;
+  freeQuantity: number;
+  batchNumber: string;
+  restock: boolean;
+}
+
+type SalesTab = 'invoices' | 'create' | 'returns';
+const todayStr = () => new Date().toISOString().slice(0, 10);
+
+export default function SalesPage() {
+  const { user } = useAuth();
+  const [tab, setTab] = useState<SalesTab>('create');
+  const [enableBatchNumber, setEnableBatchNumber] = useState(false);
+  const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
+  const [returnsList, setReturnsList] = useState<SalesReturnRow[]>([]);
+  const [dealers, setDealers] = useState<Dealer[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [godowns, setGodowns] = useState<Godown[]>([]);
+  const [approvedOrders, setApprovedOrders] = useState<ApprovedOrder[]>([]);
+  const [printInvoice, setPrintInvoice] = useState<SalesInvoice | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Quick Master Modals state
+  const [dealerModal, setDealerModal] = useState<QuickDealerInitial | null>(null);
+  const [productModal, setProductModal] = useState<{
+    rowIdx: number;
+    initial: QuickProductInitial;
+  } | null>(null);
+
+  // Tally Sales Voucher state
+  const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [dealerId, setDealerId] = useState('');
+  const [godownId, setGodownId] = useState('');
+  const [isGst, setIsGst] = useState(true);
+  const [isPartial, setIsPartial] = useState(false);
+  const [invoiceDate, setInvoiceDate] = useState(todayStr());
+  const [lines, setLines] = useState<
+    Array<{ productId: string; quantity: number; freeQuantity: number; discountPercent: number }>
+  >([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
+
+  // Sales return form
+  const [retDealerId, setRetDealerId] = useState('');
+  const [retInvoiceId, setRetInvoiceId] = useState('');
+  const [retGodownId, setRetGodownId] = useState('');
+  const [retDate, setRetDate] = useState(todayStr());
+  const [retReason, setRetReason] = useState('');
+  const [retLines, setRetLines] = useState<ReturnLineDraft[]>([
+    { productId: '', quantity: 1, freeQuantity: 0, batchNumber: '', restock: true },
+  ]);
+  const [retLumpSumMode, setRetLumpSumMode] = useState(false);
+  const [retAmount, setRetAmount] = useState('');
+
+  const loadAll = useCallback(async () => {
+    setError(null);
+    try {
+      const [invRows, retRows, dealerRows, prodRows, gdnRows, ordRes, prefs] = await Promise.all([
+        apiFetch<SalesInvoice[]>('/sales/invoices'),
+        apiFetch<SalesReturnRow[]>('/sales/returns'),
+        apiFetch<Dealer[]>('/dealers'),
+        apiFetch<Product[]>('/masters/products?activeOnly=true'),
+        apiFetch<Godown[]>('/inventory/godowns'),
+        apiFetch<{ orders: ApprovedOrder[] }>('/orders?status=APPROVED'),
+        apiFetch<{ enableBatchNumber: boolean }>('/business/preferences'),
+      ]);
+      setInvoices(invRows);
+      setReturnsList(retRows);
+      setDealers(dealerRows);
+      setProducts(prodRows);
+      setGodowns(gdnRows);
+      setEnableBatchNumber(Boolean(prefs?.enableBatchNumber));
+      if (!godownId && gdnRows[0]) setGodownId(gdnRows[0].id);
+      if (!retGodownId && gdnRows[0]) setRetGodownId(gdnRows[0].id);
+      setApprovedOrders(ordRes.orders);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load sales data');
+    }
+  }, [godownId, retGodownId]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const dealerOptions: TallyOption[] = useMemo(
+    () =>
+      dealers.map((d) => ({
+        value: d.id,
+        label: d.shopName,
+        sublabel: `${d.mobile} • Due ₹${d.outstanding.toFixed(0)}`,
+        keywords: `${d.name} ${d.gstin ?? ''}`,
+      })),
+    [dealers],
+  );
+
+  const productOptions: TallyOption[] = useMemo(
+    () =>
+      products.map((p) => ({
+        value: p.id,
+        label: p.name,
+        sublabel: `Stk: ${p.currentStock} • ₹${(p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice).toFixed(0)}`,
+        keywords: `${p.sku} ${p.hsnCode ?? ''}`,
+      })),
+    [products],
+  );
+
+  const godownOptions: TallyOption[] = useMemo(
+    () => godowns.map((g) => ({ value: g.id, label: g.name, sublabel: g.code })),
+    [godowns],
+  );
+
+  const orderOptions: TallyOption[] = useMemo(
+    () => [
+      { value: '', label: 'Direct Counter / Field Sale' },
+      ...approvedOrders.map((o) => ({
+        value: o.id,
+        label: o.orderNumber,
+        sublabel: o.dealer.shopName,
+      })),
+    ],
+    [approvedOrders],
+  );
+
+  function handleSelectOrder(orderId: string) {
+    setSelectedOrderId(orderId);
+    const ord = approvedOrders.find((o) => o.id === orderId);
+    if (ord) {
+      setDealerId(ord.dealer.id);
+      setLines(
+        ord.items.map((it) => ({
+          productId: it.productId,
+          quantity: it.quantity,
+          freeQuantity: it.freeQuantity,
+          discountPercent: it.discountPercent,
+        })),
+      );
+    }
+  }
+
+  const voucherTotals = lines.reduce(
+    (acc, l) => {
+      const p = products.find((x) => x.id === l.productId);
+      if (!p) return acc;
+      const rate = p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice;
+      const calc = calculateLineTotals({
+        quantity: l.quantity,
+        unitPrice: rate,
+        discountPercent: l.discountPercent,
+        taxPercent: p.taxPercent,
+        isGstApplicable: isGst,
+      });
+      return {
+        qty: acc.qty + l.quantity + l.freeQuantity,
+        gross: acc.gross + calc.grossAmount,
+        discount: acc.discount + calc.discountAmount,
+        tax: acc.tax + calc.taxAmount,
+        net: acc.net + calc.netAmount,
+      };
+    },
+    { qty: 0, gross: 0, discount: 0, tax: 0, net: 0 },
+  );
+
+  const submitSalesVoucher = useCallback(async () => {
+    setError(null);
+    setSuccess(null);
+    const validLines = lines.filter((l) => l.productId && l.quantity > 0);
+    if (!dealerId || validLines.length === 0) {
+      setError('Select a Party (Dealer) and add at least one item.');
+      return;
+    }
+    try {
+      const partyName = dealers.find((d) => d.id === dealerId)?.shopName ?? 'Dealer';
+      const res = await apiFetchWithOfflineQueue<{ invoiceNumber: string }>(
+        '/sales/invoices',
+        'POST',
+        {
+          dealerId,
+          godownId: godownId || undefined,
+          salesOrderId: selectedOrderId || undefined,
+          isPartialDispatch: selectedOrderId ? isPartial : false,
+          isGstInvoice: isGst,
+          invoiceDate,
+          items: validLines,
+        },
+        `Sales Invoice (${partyName})`,
+      );
+      setSelectedOrderId('');
+      setLines([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
+      if (res.queuedOffline) {
+        setSuccess('Device offline: Sales Voucher saved in Offline Sync Queue.');
+      } else {
+        setTab('invoices');
+        setSuccess(
+          `Sales Voucher ${res.data.invoiceNumber} posted, stock updated & delivery queued.`,
+        );
+        await loadAll();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create sales voucher');
+    }
+  }, [lines, dealerId, godownId, selectedOrderId, isPartial, isGst, invoiceDate, loadAll]);
+
+  useEffect(() => {
+    if (tab !== 'create') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void submitSalesVoucher();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, submitSalesVoucher]);
+
+  function populateReturnFromInvoice(inv: SalesInvoice) {
+    setRetDealerId(inv.dealer.id);
+    setRetInvoiceId(inv.id);
+    setRetGodownId(inv.godownId || godownId);
+    setRetLumpSumMode(false);
+    setRetLines(
+      inv.items.map((it) => {
+        const alreadyRet = inv.returnedByProduct?.[it.productId] ?? {
+          quantity: 0,
+          freeQuantity: 0,
+        };
+        return {
+          productId: it.productId,
+          productName: it.product.name,
+          sku: it.product.sku,
+          invoicedQty: it.quantity,
+          invoicedFreeQty: it.freeQuantity,
+          alreadyReturnedQty: alreadyRet.quantity,
+          alreadyReturnedFreeQty: alreadyRet.freeQuantity,
+          unitNetPerQty: it.quantity > 0 ? it.totalAmount / it.quantity : it.unitPrice,
+          quantity: 0,
+          freeQuantity: 0,
+          batchNumber: '',
+          restock: true,
+        };
+      }),
+    );
+  }
+
+  function startInvoiceReturn(inv: SalesInvoice) {
+    setError(null);
+    setSuccess(null);
+    setPrintInvoice(null);
+    populateReturnFromInvoice(inv);
+    setTab('returns');
+  }
+
+  const returnCalculatedTotal = useMemo(() => {
+    if (retLumpSumMode) return Number(retAmount) || 0;
+    return retLines.reduce((sum, rl) => {
+      if (!rl.productId || rl.quantity <= 0) return sum;
+      if (rl.unitNetPerQty !== undefined) {
+        return sum + rl.unitNetPerQty * rl.quantity;
+      }
+      const p = products.find((x) => x.id === rl.productId);
+      if (!p) return sum;
+      const rate = p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice;
+      const calc = calculateLineTotals({
+        quantity: rl.quantity,
+        unitPrice: rate,
+        discountPercent: 0,
+        taxPercent: p.taxPercent,
+        isGstApplicable: true,
+      });
+      return sum + calc.netAmount;
+    }, 0);
+  }, [retLumpSumMode, retAmount, retLines, products]);
+
+  const handleCreateReturn = useCallback(
+    async (e?: React.FormEvent) => {
+      if (e) e.preventDefault();
+      setError(null);
+      setSuccess(null);
+
+      if (!retDealerId) {
+        setError('Select a Party (Dealer) for goods return.');
+        return;
+      }
+
+      try {
+        if (retLumpSumMode) {
+          const amt = Number(retAmount);
+          if (!(amt > 0)) {
+            setError('Enter a valid credit note amount > 0.');
+            return;
+          }
+          await apiFetch('/sales/returns', {
+            method: 'POST',
+            body: JSON.stringify({
+              dealerId: retDealerId,
+              salesInvoiceId: retInvoiceId || undefined,
+              godownId: retGodownId || undefined,
+              returnDate: retDate,
+              totalAmount: amt,
+              reason: retReason || undefined,
+            }),
+          });
+        } else {
+          const validItems = retLines.filter(
+            (l) => l.productId && (l.quantity > 0 || l.freeQuantity > 0),
+          );
+          if (validItems.length === 0) {
+            setError('Enter return quantity (> 0) for at least one item.');
+            return;
+          }
+          await apiFetch('/sales/returns', {
+            method: 'POST',
+            body: JSON.stringify({
+              dealerId: retDealerId,
+              salesInvoiceId: retInvoiceId || undefined,
+              godownId: retGodownId || undefined,
+              returnDate: retDate,
+              reason: retReason || undefined,
+              items: validItems.map((l) => ({
+                productId: l.productId,
+                godownId: retGodownId || undefined,
+                batchNumber: l.batchNumber.trim() || undefined,
+                quantity: l.quantity,
+                freeQuantity: l.freeQuantity,
+                restock: l.restock,
+              })),
+            }),
+          });
+        }
+
+        setRetAmount('');
+        setRetReason('');
+        setRetInvoiceId('');
+        setRetLines([{ productId: '', quantity: 1, freeQuantity: 0, batchNumber: '', restock: true }]);
+        setSuccess('Goods return & Credit Note posted; stock and dealer ledger updated.');
+        await loadAll();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to record sales return');
+      }
+    },
+    [
+      retDealerId,
+      retLumpSumMode,
+      retAmount,
+      retInvoiceId,
+      retGodownId,
+      retDate,
+      retReason,
+      retLines,
+      loadAll,
+    ],
+  );
+
+  useEffect(() => {
+    if (tab !== 'returns') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleCreateReturn();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, handleCreateReturn]);
+
+  function buildWhatsAppLink(inv: SalesInvoice): string {
+    const cleanPhone = inv.dealer.mobile.replace(/[^0-9]/g, '');
+    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+    const text = `Dear ${inv.dealer.shopName}, your ${
+      inv.isGstInvoice ? 'GST ' : ''
+    }Invoice ${inv.invoiceNumber} dated ${new Date(inv.invoiceDate).toLocaleDateString(
+      'en-IN',
+    )} for Rs.${inv.totalAmount.toFixed(2)} has been generated by ${
+      user?.business.name ?? 'D.G.Yard One'
+    }. Balance due: Rs.${inv.balanceAmount.toFixed(2)}.`;
+    return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
+  }
+
+  const selectedDealer = dealers.find((d) => d.id === dealerId);
+
+  return (
+    <ErpShell
+      title="Sales & Billing"
+      subtitle="Type to search • Alt+C: New Dealer/Item • Alt+E: Edit • Enter: Next • Ctrl+S: Post"
+    >
+      <div className="mb-4 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white p-1 w-fit print:hidden">
+        {[
+          { key: 'create' as const, label: '+ Sales Voucher (F8)' },
+          { key: 'invoices' as const, label: `Sales Register (${invoices.length})` },
+          { key: 'returns' as const, label: `Credit Notes (${returnsList.length})` },
+        ].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => {
+              setPrintInvoice(null);
+              setTab(t.key);
+            }}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+              tab === t.key ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 print:hidden">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700 print:hidden">
+          {success}
+        </div>
+      )}
+
+      {tab === 'create' && (
+        <form
+          onKeyDown={handleTallyEnter}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitSalesVoucher();
+          }}
+          className="rounded-xl border-2 border-slate-300 bg-white shadow-sm overflow-visible"
+        >
+          <div className="flex flex-wrap items-center justify-between rounded-t-lg bg-slate-800 px-4 py-2 text-xs text-white">
+            <div className="flex items-center gap-3">
+              <span className="rounded bg-emerald-400 px-2 py-0.5 font-bold text-slate-900">
+                SALES VOUCHER
+              </span>
+              <span>Invoice No: Auto (INV-XXXXX)</span>
+            </div>
+            <div className="text-slate-300">
+              ↑/↓ + Enter: Select • Alt+C: New Dealer/Item • Alt+E: Edit • Ctrl+S: Post
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-4">
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                Party A/c Name (Type Dealer / Alt+C New / Alt+E Edit) *
+              </label>
+              <div className="mt-1">
+                <TallyCombobox
+                  required
+                  options={dealerOptions}
+                  value={dealerId}
+                  onChange={setDealerId}
+                  placeholder="Type dealer shop name or mobile..."
+                  createLabel="New Dealer"
+                  onQuickCreate={(q) => setDealerModal({ shopName: q, name: q })}
+                  onQuickEdit={(id) => {
+                    const d = dealers.find((x) => x.id === id);
+                    if (d) {
+                      setDealerModal({
+                        id: d.id,
+                        shopName: d.shopName,
+                        name: d.name,
+                        mobile: d.mobile,
+                        gstin: d.gstin,
+                      });
+                    }
+                  }}
+                />
+              </div>
+              {selectedDealer && (
+                <div className="mt-1 text-xs font-semibold text-amber-700">
+                  Cur Bal: ₹{selectedDealer.outstanding.toFixed(2)} Dr
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                Convert Approved Order
+              </label>
+              <div className="mt-1">
+                <TallyCombobox
+                  options={orderOptions}
+                  value={selectedOrderId}
+                  onChange={handleSelectOrder}
+                  placeholder="Direct Sale or Order #..."
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                  Date *
+                </label>
+                <input
+                  type="date"
+                  required
+                  data-tally-field="true"
+                  value={invoiceDate}
+                  onChange={(e) => setInvoiceDate(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                  Godown
+                </label>
+                <div className="mt-1">
+                  <TallyCombobox
+                    options={godownOptions}
+                    value={godownId}
+                    onChange={setGodownId}
+                    placeholder="Godown..."
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-6 border-b border-slate-200 px-4 py-2 text-xs bg-white">
+            <label className="flex items-center gap-2 font-medium text-slate-700">
+              <input type="checkbox" checked={isGst} onChange={(e) => setIsGst(e.target.checked)} />
+              <span>GST Tax Invoice</span>
+            </label>
+            {selectedOrderId && (
+              <label className="flex items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={isPartial}
+                  onChange={(e) => setIsPartial(e.target.checked)}
+                />
+                <span>Partial Dispatch</span>
+              </label>
+            )}
+          </div>
+
+          <div className="overflow-x-visible">
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600">
+                <tr>
+                  <th className="px-2 py-2 w-8">#</th>
+                  <th className="px-2 py-2 min-w-[260px]">
+                    Name of Item (Type / Alt+C New / Alt+E Edit)
+                  </th>
+                  <th className="px-2 py-2 w-20 text-right">Qty</th>
+                  <th className="px-2 py-2 w-16 text-right">Free</th>
+                  <th className="px-2 py-2 w-24 text-right">Rate ₹</th>
+                  <th className="px-2 py-2 w-16 text-right">Disc%</th>
+                  <th className="px-2 py-2 w-16 text-right">GST%</th>
+                  <th className="px-2 py-2 w-28 text-right">Amount ₹</th>
+                  <th className="px-2 py-2 w-10"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {lines.map((line, idx) => {
+                  const p = products.find((x) => x.id === line.productId);
+                  const rate = p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0;
+                  const calc = p
+                    ? calculateLineTotals({
+                        quantity: line.quantity,
+                        unitPrice: rate,
+                        discountPercent: line.discountPercent,
+                        taxPercent: p.taxPercent,
+                        isGstApplicable: isGst,
+                      })
+                    : null;
+                  return (
+                    <tr key={idx} className="hover:bg-emerald-50/30">
+                      <td className="px-2 py-1.5 text-slate-500">{idx + 1}</td>
+                      <td className="px-2 py-1.5">
+                        <TallyCombobox
+                          required
+                          options={productOptions}
+                          value={line.productId}
+                          onChange={(val) => {
+                            const copy = [...lines];
+                            copy[idx] = { ...copy[idx], productId: val };
+                            setLines(copy);
+                          }}
+                          placeholder="Type product name or SKU..."
+                          createLabel="New Item"
+                          onQuickCreate={(q) =>
+                            setProductModal({ rowIdx: idx, initial: { name: q } })
+                          }
+                          onQuickEdit={(id) => {
+                            const prod = products.find((x) => x.id === id);
+                            if (prod) {
+                              setProductModal({
+                                rowIdx: idx,
+                                initial: {
+                                  id: prod.id,
+                                  name: prod.name,
+                                  sku: prod.sku,
+                                  hsnCode: prod.hsnCode,
+                                  purchasePrice: prod.purchasePrice,
+                                  dealerPrice: prod.dealerPrice,
+                                  sellingPrice: prod.sellingPrice,
+                                  taxPercent: prod.taxPercent,
+                                },
+                              });
+                            }
+                          }}
+                        />
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          data-tally-field="true"
+                          value={line.quantity}
+                          onChange={(e) => {
+                            const copy = [...lines];
+                            copy[idx] = {
+                              ...copy[idx],
+                              quantity: Math.max(1, Number(e.target.value) || 1),
+                            };
+                            setLines(copy);
+                          }}
+                          className="w-full rounded border border-slate-300 px-2 py-1 text-right"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          data-tally-field="true"
+                          value={line.freeQuantity}
+                          onChange={(e) => {
+                            const copy = [...lines];
+                            copy[idx] = {
+                              ...copy[idx],
+                              freeQuantity: Math.max(0, Number(e.target.value) || 0),
+                            };
+                            setLines(copy);
+                          }}
+                          className="w-full rounded border border-slate-300 px-2 py-1 text-right"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-slate-700">
+                        {p ? `₹${rate.toFixed(2)}` : '—'}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          data-tally-field="true"
+                          value={line.discountPercent}
+                          onChange={(e) => {
+                            const copy = [...lines];
+                            copy[idx] = {
+                              ...copy[idx],
+                              discountPercent: Math.min(
+                                100,
+                                Math.max(0, Number(e.target.value) || 0),
+                              ),
+                            };
+                            setLines(copy);
+                          }}
+                          className="w-full rounded border border-slate-300 px-1.5 py-1 text-right"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-slate-600">
+                        {p ? `${isGst ? p.taxPercent : 0}%` : '—'}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-semibold text-slate-900">
+                        {calc ? `₹${calc.netAmount.toFixed(2)}` : '—'}
+                      </td>
+                      <td className="px-2 py-1.5 text-right">
+                        {lines.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-600 hover:underline"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-b-lg border-t border-slate-200 bg-slate-50 px-4 py-3">
+            <button
+              type="button"
+              onClick={() =>
+                setLines((prev) => [
+                  ...prev,
+                  { productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 },
+                ])
+              }
+              className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              + Add Item Row
+            </button>
+
+            <div className="flex flex-wrap items-center gap-5 text-xs">
+              <span>Qty: <strong>{voucherTotals.qty}</strong></span>
+              <span>
+                Taxable: <strong>₹{(voucherTotals.gross - voucherTotals.discount).toFixed(2)}</strong>
+              </span>
+              <span>GST: <strong>₹{voucherTotals.tax.toFixed(2)}</strong></span>
+              <span className="text-base font-bold text-slate-900">
+                Total: ₹{voucherTotals.net.toFixed(2)}
+              </span>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Post Sales Voucher (Ctrl+S)
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {tab === 'invoices' && !printInvoice && (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Invoice #</th>
+                <th className="px-4 py-3">Dealer</th>
+                <th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3 text-right">Total</th>
+                <th className="px-4 py-3 text-right">Paid</th>
+                <th className="px-4 py-3 text-right">Balance</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Share / Print</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {invoices.map((inv) => (
+                <tr key={inv.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-3 font-medium text-slate-900">
+                    {inv.invoiceNumber}
+                    {inv.salesOrder && (
+                      <div className="text-[11px] text-slate-500">
+                        Order: {inv.salesOrder.orderNumber}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium text-slate-900">{inv.dealer.shopName}</div>
+                    <div className="text-xs text-slate-500">{inv.dealer.mobile}</div>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-600">
+                    {new Date(inv.invoiceDate).toLocaleDateString('en-IN')}
+                  </td>
+                  <td className="px-4 py-3 text-right font-semibold">
+                    ₹{inv.totalAmount.toFixed(2)}
+                    {(inv.returnedAmount ?? 0) > 0 && (
+                      <div className="text-[11px] font-medium text-rose-700">
+                        Ret: -₹{(inv.returnedAmount ?? 0).toFixed(2)}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-right text-emerald-700">
+                    ₹{inv.paidAmount.toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-semibold text-amber-700">
+                    ₹{inv.balanceAmount.toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3 text-xs font-medium">{inv.status}</td>
+                  <td className="px-4 py-3 text-right space-x-2 text-xs whitespace-nowrap">
+                    {inv.status !== 'CANCELLED' && (
+                      <button
+                        type="button"
+                        onClick={() => startInvoiceReturn(inv)}
+                        className="font-semibold text-rose-700 hover:underline"
+                      >
+                        Goods Return
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPrintInvoice(inv)}
+                      className="font-medium text-blue-600 hover:underline"
+                    >
+                      Print / PDF
+                    </button>
+                    <a
+                      href={buildWhatsAppLink(inv)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-emerald-700 hover:underline"
+                    >
+                      WhatsApp
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {printInvoice && (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
+          <div className="mb-6 flex justify-between print:hidden">
+            <button
+              type="button"
+              onClick={() => setPrintInvoice(null)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium"
+            >
+              Back to List
+            </button>
+            <div className="flex gap-2">
+              {printInvoice.status !== 'CANCELLED' && (
+                <button
+                  type="button"
+                  onClick={() => startInvoiceReturn(printInvoice)}
+                  className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  Goods Return
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white"
+              >
+                Print / Save PDF
+              </button>
+            </div>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">
+                {user?.business.name ?? 'D.G.Yard One'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {printInvoice.isGstInvoice ? 'TAX INVOICE (GST)' : 'BILL OF SUPPLY (Non-GST)'}
+              </p>
+            </div>
+            <div className="text-right text-xs">
+              <div className="text-sm font-bold">{printInvoice.invoiceNumber}</div>
+              <div>Date: {new Date(printInvoice.invoiceDate).toLocaleDateString('en-IN')}</div>
+            </div>
+          </div>
+          <div className="my-4 text-xs">
+            <div className="font-semibold text-slate-700">Billed To:</div>
+            <div className="text-sm font-bold text-slate-900">{printInvoice.dealer.shopName}</div>
+            <div>
+              {printInvoice.dealer.name} • {printInvoice.dealer.mobile}
+            </div>
+          </div>
+          <table className="min-w-full divide-y divide-slate-200 text-xs my-4">
+            <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
+              <tr>
+                <th className="px-2 py-2">Product</th>
+                <th className="px-2 py-2 text-right">Qty</th>
+                <th className="px-2 py-2 text-right">Rate</th>
+                <th className="px-2 py-2 text-right">Tax</th>
+                <th className="px-2 py-2 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {printInvoice.items.map((it) => (
+                <tr key={it.id}>
+                  <td className="px-2 py-2">{it.product.name}</td>
+                  <td className="px-2 py-2 text-right">{it.quantity}</td>
+                  <td className="px-2 py-2 text-right">₹{it.unitPrice.toFixed(2)}</td>
+                  <td className="px-2 py-2 text-right">₹{it.taxAmount.toFixed(2)}</td>
+                  <td className="px-2 py-2 text-right font-semibold">
+                    ₹{it.totalAmount.toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="ml-auto w-64 space-y-1 border-t border-slate-200 pt-3 text-xs">
+            <div className="flex justify-between text-sm font-bold text-slate-900">
+              <span>Grand Total:</span>
+              <span>₹{printInvoice.totalAmount.toFixed(2)}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'returns' && (
+        <div className="space-y-6">
+          <form
+            onKeyDown={handleTallyEnter}
+            onSubmit={handleCreateReturn}
+            className="rounded-xl border-2 border-slate-300 bg-white shadow-sm overflow-visible"
+          >
+            <div className="flex flex-wrap items-center justify-between rounded-t-lg bg-slate-800 px-4 py-2 text-xs text-white">
+              <div className="flex items-center gap-3">
+                <span className="rounded bg-rose-300 px-2 py-0.5 font-bold text-slate-900">
+                  GOODS RETURN / CREDIT NOTE
+                </span>
+                <span>Type to search • Enter: Next • Ctrl+S: Post Return</span>
+              </div>
+              <label className="flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={retLumpSumMode}
+                  onChange={(e) => setRetLumpSumMode(e.target.checked)}
+                />
+                Lump-Sum Credit (No Item Restock)
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-5">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                  Party (Dealer) *
+                </label>
+                <div className="mt-1">
+                  <TallyCombobox
+                    required
+                    options={dealerOptions}
+                    value={retDealerId}
+                    onChange={(val) => {
+                      setRetDealerId(val);
+                      if (retInvoiceId) {
+                        const inv = invoices.find((i) => i.id === retInvoiceId);
+                        if (inv && inv.dealer.id !== val) {
+                          setRetInvoiceId('');
+                        }
+                      }
+                    }}
+                    placeholder="Type dealer..."
+                    createLabel="New Dealer"
+                    onQuickCreate={(q) => setDealerModal({ shopName: q, name: q })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                  Against Invoice (Optional)
+                </label>
+                <select
+                  data-tally-field="true"
+                  value={retInvoiceId}
+                  onChange={(e) => {
+                    const invId = e.target.value;
+                    setRetInvoiceId(invId);
+                    if (invId) {
+                      const inv = invoices.find((i) => i.id === invId);
+                      if (inv) populateReturnFromInvoice(inv);
+                    } else {
+                      setRetLines([
+                        {
+                          productId: '',
+                          quantity: 1,
+                          freeQuantity: 0,
+                          batchNumber: '',
+                          restock: true,
+                        },
+                      ]);
+                    }
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                >
+                  <option value="">-- Direct Return (No Invoice) --</option>
+                  {invoices
+                    .filter((i) => i.status !== 'CANCELLED' && (!retDealerId || i.dealer.id === retDealerId))
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.invoiceNumber} (₹{i.totalAmount.toFixed(0)})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                  Return Godown
+                </label>
+                <div className="mt-1">
+                  <TallyCombobox
+                    options={godownOptions}
+                    value={retGodownId}
+                    onChange={setRetGodownId}
+                    placeholder="Select Godown..."
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                  Return Date *
+                </label>
+                <input
+                  type="date"
+                  required
+                  data-tally-field="true"
+                  value={retDate}
+                  onChange={(e) => setRetDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                  Return Reason
+                </label>
+                <input
+                  data-tally-field="true"
+                  value={retReason}
+                  onChange={(e) => setRetReason(e.target.value)}
+                  placeholder="Damaged / Expired / Excess..."
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                />
+              </div>
+            </div>
+
+            {retLumpSumMode ? (
+              <div className="p-4 flex flex-wrap items-end gap-4">
+                <div className="w-64">
+                  <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                    Credit Note Amount ₹ *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    data-tally-field="true"
+                    value={retAmount}
+                    onChange={(e) => setRetAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-visible">
+                {retInvoiceId && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-4 py-2 text-xs text-amber-900 border-b border-amber-200">
+                    <span>
+                      Loaded items from invoice. Enter quantity to return (0 skips line).
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRetLines((prev) =>
+                            prev.map((l) => ({
+                              ...l,
+                              quantity: Math.max(
+                                0,
+                                (l.invoicedQty ?? l.quantity) - (l.alreadyReturnedQty ?? 0),
+                              ),
+                              freeQuantity: Math.max(
+                                0,
+                                (l.invoicedFreeQty ?? 0) - (l.alreadyReturnedFreeQty ?? 0),
+                              ),
+                            })),
+                          )
+                        }
+                        className="rounded border border-amber-400 bg-white px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+                      >
+                        Return Full Remaining Qty
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRetLines((prev) =>
+                            prev.map((l) => ({ ...l, quantity: 0, freeQuantity: 0 })),
+                          )
+                        }
+                        className="rounded border border-slate-300 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-100"
+                      >
+                        Clear Qty
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <table className="min-w-full divide-y divide-slate-200 text-xs">
+                  <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2 w-8">#</th>
+                      <th className="px-3 py-2">Product Item</th>
+                      {retInvoiceId && (
+                        <th className="px-3 py-2 text-right">Invoiced / Rem</th>
+                      )}
+                      <th className="px-3 py-2 w-24 text-right">Return Qty</th>
+                      <th className="px-3 py-2 w-20 text-right">Free Qty</th>
+                      {enableBatchNumber && <th className="px-3 py-2 w-28">Batch No</th>}
+                      <th className="px-3 py-2 w-28 text-center">Restock?</th>
+                      <th className="px-3 py-2 w-28 text-right">Credit ₹</th>
+                      {!retInvoiceId && <th className="px-2 py-2 w-8"></th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {retLines.map((rl, idx) => {
+                      const prod = products.find((x) => x.id === rl.productId);
+                      const maxRem =
+                        rl.invoicedQty !== undefined
+                          ? Math.max(0, rl.invoicedQty - (rl.alreadyReturnedQty ?? 0))
+                          : undefined;
+                      const maxRemFree =
+                        rl.invoicedFreeQty !== undefined
+                          ? Math.max(0, rl.invoicedFreeQty - (rl.alreadyReturnedFreeQty ?? 0))
+                          : undefined;
+                      let lineCredit = 0;
+                      if (rl.productId && rl.quantity > 0) {
+                        if (rl.unitNetPerQty !== undefined) {
+                          lineCredit = rl.unitNetPerQty * rl.quantity;
+                        } else if (prod) {
+                          const rate =
+                            prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice;
+                          lineCredit = calculateLineTotals({
+                            quantity: rl.quantity,
+                            unitPrice: rate,
+                            discountPercent: 0,
+                            taxPercent: prod.taxPercent,
+                            isGstApplicable: true,
+                          }).netAmount;
+                        }
+                      }
+
+                      return (
+                        <tr key={idx}>
+                          <td className="px-3 py-1.5 text-slate-400">{idx + 1}</td>
+                          <td className="px-3 py-1.5">
+                            {retInvoiceId ? (
+                              <div>
+                                <div className="font-medium text-slate-900">
+                                  {rl.productName ?? prod?.name}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {rl.sku ?? prod?.sku}
+                                </div>
+                              </div>
+                            ) : (
+                              <TallyCombobox
+                                options={productOptions}
+                                value={rl.productId}
+                                onChange={(val) =>
+                                  setRetLines((prev) => {
+                                    const copy = [...prev];
+                                    copy[idx] = { ...copy[idx], productId: val };
+                                    return copy;
+                                  })
+                                }
+                                placeholder="Type returned product..."
+                              />
+                            )}
+                          </td>
+                          {retInvoiceId && (
+                            <td className="px-3 py-1.5 text-right text-slate-600">
+                              {rl.invoicedQty} /{' '}
+                              <span className="font-semibold text-blue-700">{maxRem}</span>
+                              {(rl.alreadyReturnedQty ?? 0) > 0 && (
+                                <div className="text-[10px] text-rose-600">
+                                  ({rl.alreadyReturnedQty} already ret)
+                                </div>
+                              )}
+                            </td>
+                          )}
+                          <td className="px-3 py-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              max={maxRem}
+                              data-tally-field="true"
+                              value={rl.quantity}
+                              onChange={(e) => {
+                                const raw = Math.max(0, Number(e.target.value) || 0);
+                                const val = maxRem !== undefined ? Math.min(maxRem, raw) : raw;
+                                setRetLines((prev) => {
+                                  const copy = [...prev];
+                                  copy[idx] = { ...copy[idx], quantity: val };
+                                  return copy;
+                                });
+                              }}
+                              className="w-full rounded border border-slate-300 px-2 py-1 text-right"
+                            />
+                          </td>
+                          <td className="px-3 py-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              max={maxRemFree}
+                              data-tally-field="true"
+                              value={rl.freeQuantity}
+                              onChange={(e) => {
+                                const raw = Math.max(0, Number(e.target.value) || 0);
+                                const val =
+                                  maxRemFree !== undefined ? Math.min(maxRemFree, raw) : raw;
+                                setRetLines((prev) => {
+                                  const copy = [...prev];
+                                  copy[idx] = { ...copy[idx], freeQuantity: val };
+                                  return copy;
+                                });
+                              }}
+                              className="w-full rounded border border-slate-300 px-2 py-1 text-right"
+                            />
+                          </td>
+                          {enableBatchNumber && (
+                            <td className="px-3 py-1.5">
+                              <input
+                                data-tally-field="true"
+                                value={rl.batchNumber}
+                                onChange={(e) =>
+                                  setRetLines((prev) => {
+                                    const copy = [...prev];
+                                    copy[idx] = { ...copy[idx], batchNumber: e.target.value };
+                                    return copy;
+                                  })
+                                }
+                                placeholder="Auto/Batch"
+                                className="w-full rounded border border-slate-300 px-2 py-1"
+                              />
+                            </td>
+                          )}
+                          <td className="px-3 py-1.5 text-center">
+                            <input
+                              type="checkbox"
+                              checked={rl.restock}
+                              onChange={(e) =>
+                                setRetLines((prev) => {
+                                  const copy = [...prev];
+                                  copy[idx] = { ...copy[idx], restock: e.target.checked };
+                                  return copy;
+                                })
+                              }
+                              title="Uncheck if damaged/expired and should NOT be added back to sellable stock"
+                            />
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-semibold text-slate-900">
+                            ₹{lineCredit.toFixed(2)}
+                          </td>
+                          {!retInvoiceId && (
+                            <td className="px-2 py-1.5 text-right">
+                              {retLines.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRetLines((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="text-rose-600 hover:underline"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-b-lg border-t border-slate-200 bg-slate-50 px-4 py-3">
+              <div>
+                {!retLumpSumMode && !retInvoiceId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRetLines((prev) => [
+                        ...prev,
+                        {
+                          productId: '',
+                          quantity: 1,
+                          freeQuantity: 0,
+                          batchNumber: '',
+                          restock: true,
+                        },
+                      ])
+                    }
+                    className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    + Add Return Item
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-4">
+                <span className="text-base font-bold text-slate-900">
+                  Credit Total: ₹{returnCalculatedTotal.toFixed(2)}
+                </span>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-rose-600 px-5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                >
+                  Post Goods Return & Credit Note (Ctrl+S)
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Return #</th>
+                  <th className="px-4 py-3">Credit Note</th>
+                  <th className="px-4 py-3">Invoice</th>
+                  <th className="px-4 py-3">Dealer</th>
+                  <th className="px-4 py-3">Returned Items / Reason</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {returnsList.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-3 font-medium">{r.returnNumber}</td>
+                    <td className="px-4 py-3 text-slate-600">
+                      {r.creditNotes.map((c) => c.noteNumber).join(', ') || '—'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {r.salesInvoice?.invoiceNumber ?? 'Direct'}
+                    </td>
+                    <td className="px-4 py-3">{r.dealer.shopName}</td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {r.items && r.items.length > 0 ? (
+                        <div className="space-y-0.5">
+                          {r.items.map((it) => (
+                            <div key={it.id}>
+                              • {it.product.name} × {it.quantity}
+                              {it.freeQuantity > 0 ? `+${it.freeQuantity}f` : ''}{' '}
+                              <span className="text-[10px] text-slate-500">
+                                ({it.restock ? 'Restocked' : 'Damaged/No Stock'})
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                      {r.reason && <div className="italic text-slate-500">{r.reason}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {new Date(r.returnDate).toLocaleDateString('en-IN')}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold">
+                      ₹{r.totalAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {dealerModal && (
+        <QuickDealerModal
+          initial={dealerModal}
+          onClose={() => setDealerModal(null)}
+          onSaved={(saved) => {
+            setDealerModal(null);
+            if (tab === 'returns') setRetDealerId(saved.id);
+            else setDealerId(saved.id);
+            void loadAll();
+          }}
+        />
+      )}
+
+      {productModal && (
+        <QuickProductModal
+          initial={productModal.initial}
+          onClose={() => setProductModal(null)}
+          onSaved={(saved) => {
+            const idx = productModal.rowIdx;
+            setProductModal(null);
+            setLines((prev) => {
+              const copy = [...prev];
+              if (copy[idx]) copy[idx] = { ...copy[idx], productId: saved.id };
+              return copy;
+            });
+            void loadAll();
+          }}
+        />
+      )}
+    </ErpShell>
+  );
+}

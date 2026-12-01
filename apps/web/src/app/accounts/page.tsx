@@ -1,0 +1,1045 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { PERMISSIONS } from '@dgyard/shared';
+import { ErpShell } from '@/components/erp-shell';
+import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
+import { apiFetch } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-context';
+import { downloadCsv } from '@/lib/export-utils';
+import { handleTallyEnter } from '@/lib/tally-keyboard';
+
+type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+
+interface ChartAccount {
+  id: string;
+  code: string;
+  name: string;
+  type: AccountType;
+  isSystem: boolean;
+  totalDebit: number;
+  totalCredit: number;
+  balance: number;
+  balanceSide: 'DR' | 'CR';
+}
+
+interface TrialBalanceRes {
+  rows: Array<{
+    id: string;
+    code: string;
+    name: string;
+    type: AccountType;
+    debitBalance: number;
+    creditBalance: number;
+  }>;
+  totalDebit: number;
+  totalCredit: number;
+  isBalanced: boolean;
+}
+
+interface ProfitLossRes {
+  incomeRows: Array<{ id: string; code: string; name: string; amount: number }>;
+  expenseRows: Array<{ id: string; code: string; name: string; amount: number }>;
+  totalIncome: number;
+  totalExpense: number;
+  netProfit: number;
+}
+
+interface BalanceSheetRes {
+  assetRows: Array<{ id: string; code: string; name: string; amount: number }>;
+  liabilityRows: Array<{ id: string; code: string; name: string; amount: number }>;
+  equityRows: Array<{ id: string; code: string; name: string; amount: number }>;
+  netProfit: number;
+  totalAssets: number;
+  totalLiabilities: number;
+  baseEquity: number;
+  totalLiabilitiesAndEquity: number;
+  isBalanced: boolean;
+}
+
+interface LedgerRes {
+  account: { id: string; code: string; name: string; type: AccountType; normalSide: 'DR' | 'CR' };
+  openingBalance: number;
+  closingBalance: number;
+  totalDebit: number;
+  totalCredit: number;
+  entries: Array<{
+    id: string;
+    entryNumber: string;
+    entryDate: string;
+    referenceType: string | null;
+    narration: string | null;
+    memo: string | null;
+    debit: number;
+    credit: number;
+    runningBalance: number;
+  }>;
+}
+
+interface JournalRow {
+  id: string;
+  entryNumber: string;
+  entryDate: string;
+  referenceType: string | null;
+  narration: string | null;
+  totalDebit: number;
+  totalCredit: number;
+  lines: Array<{
+    id: string;
+    debit: number;
+    credit: number;
+    account: { code: string; name: string };
+  }>;
+}
+
+interface BankAccRow {
+  id: string;
+  bankName: string;
+  accountNumber: string;
+  ifscCode: string | null;
+  openingBalance: number;
+}
+
+type AccTab = 'pnl' | 'balance' | 'trial' | 'cashbank' | 'ledger' | 'journals' | 'coa';
+const todayStr = () => new Date().toISOString().slice(0, 10);
+
+export default function AccountsPage() {
+  const { user } = useAuth();
+  const canManage = user?.permissions.includes(PERMISSIONS.ACCOUNTING_MANAGE) ?? false;
+
+  const [tab, setTab] = useState<AccTab>('pnl');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState(todayStr());
+  const [accounts, setAccounts] = useState<ChartAccount[]>([]);
+  const [trial, setTrial] = useState<TrialBalanceRes | null>(null);
+  const [pnl, setPnl] = useState<ProfitLossRes | null>(null);
+  const [balanceSheet, setBalanceSheet] = useState<BalanceSheetRes | null>(null);
+  const [cashBook, setCashBook] = useState<LedgerRes | null>(null);
+  const [bankBook, setBankBook] = useState<LedgerRes | null>(null);
+  const [bookChoice, setBookChoice] = useState<'cash' | 'bank'>('cash');
+  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [accountLedger, setAccountLedger] = useState<LedgerRes | null>(null);
+  const [journals, setJournals] = useState<JournalRow[]>([]);
+  const [banks, setBanks] = useState<BankAccRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Manual Journal Voucher (F7)
+  const [jvDate, setJvDate] = useState(todayStr());
+  const [jvNarration, setJvNarration] = useState('');
+  const [jvLines, setJvLines] = useState<
+    Array<{ accountId: string; side: 'DR' | 'CR'; amount: string; memo: string }>
+  >([
+    { accountId: '', side: 'DR', amount: '', memo: '' },
+    { accountId: '', side: 'CR', amount: '', memo: '' },
+  ]);
+
+  // New Account form
+  const [newCode, setNewCode] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newType, setNewType] = useState<AccountType>('EXPENSE');
+
+  // New Bank form
+  const [bankName, setBankName] = useState('');
+  const [bankAccNo, setBankAccNo] = useState('');
+  const [bankIfsc, setBankIfsc] = useState('');
+
+  const loadAll = useCallback(async () => {
+    setError(null);
+    try {
+      const qs = new URLSearchParams();
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      const qStr = qs.toString() ? `?${qs.toString()}` : '';
+
+      const [accs, tb, pl, bs, cb, bb, jvs, bks] = await Promise.all([
+        apiFetch<ChartAccount[]>('/accounting/accounts'),
+        apiFetch<TrialBalanceRes>(`/accounting/trial-balance${qStr}`),
+        apiFetch<ProfitLossRes>(`/accounting/profit-loss${qStr}`),
+        apiFetch<BalanceSheetRes>(`/accounting/balance-sheet${to ? `?asOf=${to}` : ''}`),
+        apiFetch<LedgerRes>(`/accounting/cash-book${qStr}`),
+        apiFetch<LedgerRes>(`/accounting/bank-book${qStr}`),
+        apiFetch<JournalRow[]>(`/accounting/journals${qStr}`),
+        apiFetch<BankAccRow[]>('/accounting/bank-accounts'),
+      ]);
+      setAccounts(accs);
+      setTrial(tb);
+      setPnl(pl);
+      setBalanceSheet(bs);
+      setCashBook(cb);
+      setBankBook(bb);
+      setJournals(jvs);
+      setBanks(bks);
+      if (!selectedAccountId && accs[0]) setSelectedAccountId(accs[0].id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load accounting books');
+    }
+  }, [from, to, selectedAccountId]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (!selectedAccountId) return;
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const qStr = qs.toString() ? `?${qs.toString()}` : '';
+    void apiFetch<LedgerRes>(`/accounting/ledger/${selectedAccountId}${qStr}`)
+      .then(setAccountLedger)
+      .catch(() => {});
+  }, [selectedAccountId, from, to]);
+
+  const accountOptions: TallyOption[] = useMemo(
+    () =>
+      accounts.map((a) => ({
+        value: a.id,
+        label: `${a.code} — ${a.name}`,
+        sublabel: `${a.type} • ₹${Math.abs(a.balance).toFixed(0)} ${a.balanceSide}`,
+      })),
+    [accounts],
+  );
+
+  const jvTotals = useMemo(() => {
+    let dr = 0;
+    let cr = 0;
+    for (const l of jvLines) {
+      const amt = Math.max(0, Number(l.amount) || 0);
+      if (l.side === 'DR') dr += amt;
+      else cr += amt;
+    }
+    return {
+      dr: Number(dr.toFixed(2)),
+      cr: Number(cr.toFixed(2)),
+      balanced: dr > 0 && Math.abs(dr - cr) < 0.01,
+    };
+  }, [jvLines]);
+
+  const submitJournal = useCallback(async () => {
+    setError(null);
+    setSuccess(null);
+    const valid = jvLines.filter((l) => l.accountId && Number(l.amount) > 0);
+    if (!jvNarration.trim() || valid.length < 2 || !jvTotals.balanced) {
+      setError('Enter narration, at least 2 ledger lines, and ensure Total Debit equals Credit.');
+      return;
+    }
+    try {
+      const created = await apiFetch<{ entryNumber: string }>('/accounting/journals', {
+        method: 'POST',
+        body: JSON.stringify({
+          entryDate: jvDate,
+          narration: jvNarration.trim(),
+          lines: valid.map((l) => ({
+            accountId: l.accountId,
+            debit: l.side === 'DR' ? Number(l.amount) : 0,
+            credit: l.side === 'CR' ? Number(l.amount) : 0,
+            memo: l.memo.trim() || undefined,
+          })),
+        }),
+      });
+      setJvNarration('');
+      setJvLines([
+        { accountId: '', side: 'DR', amount: '', memo: '' },
+        { accountId: '', side: 'CR', amount: '', memo: '' },
+      ]);
+      setSuccess(`Journal Voucher ${created.entryNumber} posted.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to post journal entry');
+    }
+  }, [jvLines, jvNarration, jvTotals, jvDate, loadAll]);
+
+  useEffect(() => {
+    if (tab !== 'journals' || !canManage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void submitJournal();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tab, canManage, submitJournal]);
+
+  async function handleCreateAccount(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+    try {
+      await apiFetch('/accounting/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ code: newCode, name: newName, type: newType }),
+      });
+      setNewCode('');
+      setNewName('');
+      setSuccess('Ledger account added.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create account');
+    }
+  }
+
+  async function handleCreateBank(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+    try {
+      await apiFetch('/accounting/bank-accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          bankName,
+          accountNumber: bankAccNo,
+          ifscCode: bankIfsc || undefined,
+        }),
+      });
+      setBankName('');
+      setBankAccNo('');
+      setBankIfsc('');
+      setSuccess('Bank account saved.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add bank account');
+    }
+  }
+
+  const activeBook = bookChoice === 'cash' ? cashBook : bankBook;
+
+  return (
+    <ErpShell
+      title="Accounting & Financial Books"
+      subtitle="Profit & Loss, Balance Sheet, Trial Balance, Cash/Bank Books, Ledgers & Manual Journal Vouchers"
+    >
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 print:hidden">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { key: 'pnl' as const, label: 'Profit & Loss' },
+            { key: 'balance' as const, label: 'Balance Sheet' },
+            { key: 'trial' as const, label: 'Trial Balance' },
+            { key: 'cashbank' as const, label: 'Cash & Bank Book' },
+            { key: 'ledger' as const, label: 'Account Ledger' },
+            { key: 'journals' as const, label: `Journal Book (${journals.length})` },
+            { key: 'coa' as const, label: `Chart of Accounts (${accounts.length})` },
+          ].map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                tab === t.key ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+            className="rounded-lg border border-slate-300 px-2 py-1"
+            title="From Date"
+          />
+          <span className="text-slate-400">to</span>
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            className="rounded-lg border border-slate-300 px-2 py-1"
+            title="To Date"
+          />
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="rounded-lg border border-slate-300 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            Print / PDF
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+          {success}
+        </div>
+      )}
+
+      {tab === 'pnl' && pnl && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-xs text-slate-500">Total Income</div>
+              <div className="mt-1 text-2xl font-bold text-emerald-700">
+                ₹{pnl.totalIncome.toFixed(2)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-xs text-slate-500">Total Expenses</div>
+              <div className="mt-1 text-2xl font-bold text-rose-700">
+                ₹{pnl.totalExpense.toFixed(2)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-xs text-slate-500">Net Profit / Loss</div>
+              <div
+                className={`mt-1 text-2xl font-bold ${
+                  pnl.netProfit >= 0 ? 'text-blue-700' : 'text-rose-700'
+                }`}
+              >
+                ₹{pnl.netProfit.toFixed(2)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-800">Income Accounts</h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      'profit-and-loss',
+                      ['Section', 'Code', 'Account', 'Amount'],
+                      [
+                        ...pnl.incomeRows.map((r) => ['Income', r.code, r.name, r.amount]),
+                        ...pnl.expenseRows.map((r) => ['Expense', r.code, r.name, r.amount]),
+                        ['Summary', '', 'Net Profit', pnl.netProfit],
+                      ],
+                    )
+                  }
+                  className="text-xs font-semibold text-blue-600 hover:underline print:hidden"
+                >
+                  Export CSV
+                </button>
+              </div>
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-slate-100">
+                  {pnl.incomeRows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-2 text-slate-600">{r.code}</td>
+                      <td className="py-2 font-medium">{r.name}</td>
+                      <td className="py-2 text-right font-semibold">₹{r.amount.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                  {pnl.incomeRows.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-4 text-center text-xs text-slate-400">
+                        No income entries in selected range.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-3 text-sm font-bold text-slate-800">Expense Accounts</h3>
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-slate-100">
+                  {pnl.expenseRows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-2 text-slate-600">{r.code}</td>
+                      <td className="py-2 font-medium">{r.name}</td>
+                      <td className="py-2 text-right font-semibold">₹{r.amount.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                  {pnl.expenseRows.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-4 text-center text-xs text-slate-400">
+                        No expense entries in selected range.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'balance' && balanceSheet && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs">
+            <span>
+              Total Assets: <strong>₹{balanceSheet.totalAssets.toFixed(2)}</strong> • Liabilities +
+              Equity + Net Profit:{' '}
+              <strong>₹{balanceSheet.totalLiabilitiesAndEquity.toFixed(2)}</strong>
+            </span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 font-bold ${
+                balanceSheet.isBalanced
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {balanceSheet.isBalanced ? 'Balanced' : 'Difference Detected'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-3 text-sm font-bold text-slate-800">Assets</h3>
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-slate-100">
+                  {balanceSheet.assetRows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-2 text-slate-500">{r.code}</td>
+                      <td className="py-2 font-medium">{r.name}</td>
+                      <td className="py-2 text-right font-semibold">₹{r.amount.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-3 text-sm font-bold text-slate-800">Liabilities & Equity</h3>
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-slate-100">
+                  {balanceSheet.liabilityRows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-2 text-slate-500">{r.code}</td>
+                      <td className="py-2 font-medium">{r.name}</td>
+                      <td className="py-2 text-right font-semibold">₹{r.amount.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                  {balanceSheet.equityRows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-2 text-slate-500">{r.code}</td>
+                      <td className="py-2 font-medium">{r.name}</td>
+                      <td className="py-2 text-right font-semibold">₹{r.amount.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                  <tr className="bg-slate-50">
+                    <td className="py-2 text-slate-500">—</td>
+                    <td className="py-2 font-bold">Current Period Net Profit</td>
+                    <td className="py-2 text-right font-bold text-blue-700">
+                      ₹{balanceSheet.netProfit.toFixed(2)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'trial' && trial && (
+        <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 text-xs">
+            <span className="font-bold text-slate-800">
+              Trial Balance ({trial.isBalanced ? 'Matched' : 'Out of Balance'})
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsv(
+                  'trial-balance',
+                  ['Code', 'Account', 'Type', 'Debit', 'Credit'],
+                  trial.rows.map((r) => [r.code, r.name, r.type, r.debitBalance, r.creditBalance]),
+                )
+              }
+              className="font-semibold text-blue-600 hover:underline print:hidden"
+            >
+              Export CSV
+            </button>
+          </div>
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Code</th>
+                <th className="px-4 py-3">Account Name</th>
+                <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3 text-right">Debit ₹</th>
+                <th className="px-4 py-3 text-right">Credit ₹</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {trial.rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-4 py-2.5 text-slate-500">{r.code}</td>
+                  <td className="px-4 py-2.5 font-medium">{r.name}</td>
+                  <td className="px-4 py-2.5 text-xs">{r.type}</td>
+                  <td className="px-4 py-2.5 text-right">
+                    {r.debitBalance > 0 ? `₹${r.debitBalance.toFixed(2)}` : '—'}
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    {r.creditBalance > 0 ? `₹${r.creditBalance.toFixed(2)}` : '—'}
+                  </td>
+                </tr>
+              ))}
+              <tr className="bg-slate-50 font-bold">
+                <td colSpan={3} className="px-4 py-3 text-right">
+                  Total:
+                </td>
+                <td className="px-4 py-3 text-right">₹{trial.totalDebit.toFixed(2)}</td>
+                <td className="px-4 py-3 text-right">₹{trial.totalCredit.toFixed(2)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'cashbank' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setBookChoice('cash')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                  bookChoice === 'cash'
+                    ? 'bg-emerald-600 text-white'
+                    : 'border border-slate-300 bg-white text-slate-700'
+                }`}
+              >
+                Cash Book (1001) • ₹{(cashBook?.closingBalance ?? 0).toFixed(2)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBookChoice('bank')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                  bookChoice === 'bank'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-300 bg-white text-slate-700'
+                }`}
+              >
+                Bank Book (1002) • ₹{(bankBook?.closingBalance ?? 0).toFixed(2)}
+              </button>
+            </div>
+            {activeBook && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadCsv(
+                    `${bookChoice}-book`,
+                    ['Entry #', 'Date', 'Narration', 'Debit', 'Credit', 'Balance'],
+                    activeBook.entries.map((e) => [
+                      e.entryNumber,
+                      new Date(e.entryDate).toLocaleDateString('en-IN'),
+                      e.narration,
+                      e.debit,
+                      e.credit,
+                      e.runningBalance,
+                    ]),
+                  )
+                }
+                className="text-xs font-semibold text-blue-600 hover:underline print:hidden"
+              >
+                Export CSV
+              </button>
+            )}
+          </div>
+
+          {activeBook && <LedgerTable ledger={activeBook} />}
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <h3 className="mb-3 text-sm font-bold text-slate-800">Business Bank Accounts</h3>
+            {canManage && (
+              <form
+                onKeyDown={handleTallyEnter}
+                onSubmit={handleCreateBank}
+                className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-4"
+              >
+                <input
+                  required
+                  data-tally-field="true"
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  placeholder="Bank Name *"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <input
+                  required
+                  data-tally-field="true"
+                  value={bankAccNo}
+                  onChange={(e) => setBankAccNo(e.target.value)}
+                  placeholder="Account Number *"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <input
+                  data-tally-field="true"
+                  value={bankIfsc}
+                  onChange={(e) => setBankIfsc(e.target.value)}
+                  placeholder="IFSC Code"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  + Add Bank Account
+                </button>
+              </form>
+            )}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs">
+              {banks.map((b) => (
+                <div key={b.id} className="rounded-lg border border-slate-200 p-3">
+                  <div className="font-bold text-slate-900">{b.bankName}</div>
+                  <div className="text-slate-600">A/c: {b.accountNumber}</div>
+                  {b.ifscCode && <div className="text-slate-500">IFSC: {b.ifscCode}</div>}
+                </div>
+              ))}
+              {banks.length === 0 && (
+                <div className="text-slate-500">No bank accounts added yet.</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'ledger' && (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+              Select Account Ledger (Type to search)
+            </label>
+            <div className="max-w-md">
+              <TallyCombobox
+                options={accountOptions}
+                value={selectedAccountId}
+                onChange={setSelectedAccountId}
+                placeholder="Type account code or name..."
+              />
+            </div>
+          </div>
+          {accountLedger && <LedgerTable ledger={accountLedger} />}
+        </div>
+      )}
+
+      {tab === 'journals' && (
+        <div className="space-y-6">
+          {canManage && (
+            <form
+              onKeyDown={handleTallyEnter}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitJournal();
+              }}
+              className="rounded-xl border-2 border-slate-300 bg-white shadow-sm overflow-visible"
+            >
+              <div className="flex items-center justify-between rounded-t-lg bg-slate-800 px-4 py-2 text-xs text-white">
+                <span className="font-bold">MANUAL JOURNAL VOUCHER (F7)</span>
+                <span className="text-slate-300">Ctrl+S: Post Voucher</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
+                <input
+                  type="date"
+                  required
+                  data-tally-field="true"
+                  value={jvDate}
+                  onChange={(e) => setJvDate(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <input
+                  required
+                  data-tally-field="true"
+                  value={jvNarration}
+                  onChange={(e) => setJvNarration(e.target.value)}
+                  placeholder="Voucher Narration * (e.g. Owner Capital / Bank Deposit)"
+                  className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+
+              <table className="min-w-full divide-y divide-slate-200 text-xs">
+                <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2 w-24">Dr / Cr</th>
+                    <th className="px-3 py-2">Ledger Account</th>
+                    <th className="px-3 py-2 w-32 text-right">Amount ₹</th>
+                    <th className="px-3 py-2">Memo</th>
+                    <th className="px-2 py-2 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {jvLines.map((line, idx) => (
+                    <tr key={idx}>
+                      <td className="px-3 py-1.5">
+                        <select
+                          data-tally-field="true"
+                          value={line.side}
+                          onChange={(e) =>
+                            setJvLines((prev) => {
+                              const copy = [...prev];
+                              copy[idx] = { ...copy[idx], side: e.target.value as 'DR' | 'CR' };
+                              return copy;
+                            })
+                          }
+                          className="w-full rounded border border-slate-300 px-2 py-1 font-semibold"
+                        >
+                          <option value="DR">DR</option>
+                          <option value="CR">CR</option>
+                        </select>
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <TallyCombobox
+                          options={accountOptions}
+                          value={line.accountId}
+                          onChange={(val) =>
+                            setJvLines((prev) => {
+                              const copy = [...prev];
+                              copy[idx] = { ...copy[idx], accountId: val };
+                              return copy;
+                            })
+                          }
+                          placeholder="Type ledger name or code..."
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min={0}
+                          data-tally-field="true"
+                          value={line.amount}
+                          onChange={(e) =>
+                            setJvLines((prev) => {
+                              const copy = [...prev];
+                              copy[idx] = { ...copy[idx], amount: e.target.value };
+                              return copy;
+                            })
+                          }
+                          className="w-full rounded border border-slate-300 px-2 py-1 text-right"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          data-tally-field="true"
+                          value={line.memo}
+                          onChange={(e) =>
+                            setJvLines((prev) => {
+                              const copy = [...prev];
+                              copy[idx] = { ...copy[idx], memo: e.target.value };
+                              return copy;
+                            })
+                          }
+                          placeholder="Optional"
+                          className="w-full rounded border border-slate-300 px-2 py-1"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-right">
+                        {jvLines.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setJvLines((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="text-rose-600"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setJvLines((prev) => [
+                      ...prev,
+                      { accountId: '', side: 'CR', amount: '', memo: '' },
+                    ])
+                  }
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 font-semibold"
+                >
+                  + Add Line
+                </button>
+                <div className="flex items-center gap-4">
+                  <span>DR: ₹{jvTotals.dr.toFixed(2)}</span>
+                  <span>CR: ₹{jvTotals.cr.toFixed(2)}</span>
+                  <button
+                    type="submit"
+                    disabled={!jvTotals.balanced}
+                    className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
+                  >
+                    Post Voucher (Ctrl+S)
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Voucher #</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Narration & Entries</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {journals.map((j) => (
+                  <tr key={j.id}>
+                    <td className="px-4 py-3 font-medium">{j.entryNumber}</td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {new Date(j.entryDate).toLocaleDateString('en-IN')}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <div className="font-semibold text-slate-900">{j.narration}</div>
+                      <div className="mt-1 space-y-0.5 text-slate-600">
+                        {j.lines.map((l) => (
+                          <div key={l.id}>
+                            {l.account.code} {l.account.name}:{' '}
+                            {l.debit > 0 ? `DR ₹${l.debit.toFixed(2)}` : `CR ₹${l.credit.toFixed(2)}`}
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold">
+                      ₹{j.totalDebit.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'coa' && (
+        <div className="space-y-4">
+          {canManage && (
+            <form
+              onKeyDown={handleTallyEnter}
+              onSubmit={handleCreateAccount}
+              className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-4"
+            >
+              <input
+                required
+                data-tally-field="true"
+                value={newCode}
+                onChange={(e) => setNewCode(e.target.value)}
+                placeholder="Code (e.g. 5200) *"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              />
+              <input
+                required
+                data-tally-field="true"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Account Name *"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              />
+              <select
+                data-tally-field="true"
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as AccountType)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              >
+                {(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white"
+              >
+                + Add Ledger
+              </button>
+            </form>
+          )}
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Code</th>
+                  <th className="px-4 py-3">Ledger Name</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3 text-right">Total Debit</th>
+                  <th className="px-4 py-3 text-right">Total Credit</th>
+                  <th className="px-4 py-3 text-right">Closing</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {accounts.map((a) => (
+                  <tr key={a.id}>
+                    <td className="px-4 py-2.5 font-medium">{a.code}</td>
+                    <td className="px-4 py-2.5">{a.name}</td>
+                    <td className="px-4 py-2.5 text-xs">{a.type}</td>
+                    <td className="px-4 py-2.5 text-right">₹{a.totalDebit.toFixed(2)}</td>
+                    <td className="px-4 py-2.5 text-right">₹{a.totalCredit.toFixed(2)}</td>
+                    <td className="px-4 py-2.5 text-right font-semibold">
+                      ₹{Math.abs(a.balance).toFixed(2)} {a.balanceSide}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </ErpShell>
+  );
+}
+
+function LedgerTable({ ledger }: { ledger: LedgerRes }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+        <span className="font-bold text-slate-800">
+          {ledger.account.code} — {ledger.account.name}
+        </span>
+        <span>
+          Opening: <strong>₹{ledger.openingBalance.toFixed(2)}</strong> • Closing:{' '}
+          <strong className="text-blue-700">₹{ledger.closingBalance.toFixed(2)}</strong>
+        </span>
+      </div>
+      <table className="min-w-full divide-y divide-slate-200 text-sm">
+        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+          <tr>
+            <th className="px-4 py-2.5">Date</th>
+            <th className="px-4 py-2.5">Voucher #</th>
+            <th className="px-4 py-2.5">Particulars / Narration</th>
+            <th className="px-4 py-2.5 text-right">Debit</th>
+            <th className="px-4 py-2.5 text-right">Credit</th>
+            <th className="px-4 py-2.5 text-right">Balance</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {ledger.entries.map((e) => (
+            <tr key={e.id}>
+              <td className="px-4 py-2.5 text-xs text-slate-600">
+                {new Date(e.entryDate).toLocaleDateString('en-IN')}
+              </td>
+              <td className="px-4 py-2.5 font-medium">{e.entryNumber}</td>
+              <td className="px-4 py-2.5 text-xs text-slate-700">{e.narration ?? '—'}</td>
+              <td className="px-4 py-2.5 text-right text-emerald-700">
+                {e.debit > 0 ? `₹${e.debit.toFixed(2)}` : '—'}
+              </td>
+              <td className="px-4 py-2.5 text-right text-rose-700">
+                {e.credit > 0 ? `₹${e.credit.toFixed(2)}` : '—'}
+              </td>
+              <td className="px-4 py-2.5 text-right font-semibold">
+                ₹{e.runningBalance.toFixed(2)}
+              </td>
+            </tr>
+          ))}
+          {ledger.entries.length === 0 && (
+            <tr>
+              <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                No ledger entries for this period.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -1,0 +1,96 @@
+import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PassportStrategy } from '@nestjs/passport';
+import { ExtractJwt, Strategy } from 'passport-jwt';
+import type { PermissionCode, UserRoleCode } from '@dgyard/shared';
+import { isDbConnectivityError, PrismaService } from '../prisma/prisma.service';
+import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+
+export interface JwtPayload {
+  sub: string; // profileId
+  memberId: string;
+  businessId: string;
+}
+
+@Injectable()
+export class JwtStrategy extends PassportStrategy(Strategy) {
+  private readonly inFlight = new Map<string, Promise<AuthenticatedUser>>();
+
+  constructor(
+    configService: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
+    const secret = configService.get<string>('JWT_ACCESS_SECRET');
+    if (!secret) {
+      throw new Error('JWT_ACCESS_SECRET must be configured');
+    }
+    super({
+      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      ignoreExpiration: false,
+      secretOrKey: secret,
+    });
+  }
+
+  async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
+    const inflightKey = `${payload.memberId}:${payload.businessId}`;
+    const existing = this.inFlight.get(inflightKey);
+    if (existing) return existing;
+
+    const promise = this.loadAuthenticatedUser(payload).finally(() => {
+      this.inFlight.delete(inflightKey);
+    });
+    this.inFlight.set(inflightKey, promise);
+    return promise;
+  }
+
+  private async loadAuthenticatedUser(payload: JwtPayload): Promise<AuthenticatedUser> {
+    let member;
+    try {
+      member = await this.prisma.businessMember.findUnique({
+        where: { id: payload.memberId },
+        include: {
+          profile: true,
+          role: {
+            include: {
+              rolePermissions: {
+                include: { permission: true },
+              },
+            },
+          },
+        },
+      });
+    } catch (err) {
+      if (isDbConnectivityError(err)) {
+        throw new ServiceUnavailableException(
+          'Database temporarily unreachable. Check internet connection and retry.',
+        );
+      }
+      throw err;
+    }
+
+    if (
+      !member ||
+      !member.isActive ||
+      !member.profile.isActive ||
+      member.businessId !== payload.businessId
+    ) {
+      throw new UnauthorizedException('Account is inactive or access revoked');
+    }
+
+    const permissions = member.role.rolePermissions.map(
+      (rp) => rp.permission.code as PermissionCode,
+    );
+
+    return {
+      profileId: member.profileId,
+      memberId: member.id,
+      businessId: member.businessId,
+      branchId: member.branchId,
+      godownId: member.godownId,
+      roleCode: member.role.code as UserRoleCode,
+      fullName: member.profile.fullName,
+      mobile: member.profile.mobile,
+      permissions,
+    };
+  }
+}

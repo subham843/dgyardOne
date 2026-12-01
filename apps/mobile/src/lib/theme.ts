@@ -1,0 +1,110 @@
+import { StyleSheet } from 'react-native';
+
+export const COLORS = {
+  bg: '#f8fafc',
+  card: '#ffffff',
+  border: '#e2e8f0',
+  text: '#0f172a',
+  muted: '#64748b',
+  primary: '#1d4ed8',
+  primarySoft: '#eff6ff',
+  emerald: '#047857',
+  emeraldSoft: '#ecfdf5',
+  amber: '#b45309',
+  amberSoft: '#fffbeb',
+  rose: '#be123c',
+  roseSoft: '#fff1f2',
+  dark: '#1e293b',
+};
+
+export const commonStyles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  content: {
+    padding: 14,
+    paddingBottom: 28,
+    gap: 12,
+  },
+  card: {
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 8,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.muted,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    color: COLORS.text,
+  },
+  primaryBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+  },
+  primaryBtnText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  outlineBtn: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#ffffff',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  outlineBtnText: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  errorBanner: {
+    backgroundColor: COLORS.roseSoft,
+    borderColor: '#fecdd3',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+  },
+  errorText: {
+    color: COLORS.rose,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  successBanner: {
+    backgroundColor: COLORS.emeraldSoft,
+    borderColor: '#a7f3d0',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+  },
+  successText: {
+    color: COLORS.emerald,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+});

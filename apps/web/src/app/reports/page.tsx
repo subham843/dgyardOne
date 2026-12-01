@@ -1,0 +1,433 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { PERMISSIONS } from '@dgyard/shared';
+import { ErpShell } from '@/components/erp-shell';
+import { apiFetch } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-context';
+import { downloadCsv } from '@/lib/export-utils';
+
+type ReportTab = 'sales' | 'gst' | 'inventory' | 'orders' | 'collections' | 'staff';
+
+const todayStr = () => new Date().toISOString().slice(0, 10);
+const monthStartStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+};
+
+export default function ReportsPage() {
+  const { user } = useAuth();
+  const perms = user?.permissions ?? [];
+
+  const availableTabs: Array<{ key: ReportTab; label: string }> = [
+    ...(perms.includes(PERMISSIONS.REPORTS_SALES)
+      ? [
+          { key: 'sales' as const, label: 'Sales & Returns' },
+          { key: 'orders' as const, label: 'Orders Register' },
+        ]
+      : []),
+    ...(perms.includes(PERMISSIONS.REPORTS_FINANCIAL)
+      ? [{ key: 'gst' as const, label: 'GST Summary' }]
+      : []),
+    ...(perms.includes(PERMISSIONS.REPORTS_INVENTORY)
+      ? [{ key: 'inventory' as const, label: 'Stock & Expiry' }]
+      : []),
+    ...(perms.includes(PERMISSIONS.REPORTS_FINANCIAL) ||
+    perms.includes(PERMISSIONS.REPORTS_SALES)
+      ? [{ key: 'collections' as const, label: 'Collections & Dues' }]
+      : []),
+    ...(perms.includes(PERMISSIONS.REPORTS_STAFF)
+      ? [{ key: 'staff' as const, label: 'Staff Performance' }]
+      : []),
+  ];
+
+  const [tab, setTab] = useState<ReportTab>(availableTabs[0]?.key ?? 'sales');
+  const [from, setFrom] = useState(monthStartStr());
+  const [to, setTo] = useState(todayStr());
+  const [payload, setPayload] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadReport = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const qs = new URLSearchParams();
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      const url =
+        tab === 'inventory'
+          ? '/reports/inventory'
+          : `/reports/${tab}${qs.toString() ? `?${qs.toString()}` : ''}`;
+      const res = await apiFetch(url);
+      setPayload(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load report');
+    } finally {
+      setLoading(false);
+    }
+  }, [tab, from, to]);
+
+  useEffect(() => {
+    void loadReport();
+  }, [loadReport]);
+
+  function exportActiveCsv() {
+    if (!payload) return;
+    if (tab === 'sales') {
+      downloadCsv(
+        `sales-report-${from}-to-${to}`,
+        ['Invoice #', 'Date', 'Dealer', 'GST?', 'Taxable', 'GST', 'Total', 'Paid', 'Status'],
+        (payload.invoices ?? []).map((i: any) => [
+          i.invoiceNumber,
+          new Date(i.invoiceDate).toLocaleDateString('en-IN'),
+          i.dealerShop,
+          i.isGstInvoice ? 'GST' : 'Non-GST',
+          i.subtotal,
+          i.taxAmount,
+          i.totalAmount,
+          i.paidAmount,
+          i.status,
+        ]),
+      );
+    } else if (tab === 'gst') {
+      downloadCsv(
+        `gst-report-${from}-to-${to}`,
+        ['Type', 'Doc #', 'Date', 'Party', 'GSTIN', 'Taxable', 'GST', 'Total'],
+        [
+          ...(payload.salesInvoices ?? []).map((s: any) => [
+            'Output Sales',
+            s.invoiceNumber,
+            new Date(s.invoiceDate).toLocaleDateString('en-IN'),
+            s.party,
+            s.gstin,
+            s.taxable,
+            s.gstAmount,
+            s.totalAmount,
+          ]),
+          ...(payload.purchaseBills ?? []).map((b: any) => [
+            'Input Purchase',
+            b.billNumber,
+            new Date(b.purchaseDate).toLocaleDateString('en-IN'),
+            b.party,
+            b.gstin,
+            b.taxable,
+            b.gstAmount,
+            b.totalAmount,
+          ]),
+        ],
+      );
+    } else if (tab === 'inventory') {
+      downloadCsv(
+        `inventory-valuation-${todayStr()}`,
+        ['SKU', 'Product', 'Brand', 'Stock Qty', 'Min Stock', 'Purchase Val', 'Sell Val', 'Damaged', 'Expired'],
+        (payload.products ?? []).map((p: any) => [
+          p.sku,
+          p.name,
+          p.brand,
+          p.currentStock,
+          p.minStockLevel,
+          p.purchaseValue,
+          p.sellingValue,
+          p.damagedQty,
+          p.expiredQty,
+        ]),
+      );
+    } else if (tab === 'orders') {
+      downloadCsv(
+        `orders-report-${from}-to-${to}`,
+        ['Order #', 'Date', 'Source', 'Status', 'Dealer', 'Booked By', 'Qty', 'Total'],
+        (payload.orders ?? []).map((o: any) => [
+          o.orderNumber,
+          new Date(o.orderDate).toLocaleDateString('en-IN'),
+          o.orderSource,
+          o.status,
+          o.dealerShop,
+          o.bookedBy,
+          o.totalQty,
+          o.totalAmount,
+        ]),
+      );
+    } else if (tab === 'collections') {
+      downloadCsv(
+        `collections-report-${from}-to-${to}`,
+        ['Receipt #', 'Date', 'Mode', 'Cheque Status', 'Dealer', 'Collected By', 'Amount'],
+        (payload.payments ?? []).map((p: any) => [
+          p.receiptNumber,
+          new Date(p.paymentDate).toLocaleDateString('en-IN'),
+          p.paymentMode,
+          p.chequeStatus ?? '',
+          p.dealerShop,
+          p.collectedBy,
+          p.amount,
+        ]),
+      );
+    } else if (tab === 'staff') {
+      downloadCsv(
+        `staff-performance-${from}-to-${to}`,
+        ['Name', 'Mobile', 'Role', 'Present Days', 'Late Days', 'Visits', 'Orders', 'Order Val', 'Collected'],
+        (payload ?? []).map((s: any) => [
+          s.fullName,
+          s.mobile,
+          s.role,
+          s.presentDays,
+          s.lateDays,
+          s.visitsCount,
+          s.ordersCount,
+          s.orderValue,
+          s.collectedAmount,
+        ]),
+      );
+    }
+  }
+
+  return (
+    <ErpShell
+      title="Business Reports & CSV / Print Exports"
+      subtitle="Sales, GST, Inventory & Expiry, Orders, Collections, and Staff Performance reports"
+    >
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 print:hidden">
+        <div className="flex flex-wrap gap-1.5">
+          {availableTabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => {
+                setPayload(null);
+                setTab(t.key);
+              }}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                tab === t.key ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {tab !== 'inventory' && (
+            <>
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+                className="rounded-lg border border-slate-300 px-2 py-1"
+              />
+              <span>to</span>
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+                className="rounded-lg border border-slate-300 px-2 py-1"
+              />
+            </>
+          )}
+          <button
+            type="button"
+            onClick={exportActiveCsv}
+            className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+          >
+            Download Excel (CSV)
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            Print / PDF
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+      {loading && <div className="text-sm text-slate-500">Generating report...</div>}
+
+      {!loading && payload && tab === 'sales' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <Kpi label="Invoices" value={String(payload.summary?.invoiceCount ?? 0)} />
+            <Kpi label="Gross Sales" value={`₹${(payload.summary?.grossSales ?? 0).toFixed(2)}`} />
+            <Kpi label="Total GST" value={`₹${(payload.summary?.totalTax ?? 0).toFixed(2)}`} />
+            <Kpi label="Returns" value={`₹${(payload.summary?.totalReturns ?? 0).toFixed(2)}`} />
+            <Kpi label="Net Sales" value={`₹${(payload.summary?.netSales ?? 0).toFixed(2)}`} />
+          </div>
+          <SimpleTable
+            headers={['Invoice #', 'Date', 'Dealer', 'GST?', 'Taxable', 'GST', 'Total', 'Status']}
+            rows={(payload.invoices ?? []).map((i: any) => [
+              i.invoiceNumber,
+              new Date(i.invoiceDate).toLocaleDateString('en-IN'),
+              i.dealerShop,
+              i.isGstInvoice ? 'GST' : 'Non-GST',
+              `₹${i.subtotal.toFixed(2)}`,
+              `₹${i.taxAmount.toFixed(2)}`,
+              `₹${i.totalAmount.toFixed(2)}`,
+              i.status,
+            ])}
+          />
+        </div>
+      )}
+
+      {!loading && payload && tab === 'gst' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Kpi label="Output GST (Net)" value={`₹${(payload.summary?.outputGst ?? 0).toFixed(2)}`} />
+            <Kpi label="Input GST (Net)" value={`₹${(payload.summary?.inputGst ?? 0).toFixed(2)}`} />
+            <Kpi label="Sales Tax Reduced (CN)" value={`₹${(payload.summary?.salesReturnGstReduced ?? 0).toFixed(2)}`} />
+            <Kpi label="Net GST Liability" value={`₹${(payload.summary?.netGstPayable ?? 0).toFixed(2)}`} />
+          </div>
+          <SimpleTable
+            headers={['Sales Inv #', 'Date', 'Dealer', 'GSTIN', 'Taxable', 'Output GST', 'Total']}
+            rows={(payload.salesInvoices ?? []).map((s: any) => [
+              s.invoiceNumber,
+              new Date(s.invoiceDate).toLocaleDateString('en-IN'),
+              s.party,
+              s.gstin,
+              `₹${s.taxable.toFixed(2)}`,
+              `₹${s.gstAmount.toFixed(2)}`,
+              `₹${s.totalAmount.toFixed(2)}`,
+            ])}
+          />
+        </div>
+      )}
+
+      {!loading && payload && tab === 'inventory' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <Kpi label="Active SKUs" value={String(payload.summary?.skuCount ?? 0)} />
+            <Kpi label="Total Units" value={String(payload.summary?.totalUnits ?? 0)} />
+            <Kpi label="Stock Purchase Val" value={`₹${(payload.summary?.totalPurchaseValue ?? 0).toFixed(2)}`} />
+            <Kpi label="Low Stock SKUs" value={String(payload.summary?.lowStockCount ?? 0)} />
+            <Kpi label="Expiry Alerts" value={String(payload.summary?.expiryAlertsCount ?? 0)} />
+          </div>
+          <SimpleTable
+            headers={['SKU', 'Product', 'Brand', 'Stock', 'Min', 'Purchase Val', 'Damaged', 'Expired']}
+            rows={(payload.products ?? []).map((p: any) => [
+              p.sku,
+              p.name,
+              p.brand,
+              String(p.currentStock),
+              String(p.minStockLevel),
+              `₹${p.purchaseValue.toFixed(2)}`,
+              String(p.damagedQty),
+              String(p.expiredQty),
+            ])}
+          />
+        </div>
+      )}
+
+      {!loading && payload && tab === 'orders' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Kpi label="Total Orders" value={String(payload.totalOrders ?? 0)} />
+            <Kpi label="Orders Value" value={`₹${(payload.totalAmount ?? 0).toFixed(2)}`} />
+            <Kpi label="Phone Orders" value={String(payload.bySource?.PHONE?.count ?? 0)} />
+            <Kpi label="Market Orders" value={String(payload.bySource?.MARKET_VISIT?.count ?? 0)} />
+          </div>
+          <SimpleTable
+            headers={['Order #', 'Date', 'Source', 'Dealer', 'Booked By', 'Qty', 'Amount', 'Status']}
+            rows={(payload.orders ?? []).map((o: any) => [
+              o.orderNumber,
+              new Date(o.orderDate).toLocaleDateString('en-IN'),
+              o.orderSource,
+              o.dealerShop,
+              o.bookedBy,
+              String(o.totalQty),
+              `₹${o.totalAmount.toFixed(2)}`,
+              o.status,
+            ])}
+          />
+        </div>
+      )}
+
+      {!loading && payload && tab === 'collections' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Kpi label="Collected (Range)" value={`₹${(payload.totalCollected ?? 0).toFixed(2)}`} />
+            <Kpi label="Total Dealer Dues" value={`₹${(payload.totalOutstanding ?? 0).toFixed(2)}`} />
+            <Kpi label="Pending Cheques" value={String(payload.chequeCounts?.PENDING ?? 0)} />
+            <Kpi label="Cleared Cheques" value={String(payload.chequeCounts?.CLEARED ?? 0)} />
+          </div>
+          <SimpleTable
+            headers={['Receipt #', 'Date', 'Dealer', 'Mode', 'Cheque Status', 'Collected By', 'Amount']}
+            rows={(payload.payments ?? []).map((p: any) => [
+              p.receiptNumber,
+              new Date(p.paymentDate).toLocaleDateString('en-IN'),
+              p.dealerShop,
+              p.paymentMode,
+              p.chequeStatus ?? '—',
+              p.collectedBy,
+              `₹${p.amount.toFixed(2)}`,
+            ])}
+          />
+        </div>
+      )}
+
+      {!loading && Array.isArray(payload) && tab === 'staff' && (
+        <SimpleTable
+          headers={['Staff Name', 'Mobile', 'Role', 'Present', 'Late', 'Visits', 'Orders', 'Order Val', 'Collected']}
+          rows={payload.map((s: any) => [
+            s.fullName,
+            s.mobile,
+            s.role,
+            String(s.presentDays),
+            String(s.lateDays),
+            String(s.visitsCount),
+            String(s.ordersCount),
+            `₹${s.orderValue.toFixed(2)}`,
+            `₹${s.collectedAmount.toFixed(2)}`,
+          ])}
+        />
+      )}
+    </ErpShell>
+  );
+}
+
+function Kpi({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="text-[11px] font-medium text-slate-500">{label}</div>
+      <div className="mt-1 text-lg font-bold text-slate-900">{value}</div>
+    </div>
+  );
+}
+
+function SimpleTable({ headers, rows }: { headers: string[]; rows: string[][] }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <table className="min-w-full divide-y divide-slate-200 text-xs">
+        <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
+          <tr>
+            {headers.map((h) => (
+              <th key={h} className="px-3 py-2.5">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {rows.map((row, idx) => (
+            <tr key={idx} className="hover:bg-slate-50">
+              {row.map((cell, cIdx) => (
+                <td key={cIdx} className="px-3 py-2 text-slate-800">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={headers.length} className="px-4 py-6 text-center text-slate-500">
+                No records found for selected period.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}

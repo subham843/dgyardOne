@@ -1,0 +1,122 @@
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { ATTENDANCE_STATUSES, hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
+import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { AttendanceService } from './attendance.service';
+
+const checkInSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  accuracy: z.number().nonnegative().optional(),
+  deviceInfo: z.string().max(200).optional(),
+  photoBase64: z.string().optional(),
+});
+
+const checkOutSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  accuracy: z.number().nonnegative().optional(),
+  photoBase64: z.string().optional(),
+});
+
+const correctSchema = z.object({
+  status: z.enum(ATTENDANCE_STATUSES),
+  correctionReason: z.string().min(3).max(300),
+});
+
+const holdSchema = z.object({
+  holdForAudit: z.boolean(),
+});
+
+@Controller('attendance')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+export class AttendanceController {
+  constructor(private readonly attendanceService: AttendanceService) {}
+
+  @Post('check-in')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_SELF)
+  checkIn(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(checkInSchema)) body: z.infer<typeof checkInSchema>,
+  ) {
+    return this.attendanceService.checkIn(user, body);
+  }
+
+  @Post('check-out')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_SELF)
+  checkOut(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(checkOutSchema)) body: z.infer<typeof checkOutSchema>,
+  ) {
+    return this.attendanceService.checkOut(user, body);
+  }
+
+  @Get('dashboard')
+  getDashboard(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('date') date?: string,
+  ) {
+    if (
+      !hasAnyPermission(user.permissions, [
+        PERMISSIONS.ATTENDANCE_VIEW_ALL,
+        PERMISSIONS.ATTENDANCE_SELF,
+      ])
+    ) {
+      throw new ForbiddenException('Insufficient permissions to view attendance');
+    }
+    return this.attendanceService.getDashboard(user, date);
+  }
+
+  @Patch(':id/correct')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_CORRECT)
+  correct(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(correctSchema)) body: z.infer<typeof correctSchema>,
+  ) {
+    return this.attendanceService.correctAttendance(user, id, body);
+  }
+
+  @Patch('photos/:photoId/hold')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_CORRECT)
+  setHold(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('photoId') photoId: string,
+    @Body(new ZodValidationPipe(holdSchema)) body: z.infer<typeof holdSchema>,
+  ) {
+    return this.attendanceService.setPhotoAuditHold(user, photoId, body.holdForAudit);
+  }
+
+  @Get('photos/:photoId/file')
+  async getPhotoFile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('photoId') photoId: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.attendanceService.getPhotoFile(user, photoId);
+    res.setHeader('Content-Type', file.mimeType);
+    res.send(file.bytes);
+  }
+
+  @Post('photos/purge-expired')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  purgeExpired() {
+    return this.attendanceService.runRetentionPurgeNow();
+  }
+}
