@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   PERMISSIONS,
   WEB_SIDEBAR_GROUPS,
@@ -357,13 +358,20 @@ export function ErpShell({
                       key={item.key}
                       href={item.href}
                       onClick={() => setMobileOpen(false)}
-                      className={`group flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-all duration-150 ${
+                      className={`group relative flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-colors duration-150 ${
                         active
-                          ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20'
+                          ? 'text-white'
                           : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
                       }`}
                     >
-                      <span className="flex items-center gap-2.5 min-w-0">
+                      {active && (
+                        <motion.span
+                          layoutId="web-sidebar-active-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 shadow-md shadow-indigo-500/20"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
                         <span
                           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
                             active
@@ -375,7 +383,7 @@ export function ErpShell({
                         </span>
                         <span className="truncate">{item.label}</span>
                       </span>
-                      {active && <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-80" />}
+                      {active && <ChevronRight className="relative z-10 h-3.5 w-3.5 shrink-0 opacity-80" />}
                     </Link>
                   );
                 })}
@@ -423,15 +431,31 @@ export function ErpShell({
         {navContent}
       </aside>
 
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex print:hidden lg:hidden">
-          <div className="w-68 max-w-[82vw] animate-ios-scale-in">{navContent}</div>
-          <div
-            className="flex-1 bg-slate-900/35 backdrop-blur-sm"
-            onClick={() => setMobileOpen(false)}
-          />
-        </div>
-      )}
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 flex print:hidden lg:hidden"
+          >
+            <motion.div
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+              className="w-68 max-w-[82vw]"
+            >
+              {navContent}
+            </motion.div>
+            <div
+              className="flex-1 bg-slate-900/35 backdrop-blur-sm"
+              onClick={() => setMobileOpen(false)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200/70 bg-white/75 px-4 py-3 backdrop-blur-xl print:hidden sm:px-6">
@@ -499,75 +523,83 @@ export function ErpShell({
                 )}
               </button>
 
-              {bellOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setBellOpen(false)}
-                    aria-hidden="true"
-                  />
-                  <div className="absolute right-0 top-11 z-50 w-80 sm:w-96 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-ios-scale-in">
-                    <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
-                      <div>
-                        <div className="text-xs font-bold text-slate-900">Notifications</div>
-                        <div className="text-[11px] text-slate-500">
-                          {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
-                        </div>
-                      </div>
-                      {unreadCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => void markAllNotificationsRead()}
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50"
-                        >
-                          Mark all read
-                        </button>
-                      )}
-                    </div>
-                    <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
-                      {notifications.length === 0 ? (
-                        <div className="px-4 py-8 text-center text-xs text-slate-500">
-                          No activity notifications yet.
-                        </div>
-                      ) : (
-                        notifications.slice(0, 12).map((n) => (
-                          <div
-                            key={n.id}
-                            onClick={() => {
-                              if (!n.readAt) void markNotificationRead(n.id);
-                            }}
-                            className={`cursor-pointer px-4 py-2.5 transition-colors hover:bg-slate-50 ${
-                              n.readAt ? 'bg-white' : 'bg-indigo-50/45'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="text-xs font-semibold text-slate-900">{n.title}</div>
-                              {!n.readAt && (
-                                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-indigo-600" />
-                              )}
-                            </div>
-                            <div className="mt-0.5 text-[11px] leading-snug text-slate-600">
-                              {n.body}
-                            </div>
-                            <div className="mt-1 text-[10px] text-slate-400">
-                              {new Date(n.createdAt).toLocaleString('en-IN')}
-                            </div>
+              <AnimatePresence>
+                {bellOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setBellOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.96, y: -6 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96, y: -6 }}
+                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      className="absolute right-0 top-11 z-50 w-80 sm:w-96 origin-top-right overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-xl"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">Notifications</div>
+                          <div className="text-[11px] text-slate-500">
+                            {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
                           </div>
-                        ))
-                      )}
-                    </div>
-                    <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-center">
-                      <Link
-                        href="/notifications"
-                        onClick={() => setBellOpen(false)}
-                        className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
-                      >
-                        View all notifications →
-                      </Link>
-                    </div>
-                  </div>
-                </>
-              )}
+                        </div>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void markAllNotificationsRead()}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50"
+                          >
+                            Mark all read
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+                        {notifications.length === 0 ? (
+                          <div className="px-4 py-8 text-center text-xs text-slate-500">
+                            No activity notifications yet.
+                          </div>
+                        ) : (
+                          notifications.slice(0, 12).map((n) => (
+                            <div
+                              key={n.id}
+                              onClick={() => {
+                                if (!n.readAt) void markNotificationRead(n.id);
+                              }}
+                              className={`cursor-pointer px-4 py-2.5 transition-colors hover:bg-slate-50 ${
+                                n.readAt ? 'bg-white' : 'bg-indigo-50/45'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="text-xs font-semibold text-slate-900">{n.title}</div>
+                                {!n.readAt && (
+                                  <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-indigo-600" />
+                                )}
+                              </div>
+                              <div className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                                {n.body}
+                              </div>
+                              <div className="mt-1 text-[10px] text-slate-400">
+                                {new Date(n.createdAt).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                      <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-center">
+                        <Link
+                          href="/notifications"
+                          onClick={() => setBellOpen(false)}
+                          className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                        >
+                          View all notifications →
+                        </Link>
+                      </div>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
             </div>
 
             <div className="flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/90 p-1 pl-2.5 text-xs shadow-sm">
@@ -620,20 +652,35 @@ export function ErpShell({
           </div>
         </header>
 
-        <main className="erp-content flex-1 p-4 sm:p-6 lg:p-7 animate-ios-fade-up print:p-0">
+        <motion.main
+          key={pathname}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          className="erp-content flex-1 p-4 sm:p-6 lg:p-7 print:p-0"
+        >
           {children}
-        </main>
+        </motion.main>
       </div>
 
-      {paletteOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-20 backdrop-blur-sm"
-          onClick={() => setPaletteOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-ios-scale-in"
-            onClick={(e) => e.stopPropagation()}
+      <AnimatePresence>
+        {paletteOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-20 backdrop-blur-sm"
+            onClick={() => setPaletteOpen(false)}
           >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: -8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: -6 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3">
               <Search className="h-4 w-4 text-indigo-600" />
               <input
@@ -683,13 +730,29 @@ export function ErpShell({
                   );
                 })}
             </div>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        </motion.div>
+        )}
+      </AnimatePresence>
 
-      {syncModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-md">
-          <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-white/70 bg-white/95 shadow-2xl animate-ios-scale-in">
+      <AnimatePresence>
+        {syncModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-md"
+            onClick={() => setSyncModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 6 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg overflow-hidden rounded-3xl border border-white/70 bg-white/95 shadow-2xl backdrop-blur-xl"
+            >
             <div className="flex items-center justify-between bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-5 py-3.5 text-xs text-white">
               <div className="flex items-center gap-2">
                 <RefreshCw className={`h-4 w-4 text-indigo-300 ${syncing ? 'animate-spin' : ''}`} />
@@ -843,9 +906,10 @@ export function ErpShell({
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

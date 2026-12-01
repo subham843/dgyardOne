@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   BackHandler,
   Dimensions,
   Platform,
@@ -13,6 +12,7 @@ import {
 } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import * as Location from 'expo-location';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   PERMISSIONS,
   hasAnyPermission,
@@ -21,6 +21,12 @@ import {
   type StaffAttendancePhase,
 } from '@dgyard/shared';
 import { AttendancePromptModal } from './src/components/AttendancePromptModal';
+import {
+  LottieLoader,
+  LottieSuccessBanner,
+  PressableScale,
+  ScreenEnterView,
+} from './src/components/MotionMobile';
 import {
   OFFLINE_MOBILE_TOKEN,
   clearStoredSession,
@@ -132,6 +138,9 @@ export default function App() {
   });
   const [syncing, setSyncing] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [lottieSuccess, setLottieSuccess] = useState<{ title: string; subtitle?: string } | null>(
+    null,
+  );
   const syncInFlight = useRef(false);
 
   const refreshUnreadNotifications = useCallback(
@@ -428,28 +437,35 @@ export default function App() {
 
   if (booting) {
     return (
-      <SafeAreaView style={styles.center}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-      </SafeAreaView>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <SafeAreaView style={styles.center}>
+          <LottieLoader size={56} />
+          <Text style={{ marginTop: 10, fontSize: 12, fontWeight: '700', color: COLORS.muted }}>
+            D.G.Yard One
+          </Text>
+        </SafeAreaView>
+      </GestureHandlerRootView>
     );
   }
 
   if (!user) {
     return (
-      <SafeAreaView style={styles.root}>
-        <StatusBar barStyle="dark-content" />
-        <LoginScreen
-          onLoggedIn={(u) => {
-            historyRef.current = [];
-            checkInDismissedRef.current = false;
-            checkOutShownRef.current = false;
-            setUser(u);
-            setActiveModule('home');
-            void refreshSyncMeta();
-            void refreshAttendanceGate(u, true);
-          }}
-        />
-      </SafeAreaView>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <SafeAreaView style={styles.root}>
+          <StatusBar barStyle="dark-content" />
+          <LoginScreen
+            onLoggedIn={(u) => {
+              historyRef.current = [];
+              checkInDismissedRef.current = false;
+              checkOutShownRef.current = false;
+              setUser(u);
+              setActiveModule('home');
+              void refreshSyncMeta();
+              void refreshAttendanceGate(u, true);
+            }}
+          />
+        </SafeAreaView>
+      </GestureHandlerRootView>
     );
   }
 
@@ -485,7 +501,8 @@ export default function App() {
   const canGoBack = isSubModule || activeModule !== 'home';
 
   return (
-    <SafeAreaView style={styles.root}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaView style={styles.root}>
       <StatusBar barStyle="dark-content" />
 
       {/* iOS Top Navigation Header with Android Status Bar Inset */}
@@ -563,7 +580,7 @@ export default function App() {
       </View>
 
       {/* Main Content Area */}
-      <View style={styles.body}>
+      <ScreenEnterView screenKey={activeModule} style={styles.body}>
         {activeModule === 'home' && (
           <HomeScreen
             user={user}
@@ -670,7 +687,7 @@ export default function App() {
             onLogout={handleLogout}
           />
         )}
-      </View>
+      </ScreenEnterView>
 
       {attModalMode && (
         <AttendancePromptModal
@@ -683,6 +700,10 @@ export default function App() {
             setAttModalMode(null);
             await refreshSyncMeta();
             await refreshAttendanceGate(user, false);
+            setLottieSuccess({
+              title: doneType === 'CHECK_IN' ? 'Duty Check-In Recorded' : 'Duty Check-Out Recorded',
+              subtitle: `Saved for ${user.fullName}`,
+            });
             if (doneType === 'CHECK_IN') {
               setActiveModule('home');
             }
@@ -699,6 +720,13 @@ export default function App() {
         />
       )}
 
+      <LottieSuccessBanner
+        visible={lottieSuccess !== null}
+        title={lottieSuccess?.title ?? ''}
+        subtitle={lottieSuccess?.subtitle}
+        onDone={() => setLottieSuccess(null)}
+      />
+
       {exitToast && (
         <View style={styles.toastWrap}>
           <Text style={styles.toastTxt}>Press Back again to exit D.G.Yard One</Text>
@@ -712,9 +740,8 @@ export default function App() {
             const active =
               activeModule === tab.key || (tab.key === 'apps' && isSubModule);
             return (
-              <TouchableOpacity
+              <PressableScale
                 key={tab.key}
-                activeOpacity={0.8}
                 onPress={() => navigateTo(tab.key)}
                 style={[styles.dockItem, active && styles.dockItemActive]}
               >
@@ -727,12 +754,13 @@ export default function App() {
                 >
                   {tab.label}
                 </Text>
-              </TouchableOpacity>
+              </PressableScale>
             );
           })}
         </View>
       </View>
     </SafeAreaView>
+    </GestureHandlerRootView>
   );
 }
 

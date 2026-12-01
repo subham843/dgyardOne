@@ -9,6 +9,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { PERMISSIONS, hasAnyPermission, type StaffAttendancePhase } from '@dgyard/shared';
 import {
   KpiMetricCard,
@@ -16,6 +22,7 @@ import {
   SegmentedControl,
   StatusPill,
 } from '../components/IosUi';
+import { PressableScale, SkeletonPulseCard } from '../components/MotionMobile';
 import { mobileApiFetch } from '../lib/api';
 import {
   getCachedBusinessProfile,
@@ -46,6 +53,23 @@ interface DashboardSummary {
     pendingOrdersCount: number;
     pendingDeliveriesCount: number;
   };
+  trend?: Array<{ date: string; label: string; sales: number; collections: number }>;
+}
+
+function AnimatedMiniBar({ pct, color }: { pct: number; color: string }) {
+  const reduced = useReducedMotion();
+  const h = useSharedValue(reduced ? pct : 6);
+
+  useEffect(() => {
+    h.value = reduced ? pct : withTiming(pct, { duration: 420 });
+  }, [pct, reduced, h]);
+
+  const barStyle = useAnimatedStyle(() => ({
+    height: `${h.value}%`,
+    backgroundColor: color,
+  }));
+
+  return <Animated.View style={[styles.trendBar, barStyle]} />;
 }
 
 export function HomeScreen({
@@ -308,64 +332,106 @@ export function HomeScreen({
       />
 
       {/* Executive KPI Grid */}
-      <View style={styles.kpiGrid}>
-        <KpiMetricCard
-          label="Total Sales"
-          value={formatInr(k?.totalSales)}
-          sub="Tap to open Sales Register"
-          tone="indigo"
-          onPress={() => onNavigate('sales')}
-        />
-        <KpiMetricCard
-          label="Collections"
-          value={formatInr(k?.totalCollection)}
-          sub="Payments received"
-          tone="emerald"
-          onPress={() => onNavigate('collections')}
-        />
-        <KpiMetricCard
-          label="Dealer Receivable"
-          value={formatInr(k?.dealerOutstanding)}
-          sub="Total outstanding dues"
-          tone="amber"
-          onPress={() => onNavigate('dealers')}
-        />
-        <KpiMetricCard
-          label="Stock Value"
-          value={formatInr(k?.totalStockValue)}
-          sub={`${k?.lowStockProductsCount ?? 0} Low Stock Items`}
-          tone="violet"
-          onPress={() => onNavigate('inventory')}
-        />
-        <KpiMetricCard
-          label="Orders Booked"
-          value={formatInr(k?.totalOrders)}
-          sub={`${k?.pendingOrdersCount ?? 0} Pending Orders`}
-          tone="sky"
-          onPress={() => onNavigate('orders')}
-        />
-        <KpiMetricCard
-          label="Purchase Bills"
-          value={formatInr(k?.totalPurchase)}
-          sub={`Payable: ${formatInr(k?.supplierOutstanding)}`}
-          tone="rose"
-          onPress={() => onNavigate('purchases')}
-        />
-      </View>
+      {!summary ? (
+        <View style={styles.kpiGrid}>
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <SkeletonPulseCard key={idx} height={92} style={{ width: '48.2%' }} />
+          ))}
+        </View>
+      ) : (
+        <View style={styles.kpiGrid}>
+          <KpiMetricCard
+            label="Total Sales"
+            value={formatInr(k?.totalSales)}
+            sub="Tap to open Sales Register"
+            tone="indigo"
+            onPress={() => onNavigate('sales')}
+          />
+          <KpiMetricCard
+            label="Collections"
+            value={formatInr(k?.totalCollection)}
+            sub="Payments received"
+            tone="emerald"
+            onPress={() => onNavigate('collections')}
+          />
+          <KpiMetricCard
+            label="Dealer Receivable"
+            value={formatInr(k?.dealerOutstanding)}
+            sub="Total outstanding dues"
+            tone="amber"
+            onPress={() => onNavigate('dealers')}
+          />
+          <KpiMetricCard
+            label="Stock Value"
+            value={formatInr(k?.totalStockValue)}
+            sub={`${k?.lowStockProductsCount ?? 0} Low Stock Items`}
+            tone="violet"
+            onPress={() => onNavigate('inventory')}
+          />
+          <KpiMetricCard
+            label="Orders Booked"
+            value={formatInr(k?.totalOrders)}
+            sub={`${k?.pendingOrdersCount ?? 0} Pending Orders`}
+            tone="sky"
+            onPress={() => onNavigate('orders')}
+          />
+          <KpiMetricCard
+            label="Purchase Bills"
+            value={formatInr(k?.totalPurchase)}
+            sub={`Payable: ${formatInr(k?.supplierOutstanding)}`}
+            tone="rose"
+            onPress={() => onNavigate('purchases')}
+          />
+        </View>
+      )}
+
+      {summary?.trend && summary.trend.length > 0 && (
+        <View style={commonStyles.card}>
+          <View style={styles.trendHead}>
+            <Text style={styles.trendTitle}>7-Day Sales vs Collections</Text>
+            <View style={styles.legendRow}>
+              <Text style={styles.legendSales}>■ Sales</Text>
+              <Text style={styles.legendColl}>■ Coll.</Text>
+            </View>
+          </View>
+          <View style={styles.trendPlot}>
+            {(() => {
+              const maxVal = Math.max(
+                100,
+                ...summary.trend.flatMap((t) => [t.sales, t.collections]),
+              );
+              return summary.trend.map((pt) => (
+                <View key={pt.date} style={styles.trendCol}>
+                  <View style={styles.trendBarsRow}>
+                    <AnimatedMiniBar
+                      pct={Math.max(6, Math.min(100, (pt.sales / maxVal) * 100))}
+                      color={COLORS.primary}
+                    />
+                    <AnimatedMiniBar
+                      pct={Math.max(6, Math.min(100, (pt.collections / maxVal) * 100))}
+                      color={COLORS.emerald}
+                    />
+                  </View>
+                  <Text style={styles.trendLbl}>{pt.label}</Text>
+                </View>
+              ));
+            })()}
+          </View>
+        </View>
+      )}
 
       {/* Quick Actions */}
       <SectionTitle title="Quick Launch" actionLabel="All Modules ›" onAction={() => onNavigate('apps')} />
       <View style={styles.actionGrid}>
         {quickActions.map((item) => (
-          <TouchableOpacity
+          <PressableScale
             key={item.key}
-            activeOpacity={0.82}
             onPress={() => onNavigate(item.key)}
             style={[styles.actionTile, { backgroundColor: item.bg }]}
           >
             <Text style={[styles.actionTitle, { color: item.fg }]}>{item.title}</Text>
             <Text style={styles.actionSub}>{item.sub}</Text>
-          </TouchableOpacity>
+          </PressableScale>
         ))}
       </View>
 
@@ -496,4 +562,14 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   attActionTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  trendHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  trendTitle: { fontSize: 13, fontWeight: '800', color: COLORS.text },
+  legendRow: { flexDirection: 'row', gap: 10 },
+  legendSales: { fontSize: 10, fontWeight: '700', color: COLORS.primary },
+  legendColl: { fontSize: 10, fontWeight: '700', color: COLORS.emerald },
+  trendPlot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', height: 92, paddingTop: 6 },
+  trendCol: { flex: 1, alignItems: 'center', height: '100%', justifyContent: 'flex-end' },
+  trendBarsRow: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 3, width: '100%', justifyContent: 'center' },
+  trendBar: { width: 8, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+  trendLbl: { marginTop: 6, fontSize: 10, fontWeight: '700', color: COLORS.muted },
 });

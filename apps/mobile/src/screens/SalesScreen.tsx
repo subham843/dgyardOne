@@ -28,6 +28,7 @@ import {
   StatusPill,
 } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { LottieSuccessBanner } from '../components/MotionMobile';
 import { mobileApiFetch } from '../lib/api';
 import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
 import {
@@ -140,6 +141,9 @@ export function SalesScreen({
   const [scanningBarcode, setScanningBarcode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [lottieBanner, setLottieBanner] = useState<{ title: string; subtitle?: string } | null>(
+    null,
+  );
 
   const loadData = useCallback(async () => {
     const [d, p, biz, offlineInvs] = await Promise.all([
@@ -1127,6 +1131,10 @@ export function SalesScreen({
                       setSuccess(
                         `Invoice ${deliveryModal.invoiceNumber} delivery saved (${delivStatus.replaceAll('_', ' ')}).`,
                       );
+                      setLottieBanner({
+                        title: `Delivery Saved • ${deliveryModal.invoiceNumber}`,
+                        subtitle: `${delivMode.replaceAll('_', ' ')} (${delivStatus.replaceAll('_', ' ')})`,
+                      });
                       setDeliveryModal(null);
                     } catch (err) {
                       setError(
@@ -1149,6 +1157,12 @@ export function SalesScreen({
           </View>
         </View>
       </Modal>
+      <LottieSuccessBanner
+        visible={lottieBanner !== null}
+        title={lottieBanner?.title ?? ''}
+        subtitle={lottieBanner?.subtitle}
+        onDone={() => setLottieBanner(null)}
+      />
     </ScrollView>
   );
 }

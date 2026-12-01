@@ -11,6 +11,7 @@ import {
 } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { InvoicePrintView } from '@/components/invoice-print-view';
+import { MotionModal } from '@/components/motion-primitives';
 import {
   QuickDealerModal,
   QuickProductModal,
@@ -266,9 +267,6 @@ export default function SalesPage() {
     () =>
       dealers.map((d) => ({
         value: d.id,
-        label: d.shopName,
-        sublabel: `${d.mobile} • Due ₹${d.outstanding.toFixed(0)}`,
-        keywords: `${d.name} ${d.gstin ?? ''}`,
         label: d.shopName || d.name || 'Dealer',
         sublabel: `${d.mobile || ''} • Due ₹${Number(d.outstanding ?? 0).toFixed(0)}`,
         keywords: `${d.name || ''} ${d.gstin ?? ''}`,
@@ -281,8 +279,6 @@ export default function SalesPage() {
       products.map((p) => ({
         value: p.id,
         label: p.name,
-        sublabel: `Stk: ${p.currentStock} • ₹${(p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice).toFixed(0)}`,
-        keywords: `${p.sku} ${p.hsnCode ?? ''}`,
         sublabel: `Stk: ${Number(p.currentStock ?? 0)} • ₹${Number(
           Number(p.dealerPrice ?? 0) > 0 ? p.dealerPrice : p.sellingPrice ?? 0,
         ).toFixed(0)}`,
@@ -1627,15 +1623,13 @@ export default function SalesPage() {
         />
       )}
 
-      {deliveryModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
-          onClick={() => setDeliveryModal(null)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl animate-ios-scale-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <MotionModal
+        open={deliveryModal !== null}
+        onClose={() => setDeliveryModal(null)}
+        maxWidthClass="max-w-lg"
+      >
+        {deliveryModal && (
+          <div className="p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
@@ -1837,8 +1831,8 @@ export default function SalesPage() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </MotionModal>
     </ErpShell>
   );
 }

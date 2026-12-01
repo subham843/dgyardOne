@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -28,7 +29,18 @@ import {
   resolveStaffAttendancePhase,
   type StaffAttendancePhase,
 } from '@dgyard/shared';
+import {
+  CashflowHealthCard,
+  RevenueTrendChart,
+  type DashboardTrendPoint,
+} from '@/components/dashboard-charts';
 import { ErpShell } from '@/components/erp-shell';
+import {
+  AnimatedCountValue,
+  AnimatedInrValue,
+  DashboardSkeleton,
+  MotionModal,
+} from '@/components/motion-primitives';
 import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 
@@ -53,6 +65,7 @@ interface DashboardSummary {
     pendingOrdersCount: number;
     pendingDeliveriesCount: number;
   };
+  trend?: DashboardTrendPoint[];
 }
 
 const PRESETS: Array<{ key: RangePreset; label: string }> = [
@@ -267,7 +280,7 @@ export default function DashboardPage() {
     ? [
         {
           label: 'Total Sales',
-          value: formatInr(k.totalSales),
+          rawValue: k.totalSales,
           href: '/sales',
           tone: 'text-slate-900',
           iconBg: 'bg-indigo-50 text-indigo-600',
@@ -275,7 +288,7 @@ export default function DashboardPage() {
         },
         {
           label: 'Collections',
-          value: formatInr(k.totalCollection),
+          rawValue: k.totalCollection,
           href: '/collections',
           tone: 'text-emerald-700',
           iconBg: 'bg-emerald-50 text-emerald-600',
@@ -283,7 +296,7 @@ export default function DashboardPage() {
         },
         {
           label: 'Dealer Receivables',
-          value: formatInr(k.dealerOutstanding),
+          rawValue: k.dealerOutstanding,
           href: '/dealers',
           tone: 'text-amber-700',
           iconBg: 'bg-amber-50 text-amber-600',
@@ -291,7 +304,7 @@ export default function DashboardPage() {
         },
         {
           label: 'Stock Value',
-          value: formatInr(k.totalStockValue),
+          rawValue: k.totalStockValue,
           href: '/inventory',
           tone: 'text-slate-900',
           iconBg: 'bg-cyan-50 text-cyan-600',
@@ -319,7 +332,12 @@ export default function DashboardPage() {
       subtitle="Live business summary across sales, inventory, collections & staff"
     >
       {/* Hero Summary & Quick Launch Strip */}
-      <div className="mb-6 overflow-hidden rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 p-6 text-white shadow-xl shadow-indigo-950/15">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+        className="mb-6 overflow-hidden rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 p-6 text-white shadow-xl shadow-indigo-950/15"
+      >
         <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-indigo-200 backdrop-blur-md">
@@ -362,7 +380,7 @@ export default function DashboardPage() {
             </Link>
           </div>
         </div>
-      </div>
+      </motion.div>
 
       {/* Staff Attendance Check-In / End-of-Shift Check-Out Banner */}
       {attNotice && (
@@ -447,20 +465,28 @@ export default function DashboardPage() {
       {/* iOS Segmented Control Date Bar */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-2.5 shadow-sm backdrop-blur-xl">
         <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100/90 p-1">
-          {PRESETS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => setPreset(p.key)}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
-                preset === p.key
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+          {PRESETS.map((p) => {
+            const active = preset === p.key;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => setPreset(p.key)}
+                className={`relative rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  active ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="dash-preset-pill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-white shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{p.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {preset === 'custom' && (
@@ -489,42 +515,64 @@ export default function DashboardPage() {
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="h-28 rounded-2xl border border-slate-200/70 bg-gradient-to-r from-white via-slate-100 to-white bg-[length:200%_100%] p-5 shadow-sm animate-shimmer"
-            />
-          ))}
-        </div>
+        <DashboardSkeleton />
       ) : (
         <div className="space-y-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {primaryCards.map((card) => {
+            {primaryCards.map((card, idx) => {
               const CardIcon = card.icon;
               return (
-                <Link
+                <motion.div
                   key={card.label}
-                  href={card.href}
-                  className="group rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-950/5"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.34,
+                    delay: idx * 0.05,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                  whileHover={{ y: -2 }}
+                  whileTap={{ scale: 0.99 }}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="text-xs font-semibold text-slate-500">{card.label}</div>
-                    <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${card.iconBg}`}
-                    >
-                      <CardIcon className="h-4 w-4" />
-                    </span>
-                  </div>
-                  <div className={`mt-3 text-2xl font-extrabold tracking-tight tabular-nums ${card.tone}`}>
-                    {card.value}
-                  </div>
-                </Link>
+                  <Link
+                    href={card.href}
+                    className="group block rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-xl transition-all duration-200 hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-950/5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="text-xs font-semibold text-slate-500">{card.label}</div>
+                      <span
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${card.iconBg}`}
+                      >
+                        <CardIcon className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div className={`mt-3 text-2xl font-extrabold tracking-tight ${card.tone}`}>
+                      <AnimatedInrValue value={card.rawValue} />
+                    </div>
+                  </Link>
+                </motion.div>
               );
             })}
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-4 shadow-sm">
+          {/* Animated Charts & Operational Health Row */}
+          {k && (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <div className="lg:col-span-2">
+                <RevenueTrendChart trend={summary?.trend ?? []} />
+              </div>
+              <CashflowHealthCard
+                totalSales={k.totalSales}
+                totalCollection={k.totalCollection}
+                dealerOutstanding={k.dealerOutstanding}
+                todayAttendance={k.todayStaffAttendance}
+                totalActiveStaff={k.totalActiveStaff}
+                staffOnDuty={k.staffCurrentlyOnDuty}
+              />
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-4 shadow-sm backdrop-blur-xl">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Operations &amp; Alerts
@@ -534,23 +582,39 @@ export default function DashboardPage() {
               </Link>
             </div>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {actionChips.map((chip) => {
+              {actionChips.map((chip, idx) => {
                 const ChipIcon = chip.icon;
+                const numericVal = Number(chip.value);
+                const isSimpleCount = Number.isInteger(numericVal) && String(numericVal) === chip.value;
                 return (
-                  <Link
+                  <motion.div
                     key={chip.label}
-                    href={chip.href}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-all hover:shadow-sm ${chip.tone}`}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.28,
+                      delay: 0.1 + idx * 0.025,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
+                    whileHover={{ y: -1 }}
+                    whileTap={{ scale: 0.985 }}
                   >
-                    <div className="min-w-0">
-                      <div className="truncate text-[11px] font-semibold opacity-85">{chip.label}</div>
-                      <div className="mt-0.5 text-sm font-extrabold tabular-nums">{chip.value}</div>
-                      {chip.badge && (
-                        <div className="mt-0.5 text-[10px] font-bold opacity-80">{chip.badge}</div>
-                      )}
-                    </div>
-                    <ChipIcon className="h-4 w-4 shrink-0 opacity-75" />
-                  </Link>
+                    <Link
+                      href={chip.href}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-all hover:shadow-sm ${chip.tone}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-[11px] font-semibold opacity-85">{chip.label}</div>
+                        <div className="mt-0.5 text-sm font-extrabold tabular-nums">
+                          {isSimpleCount ? <AnimatedCountValue value={numericVal} /> : chip.value}
+                        </div>
+                        {chip.badge && (
+                          <div className="mt-0.5 text-[10px] font-bold opacity-80">{chip.badge}</div>
+                        )}
+                      </div>
+                      <ChipIcon className="h-4 w-4 shrink-0 opacity-75" />
+                    </Link>
+                  </motion.div>
                 );
               })}
             </div>
@@ -558,9 +622,13 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {attModal && user && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-white/80 bg-white p-6 shadow-2xl animate-ios-scale-in">
+      <MotionModal
+        open={Boolean(attModal && user)}
+        onClose={() => setAttModal(null)}
+        maxWidthClass="max-w-md"
+      >
+        {attModal && user && (
+          <div className="p-6">
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
               {attModal === 'CHECK_IN' ? <LogIn className="h-6 w-6" /> : <LogOut className="h-6 w-6 text-amber-600" />}
             </div>
@@ -611,8 +679,8 @@ export default function DashboardPage() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </MotionModal>
     </ErpShell>
   );
 }

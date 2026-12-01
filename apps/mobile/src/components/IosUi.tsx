@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { COLORS, RADIUS, SHADOWS } from '../lib/theme';
+import { LottieLoader, PressableScale, SwipeDismissHandle } from './MotionMobile';
 
 export function SegmentedControl<T extends string>({
   options,
@@ -119,13 +119,8 @@ export function KpiMetricCard({
     violet: COLORS.violet,
   }[tone];
 
-  const Wrapper = onPress ? TouchableOpacity : View;
-  return (
-    <Wrapper
-      activeOpacity={0.82}
-      onPress={onPress}
-      style={styles.kpiCard}
-    >
+  const cardInner = (
+    <>
       <View style={styles.kpiHeader}>
         <View style={[styles.kpiDot, { backgroundColor: dotColor }]} />
         <Text numberOfLines={1} style={styles.kpiLabel}>
@@ -140,8 +135,18 @@ export function KpiMetricCard({
           {sub}
         </Text>
       ) : null}
-    </Wrapper>
+    </>
   );
+
+  if (onPress) {
+    return (
+      <PressableScale onPress={onPress} style={styles.kpiCard}>
+        {cardInner}
+      </PressableScale>
+    );
+  }
+
+  return <View style={styles.kpiCard}>{cardInner}</View>;
 }
 
 export function IosSheetModal({
@@ -163,7 +168,7 @@ export function IosSheetModal({
         style={styles.sheetBackdrop}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.sheetCard}>
+        <SwipeDismissHandle onDismiss={onClose} style={styles.sheetCard}>
           <View style={styles.sheetHandle} />
           <View style={styles.sheetHeader}>
             <View style={{ flex: 1 }}>
@@ -181,7 +186,7 @@ export function IosSheetModal({
           >
             {children}
           </ScrollView>
-        </View>
+        </SwipeDismissHandle>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -211,7 +216,7 @@ export function SectionTitle({
 export function LoadingCard({ label = 'Loading...' }: { label?: string }) {
   return (
     <View style={styles.loadingBox}>
-      <ActivityIndicator color={COLORS.primary} />
+      <LottieLoader size={42} />
       <Text style={styles.loadingText}>{label}</Text>
     </View>
   );

@@ -9,6 +9,7 @@ import {
   type DeliveryStatus,
 } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
+import { MotionModal } from '@/components/motion-primitives';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 
@@ -296,15 +297,9 @@ export default function DeliveriesPage() {
         </table>
       </div>
 
-      {editing && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm"
-          onClick={() => setEditing(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <MotionModal open={editing !== null} onClose={() => setEditing(null)} maxWidthClass="max-w-md">
+        {editing && (
+          <div className="p-5">
             <h3 className="text-base font-bold text-slate-900">
               Dispatch Details • {editing.invoiceNumber}
             </h3>
@@ -440,8 +435,8 @@ export default function DeliveriesPage() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </MotionModal>
     </ErpShell>
   );
 }

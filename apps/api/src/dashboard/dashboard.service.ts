@@ -20,6 +20,9 @@ export class DashboardService {
     const nearExpiryCutoff = new Date();
     nearExpiryCutoff.setDate(nearExpiryCutoff.getDate() + 60);
 
+    const trendStart = new Date(todayRange.from);
+    trendStart.setDate(trendStart.getDate() - 6);
+
     const [
       salesAgg,
       ordersCount,
@@ -39,6 +42,8 @@ export class DashboardService {
       onDutyCount,
       stockRows,
       nearExpiryBatchesCount,
+      recentInvoices,
+      recentPayments,
     ] = await Promise.all([
       this.prisma.salesInvoice.aggregate({
         where: {
@@ -145,6 +150,22 @@ export class DashboardService {
           inventoryBalances: { some: { quantity: { gt: 0 } } },
         },
       }),
+      this.prisma.salesInvoice.findMany({
+        where: {
+          businessId,
+          status: { not: 'CANCELLED' },
+          invoiceDate: { gte: trendStart, lte: todayRange.to },
+        },
+        select: { invoiceDate: true, totalAmount: true },
+      }),
+      this.prisma.payment.findMany({
+        where: {
+          businessId,
+          status: 'POSTED',
+          paymentDate: { gte: trendStart, lte: todayRange.to },
+        },
+        select: { paymentDate: true, amount: true },
+      }),
     ]);
 
     const totalSales = Number(salesAgg._sum.totalAmount ?? 0);
@@ -184,6 +205,35 @@ export class DashboardService {
       ['PRESENT', 'LATE', 'HALF_DAY'].includes(a.status),
     ).length;
 
+    const toIstKey = (d: Date) =>
+      new Date(d.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const trendMap = new Map<string, { label: string; sales: number; collections: number }>();
+    for (let i = 6; i >= 0; i--) {
+      const dt = new Date(todayRange.from);
+      dt.setDate(dt.getDate() - i);
+      const key = toIstKey(dt);
+      const label = new Intl.DateTimeFormat('en-IN', {
+        weekday: 'short',
+        timeZone: 'Asia/Kolkata',
+      }).format(dt);
+      trendMap.set(key, { label, sales: 0, collections: 0 });
+    }
+    for (const inv of recentInvoices) {
+      const bucket = trendMap.get(toIstKey(inv.invoiceDate));
+      if (bucket) bucket.sales += Number(inv.totalAmount);
+    }
+    for (const pay of recentPayments) {
+      const bucket = trendMap.get(toIstKey(pay.paymentDate));
+      if (bucket) bucket.collections += Number(pay.amount);
+    }
+    const trend = Array.from(trendMap.entries()).map(([date, val]) => ({
+      date,
+      label: val.label,
+      sales: Number(val.sales.toFixed(2)),
+      collections: Number(val.collections.toFixed(2)),
+    }));
+
     return {
       range: { preset, from: from.toISOString(), to: to.toISOString() },
       kpis: {
@@ -203,6 +253,7 @@ export class DashboardService {
         pendingOrdersCount,
         pendingDeliveriesCount,
       },
+      trend,
     };
   }
 }
