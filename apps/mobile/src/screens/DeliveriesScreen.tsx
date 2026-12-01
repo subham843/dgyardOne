@@ -13,6 +13,7 @@ import {
 import {
   DELIVERY_MODES,
   DELIVERY_STATUSES,
+  PERMISSIONS,
   type DeliveryMode,
   type DeliveryStatus,
 } from '@dgyard/shared';
@@ -51,7 +52,14 @@ const MODE_LABELS: Record<DeliveryMode, string> = {
   TRANSPORT: 'Transport / LR',
 };
 
-export function DeliveriesScreen({ online }: { online: boolean }) {
+export function DeliveriesScreen({
+  online,
+  permissions = [],
+}: {
+  online: boolean;
+  permissions?: string[];
+}) {
+  const canManage = permissions.includes(PERMISSIONS.DELIVERY_MANAGE);
   const [deliveries, setDeliveries] = useState<DeliveryRow[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -201,30 +209,32 @@ export function DeliveriesScreen({ online }: { online: boolean }) {
                 <StatusPill label={d.status.replaceAll('_', ' ')} tone={statusTone} />
               </View>
 
-              <View style={styles.actions}>
-                <TouchableOpacity
-                  onPress={() => openAssignModal(d)}
-                  style={[styles.btn, { backgroundColor: COLORS.primarySoft }]}
-                >
-                  <Text style={[styles.btnTxt, { color: COLORS.primary }]}>Assign / Mode</Text>
-                </TouchableOpacity>
-                {d.status !== 'OUT_FOR_DELIVERY' && d.status !== 'DELIVERED' && (
+              {canManage && (
+                <View style={styles.actions}>
                   <TouchableOpacity
-                    onPress={() => void patchDelivery(d.id, { status: 'OUT_FOR_DELIVERY' })}
-                    style={[styles.btn, { backgroundColor: COLORS.skySoft }]}
+                    onPress={() => openAssignModal(d)}
+                    style={[styles.btn, { backgroundColor: COLORS.primarySoft }]}
                   >
-                    <Text style={[styles.btnTxt, { color: COLORS.sky }]}>Out for Delivery</Text>
+                    <Text style={[styles.btnTxt, { color: COLORS.primary }]}>Assign / Mode</Text>
                   </TouchableOpacity>
-                )}
-                {d.status !== 'DELIVERED' && (
-                  <TouchableOpacity
-                    onPress={() => void patchDelivery(d.id, { status: 'DELIVERED' })}
-                    style={[styles.btn, { backgroundColor: COLORS.emeraldSoft }]}
-                  >
-                    <Text style={[styles.btnTxt, { color: COLORS.emerald }]}>Delivered</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+                  {d.status !== 'OUT_FOR_DELIVERY' && d.status !== 'DELIVERED' && (
+                    <TouchableOpacity
+                      onPress={() => void patchDelivery(d.id, { status: 'OUT_FOR_DELIVERY' })}
+                      style={[styles.btn, { backgroundColor: COLORS.skySoft }]}
+                    >
+                      <Text style={[styles.btnTxt, { color: COLORS.sky }]}>Out for Delivery</Text>
+                    </TouchableOpacity>
+                  )}
+                  {d.status !== 'DELIVERED' && (
+                    <TouchableOpacity
+                      onPress={() => void patchDelivery(d.id, { status: 'DELIVERED' })}
+                      style={[styles.btn, { backgroundColor: COLORS.emeraldSoft }]}
+                    >
+                      <Text style={[styles.btnTxt, { color: COLORS.emerald }]}>Delivered</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
             </View>
           );
         })

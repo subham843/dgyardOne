@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
 import { ProductScanControls } from '@/components/camera-capture-modal';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch, readInstantCache } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-context';
 import {
   runBulkDeleteRequest,
   toggleSelectAllIds,
@@ -65,6 +67,13 @@ interface Product {
 type TabKey = 'products' | 'brands' | 'categories';
 
 export default function ProductsPage() {
+  const { user } = useAuth();
+  const canManage = user?.permissions.includes(PERMISSIONS.PRODUCTS_MANAGE) ?? false;
+  const canSeeCost = hasAnyPermission(user?.permissions ?? [], [
+    PERMISSIONS.PRODUCTS_MANAGE,
+    PERMISSIONS.PURCHASE_VIEW,
+    PERMISSIONS.ACCOUNTING_VIEW,
+  ]);
   const [tab, setTab] = useState<TabKey>('products');
   const [search, setSearch] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
@@ -527,24 +536,30 @@ export default function ProductsPage() {
       subtitle="Cosmetic product masters, companies, brands, categories, HSN/GST & pricing"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1.5 rounded-lg border border-slate-200 bg-white p-1">
-          {[
-            { key: 'products' as const, label: `Products (${products.length})` },
-            { key: 'brands' as const, label: `Companies & Brands (${brands.length})` },
-            { key: 'categories' as const, label: `Categories & Units (${categories.length})` },
-          ].map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setTab(t.key)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                tab === t.key ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        {canManage ? (
+          <div className="flex gap-1.5 rounded-lg border border-slate-200 bg-white p-1">
+            {[
+              { key: 'products' as const, label: `Products (${products.length})` },
+              { key: 'brands' as const, label: `Companies & Brands (${brands.length})` },
+              { key: 'categories' as const, label: `Categories & Units (${categories.length})` },
+            ].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                  tab === t.key ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="text-sm font-semibold text-slate-700">
+            Product Catalog &amp; Price List ({products.length})
+          </div>
+        )}
 
         {tab === 'products' && (
           <div className="flex flex-wrap items-center gap-2">
@@ -555,27 +570,31 @@ export default function ProductsPage() {
               placeholder="Search name, SKU, barcode, brand..."
               className="w-64 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
             />
-            <ProductScanControls
-              scanning={scanningPhoto}
-              statusText={scanProgress}
-              onBarcodeDetected={(code) => void handleProductBarcodeDetected(code)}
-              onFileSelected={(file) => void handleScanProductFile(file)}
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (showProductForm) {
-                  setShowProductForm(false);
-                  resetProductForm();
-                } else {
-                  resetProductForm();
-                  setShowProductForm(true);
-                }
-              }}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              {showProductForm ? 'Cancel' : '+ Add Product'}
-            </button>
+            {canManage && (
+              <>
+                <ProductScanControls
+                  scanning={scanningPhoto}
+                  statusText={scanProgress}
+                  onBarcodeDetected={(code) => void handleProductBarcodeDetected(code)}
+                  onFileSelected={(file) => void handleScanProductFile(file)}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showProductForm) {
+                      setShowProductForm(false);
+                      resetProductForm();
+                    } else {
+                      resetProductForm();
+                      setShowProductForm(true);
+                    }
+                  }}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  {showProductForm ? 'Cancel' : '+ Add Product'}
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -626,7 +645,7 @@ export default function ProductsPage() {
             </div>
           )}
 
-          {showProductForm && (
+          {canManage && showProductForm && (
             <form
               onSubmit={handleSaveProduct}
               className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-4"
@@ -846,7 +865,7 @@ export default function ProductsPage() {
             </form>
           )}
 
-          {selectedProductIds.length > 0 && (
+          {canManage && selectedProductIds.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-900">
               <span>
                 <strong>{selectedProductIds.length}</strong> product(s) selected
@@ -881,60 +900,64 @@ export default function ProductsPage() {
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
                 <tr>
-                  <th className="px-3 py-3 w-8">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all products"
-                      checked={
-                        products.length > 0 &&
-                        products.every((p) => selectedProductIds.includes(p.id))
-                      }
-                      onChange={() =>
-                        setSelectedProductIds((prev) =>
-                          toggleSelectAllIds(
-                            prev,
-                            products.map((p) => p.id),
-                          ),
-                        )
-                      }
-                    />
-                  </th>
+                  {canManage && (
+                    <th className="px-3 py-3 w-8">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all products"
+                        checked={
+                          products.length > 0 &&
+                          products.every((p) => selectedProductIds.includes(p.id))
+                        }
+                        onChange={() =>
+                          setSelectedProductIds((prev) =>
+                            toggleSelectAllIds(
+                              prev,
+                              products.map((p) => p.id),
+                            ),
+                          )
+                        }
+                      />
+                    </th>
+                  )}
                   <th className="px-4 py-3">Product / SKU</th>
                   <th className="px-4 py-3">Company / Brand</th>
                   <th className="px-4 py-3">HSN / GST</th>
-                  <th className="px-4 py-3 text-right">Purchase</th>
+                  {canSeeCost && <th className="px-4 py-3 text-right">Purchase</th>}
                   <th className="px-4 py-3 text-right">Dealer</th>
                   <th className="px-4 py-3 text-right">Selling</th>
                   <th className="px-4 py-3 text-right">Stock</th>
                   <th className="px-4 py-3 text-right">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  {canManage && <th className="px-4 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={10} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={7 + (canManage ? 2 : 0) + (canSeeCost ? 1 : 0)} className="px-4 py-6 text-center text-slate-500">
                       Loading products...
                     </td>
                   </tr>
                 ) : products.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-4 py-6 text-center text-slate-500">
-                      No products added yet. Click &quot;+ Add Product&quot; to begin.
+                    <td colSpan={7 + (canManage ? 2 : 0) + (canSeeCost ? 1 : 0)} className="px-4 py-6 text-center text-slate-500">
+                      No products added yet.
                     </td>
                   </tr>
                 ) : (
                   products.map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50">
-                      <td className="px-3 py-3">
-                        <input
-                          type="checkbox"
-                          checked={selectedProductIds.includes(p.id)}
-                          onChange={() =>
-                            setSelectedProductIds((prev) => toggleSelectedId(prev, p.id))
-                          }
-                        />
-                      </td>
+                      {canManage && (
+                        <td className="px-3 py-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedProductIds.includes(p.id)}
+                            onChange={() =>
+                              setSelectedProductIds((prev) => toggleSelectedId(prev, p.id))
+                            }
+                          />
+                        </td>
+                      )}
                       <td className="px-4 py-3">
                         <div className="font-medium text-slate-900">{p.name}</div>
                         <div className="text-xs text-slate-500">
@@ -948,7 +971,9 @@ export default function ProductsPage() {
                       <td className="px-4 py-3 text-slate-700">
                         {p.hsnCode ?? '—'} ({Number(p.taxPercent ?? 0)}%)
                       </td>
-                      <td className="px-4 py-3 text-right">₹{Number(p.purchasePrice ?? 0).toFixed(2)}</td>
+                      {canSeeCost && (
+                        <td className="px-4 py-3 text-right">₹{Number(p.purchasePrice ?? 0).toFixed(2)}</td>
+                      )}
                       <td className="px-4 py-3 text-right">₹{Number(p.dealerPrice ?? 0).toFixed(2)}</td>
                       <td className="px-4 py-3 text-right font-medium">
                         ₹{Number(p.sellingPrice ?? 0).toFixed(2)}
@@ -965,36 +990,50 @@ export default function ProductsPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleProduct(p)}
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                            p.isActive
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {p.isActive ? 'Active' : 'Inactive'}
-                        </button>
+                        {canManage ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleProduct(p)}
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                              p.isActive
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {p.isActive ? 'Active' : 'Inactive'}
+                          </button>
+                        ) : (
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                              p.isActive
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {p.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                        )}
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                        <button
-                          type="button"
-                          onClick={() => startEditProduct(p)}
-                          className="text-xs font-semibold text-blue-600 hover:text-blue-800"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void deleteMasterRecord(`/masters/products/${p.id}`, `product "${p.name}"`)
-                          }
-                          className="text-xs font-semibold text-red-600 hover:text-red-800"
-                        >
-                          Delete
-                        </button>
-                      </td>
+                      {canManage && (
+                        <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => startEditProduct(p)}
+                            className="text-xs font-semibold text-blue-600 hover:text-blue-800"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void deleteMasterRecord(`/masters/products/${p.id}`, `product "${p.name}"`)
+                            }
+                            className="text-xs font-semibold text-red-600 hover:text-red-800"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}

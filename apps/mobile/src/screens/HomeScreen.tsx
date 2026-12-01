@@ -175,6 +175,9 @@ export function HomeScreen({
     fg: string;
     allow: boolean;
   };
+  const canManageProducts = perms.includes(PERMISSIONS.PRODUCTS_MANAGE);
+  const canManageDealers = perms.includes(PERMISSIONS.DEALERS_MANAGE);
+  const canViewAllDealers = perms.includes(PERMISSIONS.DEALERS_VIEW);
   const quickRaw: QuickActionItem[] = [
     {
       key: 'sales',
@@ -186,11 +189,19 @@ export function HomeScreen({
     },
     {
       key: 'products',
-      title: 'Product & Scan',
-      sub: 'Add / Edit / Barcode',
+      title: canManageProducts ? 'Product & Scan' : 'Product Catalog',
+      sub: canManageProducts ? 'Add / Edit / Barcode' : 'Rate List & Stock',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
       allow: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
+    },
+    {
+      key: 'dealers',
+      title: canViewAllDealers || canManageDealers ? 'Customers / Dealers' : 'My Customers',
+      sub: 'Directory & Ledger',
+      bg: '#E0E7FF',
+      fg: COLORS.primaryDark,
+      allow: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]),
     },
     {
       key: 'purchases',
@@ -202,8 +213,8 @@ export function HomeScreen({
     },
     {
       key: 'orders',
-      title: 'Book Order',
-      sub: 'Offline Cart & Approval',
+      title: perms.includes(PERMISSIONS.ORDERS_BOOK) ? 'Book Order' : 'Orders',
+      sub: perms.includes(PERMISSIONS.ORDERS_APPROVE) ? 'Orders & Approvals' : 'Book & Track Orders',
       bg: COLORS.amberSoft,
       fg: COLORS.amber,
       allow: hasAnyPermission(perms, [PERMISSIONS.ORDERS_BOOK, PERMISSIONS.ORDERS_VIEW_ALL, PERMISSIONS.ORDERS_VIEW_OWN]),
@@ -217,9 +228,17 @@ export function HomeScreen({
       allow: hasAnyPermission(perms, [PERMISSIONS.COLLECTIONS_CREATE, PERMISSIONS.COLLECTIONS_VIEW]),
     },
     {
+      key: 'visits',
+      title: 'Field Visits',
+      sub: 'Customer Check-In',
+      bg: '#FEF3C7',
+      fg: '#B45309',
+      allow: hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]),
+    },
+    {
       key: 'inventory',
       title: 'Stock & Batches',
-      sub: 'Godowns & Transfers',
+      sub: perms.includes(PERMISSIONS.INVENTORY_DISPATCH) ? 'Godowns & Transfers' : 'Stock Availability',
       bg: '#F1F5F9',
       fg: COLORS.text,
       allow: perms.includes(PERMISSIONS.INVENTORY_VIEW),
@@ -344,48 +363,64 @@ export function HomeScreen({
         </View>
       ) : (
         <View style={styles.kpiGrid}>
-          <KpiMetricCard
-            label="Total Sales"
-            value={formatInr(k?.totalSales)}
-            sub="Tap to open Sales Register"
-            tone="indigo"
-            onPress={() => onNavigate('sales')}
-          />
-          <KpiMetricCard
-            label="Collections"
-            value={formatInr(k?.totalCollection)}
-            sub="Payments received"
-            tone="emerald"
-            onPress={() => onNavigate('collections')}
-          />
-          <KpiMetricCard
-            label="Dealer Receivable"
-            value={formatInr(k?.dealerOutstanding)}
-            sub="Total outstanding dues"
-            tone="amber"
-            onPress={() => onNavigate('dealers')}
-          />
-          <KpiMetricCard
-            label="Stock Value"
-            value={formatInr(k?.totalStockValue)}
-            sub={`${k?.lowStockProductsCount ?? 0} Low Stock Items`}
-            tone="violet"
-            onPress={() => onNavigate('inventory')}
-          />
-          <KpiMetricCard
-            label="Orders Booked"
-            value={formatInr(k?.totalOrders)}
-            sub={`${k?.pendingOrdersCount ?? 0} Pending Orders`}
-            tone="sky"
-            onPress={() => onNavigate('orders')}
-          />
-          <KpiMetricCard
-            label="Purchase Bills"
-            value={formatInr(k?.totalPurchase)}
-            sub={`Payable: ${formatInr(k?.supplierOutstanding)}`}
-            tone="rose"
-            onPress={() => onNavigate('purchases')}
-          />
+          {hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]) && (
+            <KpiMetricCard
+              label="Total Sales"
+              value={formatInr(k?.totalSales)}
+              sub="Tap to open Sales Register"
+              tone="indigo"
+              onPress={() => onNavigate('sales')}
+            />
+          )}
+          {hasAnyPermission(perms, [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.COLLECTIONS_CREATE]) && (
+            <KpiMetricCard
+              label="Collections"
+              value={formatInr(k?.totalCollection)}
+              sub="Payments received"
+              tone="emerald"
+              onPress={() => onNavigate('collections')}
+            />
+          )}
+          {hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]) && (
+            <KpiMetricCard
+              label={canViewAllDealers ? 'Customer Receivable' : 'Customer Dues'}
+              value={formatInr(k?.dealerOutstanding)}
+              sub={canViewAllDealers ? 'Total outstanding dues' : 'Assigned customer dues'}
+              tone="amber"
+              onPress={() => onNavigate('dealers')}
+            />
+          )}
+          {perms.includes(PERMISSIONS.INVENTORY_VIEW) && (
+            <KpiMetricCard
+              label="Stock Value"
+              value={formatInr(k?.totalStockValue)}
+              sub={`${k?.lowStockProductsCount ?? 0} Low Stock Items`}
+              tone="violet"
+              onPress={() => onNavigate('inventory')}
+            />
+          )}
+          {hasAnyPermission(perms, [
+            PERMISSIONS.ORDERS_BOOK,
+            PERMISSIONS.ORDERS_VIEW_ALL,
+            PERMISSIONS.ORDERS_VIEW_OWN,
+          ]) && (
+            <KpiMetricCard
+              label="Orders Booked"
+              value={formatInr(k?.totalOrders)}
+              sub={`${k?.pendingOrdersCount ?? 0} Pending Orders`}
+              tone="sky"
+              onPress={() => onNavigate('orders')}
+            />
+          )}
+          {perms.includes(PERMISSIONS.PURCHASE_VIEW) && (
+            <KpiMetricCard
+              label="Purchase Bills"
+              value={formatInr(k?.totalPurchase)}
+              sub={`Payable: ${formatInr(k?.supplierOutstanding)}`}
+              tone="rose"
+              onPress={() => onNavigate('purchases')}
+            />
+          )}
         </View>
       )}
 

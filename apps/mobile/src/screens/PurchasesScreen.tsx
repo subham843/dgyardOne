@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { PERMISSIONS } from '@dgyard/shared';
 import {
   EmptyNotice,
   IosSearchBar,
@@ -71,12 +72,15 @@ interface BillLine {
 
 export function PurchasesScreen({
   online,
+  permissions = [],
   onQueueUpdated,
 }: {
   online: boolean;
+  permissions?: string[];
   onQueueUpdated: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState<PurchaseTab>('create');
+  const canManage = permissions.includes(PERMISSIONS.PURCHASE_MANAGE);
+  const [tab, setTab] = useState<PurchaseTab>(canManage ? 'create' : 'bills');
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
@@ -351,17 +355,19 @@ export function PurchasesScreen({
     });
   }
 
+  const purTabs: Array<{ key: PurchaseTab; label: string }> = [
+    ...(canManage ? [{ key: 'create' as const, label: '+ Purchase Bill' }] : []),
+    { key: 'bills' as const, label: `Bills (${bills.length})` },
+    { key: 'orders' as const, label: `PO (${pos.length})` },
+    ...(canManage ? [{ key: 'pay' as const, label: 'Supplier Pay' }] : []),
+  ];
+
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
       <SegmentedControl
         value={tab}
         onChange={setTab}
-        options={[
-          { key: 'create', label: '+ Purchase Bill' },
-          { key: 'bills', label: `Bills (${bills.length})` },
-          { key: 'orders', label: `PO (${pos.length})` },
-          { key: 'pay', label: 'Supplier Pay' },
-        ]}
+        options={purTabs}
       />
 
       {error ? (

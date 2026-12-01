@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { PERMISSIONS } from '@dgyard/shared';
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { mobileApiFetch } from '../lib/api';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
@@ -31,7 +32,15 @@ interface StaffExpenseRow {
   member?: { profile: { fullName: string } };
 }
 
-export function ExpensesScreen({ online }: { online: boolean }) {
+export function ExpensesScreen({
+  online,
+  permissions = [],
+}: {
+  online: boolean;
+  permissions?: string[];
+}) {
+  const canViewBusiness = permissions.includes(PERMISSIONS.EXPENSES_VIEW);
+  const canManage = permissions.includes(PERMISSIONS.EXPENSES_MANAGE);
   const [tab, setTab] = useState<'staff' | 'business'>('staff');
   const [staffClaims, setStaffClaims] = useState<StaffExpenseRow[]>([]);
   const [bizExpenses, setBizExpenses] = useState<BusinessExpenseRow[]>([]);
@@ -49,7 +58,9 @@ export function ExpensesScreen({ online }: { online: boolean }) {
     if (!online) return;
     try {
       const [biz, staff] = await Promise.all([
-        mobileApiFetch<{ expenses: BusinessExpenseRow[] }>('/expenses'),
+        canViewBusiness
+          ? mobileApiFetch<{ expenses: BusinessExpenseRow[] }>('/expenses')
+          : Promise.resolve({ expenses: [] }),
         mobileApiFetch<StaffExpenseRow[]>('/expenses/staff'),
       ]);
       setBizExpenses(biz.expenses || []);
@@ -57,7 +68,7 @@ export function ExpensesScreen({ online }: { online: boolean }) {
     } catch {
       // ignore if permission-limited
     }
-  }, [online]);
+  }, [online, canViewBusiness]);
 
   useEffect(() => {
     void loadData();
@@ -124,14 +135,16 @@ export function ExpensesScreen({ online }: { online: boolean }) {
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'staff', label: `Staff Claims (${staffClaims.length})` },
-          { key: 'business', label: `Business (${bizExpenses.length})` },
-        ]}
-      />
+      {canViewBusiness && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'staff', label: `Staff Claims (${staffClaims.length})` },
+            { key: 'business', label: `Business (${bizExpenses.length})` },
+          ]}
+        />
+      )}
 
       {error ? (
         <View style={commonStyles.errorBanner}>
@@ -203,7 +216,7 @@ export function ExpensesScreen({ online }: { online: boolean }) {
                   />
                 </View>
               </View>
-              {online && c.status === 'PENDING' && (
+              {canManage && online && c.status === 'PENDING' && (
                 <View style={styles.actRow}>
                   <TouchableOpacity
                     onPress={() => void updateClaimStatus(c.id, 'APPROVED')}

@@ -14,6 +14,7 @@ import {
   calculateLineTotals,
   DELIVERY_MODES,
   DELIVERY_STATUSES,
+  PERMISSIONS,
   type DeliveryMode,
   type DeliveryStatus,
 } from '@dgyard/shared';
@@ -85,12 +86,16 @@ interface ReturnRow {
 
 export function SalesScreen({
   online,
+  permissions = [],
   onQueueUpdated,
 }: {
   online: boolean;
+  permissions?: string[];
   onQueueUpdated: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState<SalesTab>('create');
+  const canCreate = permissions.includes(PERMISSIONS.SALES_CREATE);
+  const canReturn = permissions.includes(PERMISSIONS.SALES_RETURN);
+  const [tab, setTab] = useState<SalesTab>(canCreate ? 'create' : 'register');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
@@ -486,17 +491,21 @@ export function SalesScreen({
     });
   }
 
+  const salesTabs: Array<{ key: SalesTab; label: string }> = [
+    ...(canCreate ? [{ key: 'create' as const, label: '+ Create Bill' }] : []),
+    { key: 'register' as const, label: `Register (${invoices.length})` },
+    ...(canReturn ? [{ key: 'returns' as const, label: `Returns (${returnsList.length})` }] : []),
+  ];
+
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'create', label: '+ Create Bill' },
-          { key: 'register', label: `Register (${invoices.length})` },
-          { key: 'returns', label: `Returns (${returnsList.length})` },
-        ]}
-      />
+      {salesTabs.length > 1 && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={salesTabs}
+        />
+      )}
 
       {error ? (
         <View style={commonStyles.errorBanner}>

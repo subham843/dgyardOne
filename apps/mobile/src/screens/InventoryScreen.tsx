@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
 import {
   EmptyNotice,
   IosSearchBar,
@@ -45,7 +46,20 @@ interface SummaryProductRow {
   stockValue: number;
 }
 
-export function InventoryScreen({ online }: { online: boolean }) {
+export function InventoryScreen({
+  online,
+  permissions = [],
+}: {
+  online: boolean;
+  permissions?: string[];
+}) {
+  const canTransfer = permissions.includes(PERMISSIONS.INVENTORY_DISPATCH);
+  const canAdjust = permissions.includes(PERMISSIONS.INVENTORY_ADJUST);
+  const canViewCost = hasAnyPermission(permissions, [
+    PERMISSIONS.PURCHASE_VIEW,
+    PERMISSIONS.ACCOUNTING_VIEW,
+    PERMISSIONS.INVENTORY_ADJUST,
+  ]);
   const [tab, setTab] = useState<InvTab>('summary');
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
@@ -190,17 +204,19 @@ export function InventoryScreen({ online }: { online: boolean }) {
     [products],
   );
 
+  const invTabs: Array<{ key: InvTab; label: string }> = [
+    { key: 'summary', label: 'Stock' },
+    { key: 'batches', label: `Batches (${balances.length})` },
+    ...(canTransfer ? [{ key: 'transfer' as const, label: 'Transfer' }] : []),
+    ...(canAdjust ? [{ key: 'adjust' as const, label: 'Adjust' }] : []),
+  ];
+
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
       <SegmentedControl
         value={tab}
         onChange={setTab}
-        options={[
-          { key: 'summary', label: 'Stock' },
-          { key: 'batches', label: `Batches (${balances.length})` },
-          { key: 'transfer', label: 'Transfer' },
-          { key: 'adjust', label: 'Adjust' },
-        ]}
+        options={invTabs}
       />
 
       <View style={styles.alertStrip}>
@@ -232,7 +248,8 @@ export function InventoryScreen({ online }: { online: boolean }) {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.name}>{row.name}</Text>
                     <Text style={styles.sub}>
-                      SKU: {row.sku} • Valuation: {formatInr(row.stockValue)}
+                      SKU: {row.sku}
+                      {canViewCost ? ` • Valuation: ${formatInr(row.stockValue)}` : ''}
                     </Text>
                   </View>
                   <StatusPill

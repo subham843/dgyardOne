@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { PERMISSIONS } from '@dgyard/shared';
 import {
   EmptyNotice,
   IosSearchBar,
@@ -44,11 +45,14 @@ interface SupplierLedgerRes {
 
 export function SuppliersScreen({
   online,
+  permissions = [],
   onQueueUpdated,
 }: {
   online: boolean;
+  permissions?: string[];
   onQueueUpdated?: () => Promise<void>;
 }) {
+  const canManage = permissions.includes(PERMISSIONS.SUPPLIERS_MANAGE);
   const [tab, setTab] = useState<'list' | 'form'>('list');
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
   const [search, setSearch] = useState('');
@@ -140,14 +144,16 @@ export function SuppliersScreen({
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'list', label: `Suppliers (${suppliers.length})` },
-          { key: 'form', label: '+ Add Supplier' },
-        ]}
-      />
+      {canManage && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'list', label: `Suppliers (${suppliers.length})` },
+            { key: 'form', label: '+ Add Supplier' },
+          ]}
+        />
+      )}
 
       {error ? (
         <View style={commonStyles.errorBanner}>

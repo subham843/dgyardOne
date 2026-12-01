@@ -49,8 +49,10 @@ export function AppsLauncherScreen({
     },
     {
       key: 'products',
-      title: 'Products & Masters',
-      subtitle: 'Catalog, Barcode & OCR Scan',
+      title: perms.includes(PERMISSIONS.PRODUCTS_MANAGE) ? 'Products & Masters' : 'Product Catalog',
+      subtitle: perms.includes(PERMISSIONS.PRODUCTS_MANAGE)
+        ? 'Catalog, Barcode & OCR Scan'
+        : 'Price List, MRP & Stock',
       badge: 'SKU',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
@@ -76,9 +78,13 @@ export function AppsLauncherScreen({
     },
     {
       key: 'dealers',
-      title: 'Dealers & Ledger',
-      subtitle: 'Customers, Limits & Dues',
-      badge: 'DLR',
+      title: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE])
+        ? 'Customers / Dealers'
+        : 'Customers & Ledger',
+      subtitle: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE])
+        ? 'Parties, Limits & Ledger'
+        : 'My Customers, Dues & Ledger',
+      badge: 'CUS',
       bg: '#E0E7FF',
       fg: COLORS.primaryDark,
       visible: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]),
@@ -149,11 +155,13 @@ export function AppsLauncherScreen({
     {
       key: 'expenses',
       title: 'Expenses & Claims',
-      subtitle: 'Staff & Business Expenses',
+      subtitle: perms.includes(PERMISSIONS.EXPENSES_VIEW)
+        ? 'Staff & Business Expenses'
+        : 'Submit & Track Travel Claims',
       badge: 'EXP',
       bg: COLORS.roseSoft,
       fg: COLORS.rose,
-      visible: perms.includes(PERMISSIONS.EXPENSES_VIEW),
+      visible: hasAnyPermission(perms, [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.ATTENDANCE_SELF]),
     },
     {
       key: 'tracking',

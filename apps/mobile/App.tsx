@@ -97,7 +97,7 @@ const MODULE_TITLES: Record<MobileModuleKey, string> = {
   apps: 'All Modules',
   purchases: 'Purchase Management',
   inventory: 'Inventory & Stock',
-  dealers: 'Dealers & Ledger',
+  dealers: 'Customers & Ledger',
   suppliers: 'Suppliers & Ledger',
   collections: 'Collections',
   deliveries: 'Delivery Queue',
@@ -696,7 +696,12 @@ export default function App() {
           )}
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.headerTitle}>
-              {MODULE_TITLES[activeModule]}
+              {activeModule === 'dealers' &&
+              hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE])
+                ? 'Customers / Dealers'
+                : activeModule === 'products' && !perms.includes(PERMISSIONS.PRODUCTS_MANAGE)
+                  ? 'Product Catalog'
+                  : MODULE_TITLES[activeModule]}
             </Text>
             <Text numberOfLines={1} style={styles.headerSub}>
               {activeModule === 'home'
@@ -777,14 +782,23 @@ export default function App() {
           />
         )}
         {activeModule === 'sales' && (
-          <SalesScreen online={online} onQueueUpdated={refreshSyncMeta} />
+          <SalesScreen
+            online={online}
+            permissions={user.permissions}
+            onQueueUpdated={refreshSyncMeta}
+          />
         )}
         {activeModule === 'products' && (
-          <ProductsScreen online={online} onQueueUpdated={refreshSyncMeta} />
+          <ProductsScreen
+            online={online}
+            permissions={user.permissions}
+            onQueueUpdated={refreshSyncMeta}
+          />
         )}
         {activeModule === 'orders' && (
           <OrdersScreen
             online={online}
+            permissions={user.permissions}
             preselectDealerId={preselectDealerId}
             onClearPreselect={() => setPreselectDealerId(null)}
             onQueueUpdated={refreshSyncMeta}
@@ -799,12 +813,19 @@ export default function App() {
           />
         )}
         {activeModule === 'purchases' && (
-          <PurchasesScreen online={online} onQueueUpdated={refreshSyncMeta} />
+          <PurchasesScreen
+            online={online}
+            permissions={user.permissions}
+            onQueueUpdated={refreshSyncMeta}
+          />
         )}
-        {activeModule === 'inventory' && <InventoryScreen online={online} />}
+        {activeModule === 'inventory' && (
+          <InventoryScreen online={online} permissions={user.permissions} />
+        )}
         {activeModule === 'dealers' && (
           <DealersScreen
             online={online}
+            permissions={user.permissions}
             onNavigateToOrder={(id) => {
               setPreselectDealerId(id);
               navigateTo('orders');
@@ -813,12 +834,22 @@ export default function App() {
           />
         )}
         {activeModule === 'suppliers' && (
-          <SuppliersScreen online={online} onQueueUpdated={refreshSyncMeta} />
+          <SuppliersScreen
+            online={online}
+            permissions={user.permissions}
+            onQueueUpdated={refreshSyncMeta}
+          />
         )}
         {activeModule === 'collections' && (
-          <CollectionsScreen online={online} onQueueUpdated={refreshSyncMeta} />
+          <CollectionsScreen
+            online={online}
+            permissions={user.permissions}
+            onQueueUpdated={refreshSyncMeta}
+          />
         )}
-        {activeModule === 'deliveries' && <DeliveriesScreen online={online} />}
+        {activeModule === 'deliveries' && (
+          <DeliveriesScreen online={online} permissions={user.permissions} />
+        )}
         {activeModule === 'visits' && (
           <VisitsScreen
             preselectedDealerId={preselectDealerId}
@@ -834,7 +865,9 @@ export default function App() {
           />
         )}
         {activeModule === 'payroll' && <PayrollScreen user={user} online={online} />}
-        {activeModule === 'expenses' && <ExpensesScreen online={online} />}
+        {activeModule === 'expenses' && (
+          <ExpensesScreen online={online} permissions={user.permissions} />
+        )}
         {activeModule === 'accounts' && <AccountsScreen online={online} />}
         {activeModule === 'reports' && <ReportsScreen online={online} />}
         {activeModule === 'staff' && (

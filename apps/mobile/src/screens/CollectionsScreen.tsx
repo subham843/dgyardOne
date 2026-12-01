@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { PERMISSIONS } from '@dgyard/shared';
 import {
   EmptyNotice,
   SegmentedControl,
@@ -42,12 +43,15 @@ interface CollectionRow {
 
 export function CollectionsScreen({
   online,
+  permissions = [],
   onQueueUpdated,
 }: {
   online: boolean;
+  permissions?: string[];
   onQueueUpdated: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState<'create' | 'list'>('create');
+  const canCreate = permissions.includes(PERMISSIONS.COLLECTIONS_CREATE);
+  const [tab, setTab] = useState<'create' | 'list'>(canCreate ? 'create' : 'list');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [receipts, setReceipts] = useState<CollectionRow[]>([]);
   const [unpaidInvoices, setUnpaidInvoices] = useState<UnpaidInvoice[]>([]);
@@ -178,14 +182,16 @@ export function CollectionsScreen({
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'create', label: '+ Collect Payment' },
-          { key: 'list', label: `Receipts (${receipts.length})` },
-        ]}
-      />
+      {canCreate && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'create', label: '+ Collect Payment' },
+            { key: 'list', label: `Receipts (${receipts.length})` },
+          ]}
+        />
+      )}
 
       {error ? (
         <View style={commonStyles.errorBanner}>
@@ -198,11 +204,11 @@ export function CollectionsScreen({
         </View>
       ) : null}
 
-      {tab === 'create' && (
+      {canCreate && tab === 'create' && (
         <View style={commonStyles.card}>
-          <Text style={commonStyles.cardTitle}>Record Dealer Payment Receipt</Text>
+          <Text style={commonStyles.cardTitle}>Record Customer / Dealer Payment</Text>
 
-          <Text style={commonStyles.label}>Dealer / Shop *</Text>
+          <Text style={commonStyles.label}>Customer / Dealer *</Text>
           <TouchableOpacity
             onPress={() => setPickerOpen(true)}
             style={[commonStyles.input, { marginBottom: 12 }]}
@@ -210,7 +216,7 @@ export function CollectionsScreen({
             <Text style={{ color: selectedDealer ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
               {selectedDealer
                 ? `${selectedDealer.shopName} (Due: ${formatInr(selectedDealer.outstanding)})`
-                : 'Select Dealer...'}
+                : 'Select Customer / Dealer...'}
             </Text>
           </TouchableOpacity>
 
@@ -347,7 +353,7 @@ export function CollectionsScreen({
 
       <SearchPickerModal
         visible={pickerOpen}
-        title="Select Dealer"
+        title="Select Customer / Dealer"
         placeholder="Search shop name or mobile..."
         items={pickerItems}
         onClose={() => setPickerOpen(false)}

@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { PERMISSIONS } from '@dgyard/shared';
 import {
   EmptyNotice,
   IosSearchBar,
@@ -43,13 +44,19 @@ interface DealerLedgerRes {
 
 export function DealersScreen({
   online,
+  permissions = [],
   onNavigateToOrder,
   onQueueUpdated,
 }: {
   online: boolean;
+  permissions?: string[];
   onNavigateToOrder: (dealerId: string) => void;
   onQueueUpdated?: () => Promise<void>;
 }) {
+  const canManage = permissions.includes(PERMISSIONS.DEALERS_MANAGE);
+  const canViewAll = permissions.includes(PERMISSIONS.DEALERS_VIEW);
+  const partyNoun = canViewAll ? 'Customers / Dealers' : 'Customers';
+
   const [tab, setTab] = useState<DealerTab>('directory');
   const [search, setSearch] = useState('');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
@@ -229,14 +236,16 @@ export function DealersScreen({
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'directory', label: `Dealers (${dealers.length})` },
-          { key: 'form', label: editingId ? 'Edit Dealer' : '+ Add Dealer' },
-        ]}
-      />
+      {canManage && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'directory', label: `${partyNoun} (${dealers.length})` },
+            { key: 'form', label: editingId ? 'Edit Party' : '+ Add Customer / Dealer' },
+          ]}
+        />
+      )}
 
       {error ? (
         <View style={commonStyles.errorBanner}>
@@ -249,15 +258,22 @@ export function DealersScreen({
         </View>
       ) : null}
 
-      {tab === 'directory' && (
+      {(tab === 'directory' || !canManage) && (
         <View style={{ gap: 10 }}>
           <IosSearchBar
             value={search}
             onChangeText={setSearch}
-            placeholder="Search shop name, owner, mobile or city..."
+            placeholder="Search customer shop, owner, mobile or city..."
           />
           {dealers.length === 0 ? (
-            <EmptyNotice title="No dealers found" subtitle="Add a new dealer or sync from cloud." />
+            <EmptyNotice
+              title={canViewAll ? 'No customers found' : 'No assigned customers'}
+              subtitle={
+                canViewAll
+                  ? 'Add a new customer or sync from cloud.'
+                  : 'Ask your manager to assign customers to your route, or pull latest sync.'
+              }
+            />
           ) : (
             dealers.map((d) => (
               <View key={d.id} style={commonStyles.card}>
@@ -298,7 +314,7 @@ export function DealersScreen({
                   >
                     <Text style={[styles.actTxt, { color: COLORS.text }]}>Call</Text>
                   </TouchableOpacity>
-                  {online && (
+                  {canManage && online && (
                     <TouchableOpacity
                       onPress={() => startEdit(d)}
                       style={[styles.actBtn, { backgroundColor: COLORS.amberSoft }]}
@@ -306,7 +322,7 @@ export function DealersScreen({
                       <Text style={[styles.actTxt, { color: COLORS.amber }]}>Edit</Text>
                     </TouchableOpacity>
                   )}
-                  {online && (
+                  {canManage && online && (
                     <TouchableOpacity
                       onPress={() => handleDeleteDealer(d)}
                       style={[styles.actBtn, { backgroundColor: COLORS.roseSoft }]}
@@ -321,7 +337,7 @@ export function DealersScreen({
         </View>
       )}
 
-      {tab === 'form' && (
+      {canManage && tab === 'form' && (
         <View style={commonStyles.card}>
           <Text style={commonStyles.cardTitle}>
             {editingId ? 'Edit Dealer Profile' : 'Add New Dealer / Customer'}
@@ -386,7 +402,7 @@ export function DealersScreen({
 
       <IosSheetModal
         visible={ledgerDealer !== null}
-        title={ledgerDealer?.shopName || 'Dealer Ledger'}
+        title={ledgerDealer?.shopName || 'Customer Ledger'}
         subtitle={`Outstanding: ${formatInr(ledgerData?.currentBalance ?? ledgerDealer?.outstanding)}`}
         onClose={() => setLedgerDealer(null)}
       >

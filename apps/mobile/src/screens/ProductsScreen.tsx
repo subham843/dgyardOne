@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { parseProductOcrText } from '@dgyard/shared';
+import { PERMISSIONS, parseProductOcrText } from '@dgyard/shared';
 import {
   EmptyNotice,
   IosSearchBar,
@@ -41,11 +41,14 @@ interface MasterOption {
 
 export function ProductsScreen({
   online,
+  permissions = [],
   onQueueUpdated,
 }: {
   online: boolean;
+  permissions?: string[];
   onQueueUpdated: () => Promise<void>;
 }) {
+  const canManage = permissions.includes(PERMISSIONS.PRODUCTS_MANAGE);
   const [tab, setTab] = useState<ProdTab>('catalog');
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [brands, setBrands] = useState<MasterOption[]>([]);
@@ -333,15 +336,17 @@ export function ProductsScreen({
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'catalog', label: `Catalog (${products.length})` },
-          { key: 'form', label: editingId ? 'Edit Product' : '+ Add & Scan' },
-          { key: 'masters', label: 'Brands & Units' },
-        ]}
-      />
+      {canManage && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'catalog', label: `Catalog (${products.length})` },
+            { key: 'form', label: editingId ? 'Edit Product' : '+ Add & Scan' },
+            { key: 'masters', label: 'Brands & Units' },
+          ]}
+        />
+      )}
 
       {error ? (
         <View style={commonStyles.errorBanner}>
@@ -354,7 +359,7 @@ export function ProductsScreen({
         </View>
       ) : null}
 
-      {tab === 'catalog' && (
+      {(tab === 'catalog' || !canManage) && (
         <View style={{ gap: 10 }}>
           <IosSearchBar
             value={search}
@@ -364,7 +369,7 @@ export function ProductsScreen({
           {filtered.length === 0 ? (
             <EmptyNotice
               title="No products matched"
-              subtitle="Add a new SKU or scan product barcode."
+              subtitle={canManage ? 'Add a new SKU or scan product barcode.' : 'Try another search term.'}
             />
           ) : (
             filtered.slice(0, 100).map((p) => (
@@ -385,9 +390,9 @@ export function ProductsScreen({
                 </View>
                 <View style={styles.priceFooter}>
                   <Text style={styles.priceTxt}>
-                    Dealer: {formatInr(p.dealerPrice)} • MRP/Sell: {formatInr(p.sellingPrice)} • GST {p.taxPercent}%
+                    Rate: {formatInr(p.dealerPrice)} • MRP/Sell: {formatInr(p.sellingPrice)} • GST {p.taxPercent}%
                   </Text>
-                  {online && (
+                  {canManage && online && (
                     <View style={{ flexDirection: 'row', gap: 10 }}>
                       <TouchableOpacity onPress={() => startEdit(p)}>
                         <Text style={styles.editLink}>Edit</Text>
@@ -404,7 +409,7 @@ export function ProductsScreen({
         </View>
       )}
 
-      {tab === 'form' && (
+      {canManage && tab === 'form' && (
         <View style={commonStyles.card}>
           <Text style={commonStyles.cardTitle}>
             {editingId ? 'Edit Product' : 'Add Product + Smart ML Kit Scan'}
@@ -545,7 +550,7 @@ export function ProductsScreen({
         </View>
       )}
 
-      {tab === 'masters' && (
+      {canManage && tab === 'masters' && (
         <View style={{ gap: 12 }}>
           <View style={commonStyles.card}>
             <Text style={commonStyles.cardTitle}>Quick Create Master</Text>

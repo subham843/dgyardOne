@@ -69,7 +69,7 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
   {
     key: 'dealers',
-    label: 'Dealers',
+    label: 'Customers / Dealers',
     href: '/dealers',
     group: 'FINANCE',
     anyOfPermissions: [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED],

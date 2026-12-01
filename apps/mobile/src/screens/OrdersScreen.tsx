@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { calculateLineTotals } from '@dgyard/shared';
+import { PERMISSIONS, calculateLineTotals } from '@dgyard/shared';
 import {
   EmptyNotice,
   IosSearchBar,
@@ -50,16 +50,20 @@ interface OrderRegisterRow {
 
 export function OrdersScreen({
   online,
+  permissions = [],
   preselectDealerId,
   onQueueUpdated,
   onClearPreselect,
 }: {
   online: boolean;
+  permissions?: string[];
   preselectDealerId?: string | null;
   onQueueUpdated: () => Promise<void>;
   onClearPreselect?: () => void;
 }) {
-  const [tab, setTab] = useState<OrderTab>('book');
+  const canBook = permissions.includes(PERMISSIONS.ORDERS_BOOK);
+  const canApprove = permissions.includes(PERMISSIONS.ORDERS_APPROVE);
+  const [tab, setTab] = useState<OrderTab>(canBook ? 'book' : 'list');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [orders, setOrders] = useState<OrderRegisterRow[]>([]);
@@ -324,14 +328,16 @@ export function OrdersScreen({
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'book', label: '+ Book Order' },
-          { key: 'list', label: `Orders Register (${orders.length})` },
-        ]}
-      />
+      {canBook && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'book', label: '+ Book Order' },
+            { key: 'list', label: `Orders Register (${orders.length})` },
+          ]}
+        />
+      )}
 
       {error ? (
         <View style={commonStyles.errorBanner}>
@@ -357,7 +363,7 @@ export function OrdersScreen({
             </TouchableOpacity>
           </View>
 
-          <Text style={commonStyles.label}>Dealer / Shop *</Text>
+          <Text style={commonStyles.label}>Customer / Dealer *</Text>
           <TouchableOpacity
             onPress={() => setDealerPickerOpen(true)}
             style={[commonStyles.input, { marginBottom: 12 }]}
@@ -580,7 +586,7 @@ export function OrdersScreen({
                   </View>
                 </View>
 
-                {online && ord.status === 'PENDING' && (
+                {canApprove && online && ord.status === 'PENDING' && (
                   <View style={styles.actRow}>
                     <TouchableOpacity
                       onPress={() => void handleOrderStatus(ord.id, 'APPROVED')}
@@ -608,7 +614,7 @@ export function OrdersScreen({
 
       <SearchPickerModal
         visible={dealerPickerOpen}
-        title="Select Dealer"
+        title="Select Customer / Dealer"
         placeholder="Search shop, owner or city..."
         items={dealerItems}
         onClose={() => setDealerPickerOpen(false)}
