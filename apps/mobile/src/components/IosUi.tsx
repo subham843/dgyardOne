@@ -322,6 +322,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     paddingTop: 10,
+    paddingBottom: Platform.OS === 'android' ? 44 : 16,
   },
   sheetHandle: {
     alignSelf: 'center',

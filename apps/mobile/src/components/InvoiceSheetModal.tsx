@@ -3,9 +3,11 @@ import {
   Image,
   Linking,
   Modal,
+  Platform,
   SafeAreaView,
   ScrollView,
   Share,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -393,7 +395,12 @@ export function InvoiceSheetModal({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight ?? 28, 24) : 0,
+    paddingBottom: Platform.OS === 'android' ? 42 : 0,
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

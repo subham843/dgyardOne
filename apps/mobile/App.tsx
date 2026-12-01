@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
+  Dimensions,
+  Platform,
   SafeAreaView,
   StatusBar,
   StyleSheet,
@@ -70,12 +73,31 @@ const MODULE_TITLES: Record<MobileModuleKey, string> = {
 
 const CORE_DOCK_TABS: MobileModuleKey[] = ['home', 'sales', 'products', 'orders', 'apps'];
 
+function getAndroidTopInset(): number {
+  if (Platform.OS !== 'android') return 0;
+  return Math.max(StatusBar.currentHeight ?? 32, 28);
+}
+
+function getAndroidBottomInset(): number {
+  if (Platform.OS !== 'android') return 10;
+  const screenH = Dimensions.get('screen').height;
+  const windowH = Dimensions.get('window').height;
+  const statusH = StatusBar.currentHeight ?? 0;
+  const reservedNav = screenH - windowH - statusH;
+  // On Android 15+ Edge-to-Edge, window height covers the 3-button/gesture nav bar (reservedNav <= 20)
+  return reservedNav > 32 ? 8 : 50;
+}
+
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<MobileSessionUser | null>(null);
   const [isOfflineToken, setIsOfflineToken] = useState(false);
   const [activeModule, setActiveModule] = useState<MobileModuleKey>('home');
   const [preselectDealerId, setPreselectDealerId] = useState<string | null>(null);
+
+  const historyRef = useRef<MobileModuleKey[]>([]);
+  const lastBackPressRef = useRef<number>(0);
+  const [exitToast, setExitToast] = useState(false);
 
   const [online, setOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
@@ -85,6 +107,46 @@ export default function App() {
   });
   const [syncing, setSyncing] = useState(false);
   const syncInFlight = useRef(false);
+
+  const navigateTo = useCallback((next: MobileModuleKey) => {
+    setActiveModule((curr) => {
+      if (curr === next) return curr;
+      const filtered = historyRef.current.filter((m) => m !== next);
+      filtered.push(curr);
+      historyRef.current = filtered.slice(-15);
+      return next;
+    });
+  }, []);
+
+  const handleBackNavigation = useCallback((): boolean => {
+    if (!user) return false;
+
+    if (historyRef.current.length > 0) {
+      const prev = historyRef.current.pop()!;
+      setActiveModule(prev);
+      return true;
+    }
+
+    if (activeModule !== 'home') {
+      const fallback: MobileModuleKey = CORE_DOCK_TABS.includes(activeModule) ? 'home' : 'apps';
+      setActiveModule(fallback);
+      return true;
+    }
+
+    const now = Date.now();
+    if (now - lastBackPressRef.current < 2000) {
+      return false; // Second press within 2s exits cleanly
+    }
+    lastBackPressRef.current = now;
+    setExitToast(true);
+    setTimeout(() => setExitToast(false), 2000);
+    return true;
+  }, [user, activeModule]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', handleBackNavigation);
+    return () => sub.remove();
+  }, [handleBackNavigation]);
 
   const refreshSyncMeta = useCallback(async () => {
     const [cnt, settings, session] = await Promise.all([
@@ -160,6 +222,7 @@ export default function App() {
       // Offline sign-out always succeeds locally
     }
     await clearStoredSession();
+    historyRef.current = [];
     setUser(null);
     setIsOfflineToken(false);
     setActiveModule('home');
@@ -179,6 +242,7 @@ export default function App() {
         <StatusBar barStyle="dark-content" />
         <LoginScreen
           onLoggedIn={(u) => {
+            historyRef.current = [];
             setUser(u);
             setActiveModule('home');
             void refreshSyncMeta();
@@ -217,17 +281,18 @@ export default function App() {
   ];
   const visibleDock = dockItems.filter((d) => d.show);
   const isSubModule = !CORE_DOCK_TABS.includes(activeModule);
+  const canGoBack = isSubModule || activeModule !== 'home';
 
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar barStyle="dark-content" />
 
-      {/* iOS Translucent Top Navigation Header */}
-      <View style={styles.header}>
+      {/* iOS Top Navigation Header with Android Status Bar Inset */}
+      <View style={[styles.header, { paddingTop: getAndroidTopInset() + 10 }]}>
         <View style={styles.headerLeft}>
-          {isSubModule ? (
-            <TouchableOpacity onPress={() => setActiveModule('apps')} style={styles.backPill}>
-              <Text style={styles.backPillTxt}>‹ Apps</Text>
+          {canGoBack ? (
+            <TouchableOpacity onPress={() => void handleBackNavigation()} style={styles.backPill}>
+              <Text style={styles.backPillTxt}>‹ Back</Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.miniBrand}>
@@ -289,7 +354,7 @@ export default function App() {
             syncing={syncing}
             onSyncNow={() => triggerSync(false)}
             onToggleAutoSync={handleToggleAutoSync}
-            onNavigate={setActiveModule}
+            onNavigate={navigateTo}
           />
         )}
         {activeModule === 'sales' && (
@@ -310,7 +375,7 @@ export default function App() {
           <AppsLauncherScreen
             user={user}
             pendingCount={pendingCount}
-            onOpenModule={setActiveModule}
+            onOpenModule={navigateTo}
             onLogout={handleLogout}
           />
         )}
@@ -323,7 +388,7 @@ export default function App() {
             online={online}
             onNavigateToOrder={(id) => {
               setPreselectDealerId(id);
-              setActiveModule('orders');
+              navigateTo('orders');
             }}
             onQueueUpdated={refreshSyncMeta}
           />
@@ -377,8 +442,14 @@ export default function App() {
         )}
       </View>
 
-      {/* Floating Apple-Class Bottom Dock */}
-      <View style={styles.dockContainer}>
+      {exitToast && (
+        <View style={styles.toastWrap}>
+          <Text style={styles.toastTxt}>Press Back again to exit D.G.Yard One</Text>
+        </View>
+      )}
+
+      {/* Anchored Apple-Style Bottom Dock Cleared Above Android Nav Bar */}
+      <View style={[styles.dockWrapper, { paddingBottom: getAndroidBottomInset() }]}>
         <View style={styles.dock}>
           {visibleDock.map((tab) => {
             const active =
@@ -387,7 +458,7 @@ export default function App() {
               <TouchableOpacity
                 key={tab.key}
                 activeOpacity={0.8}
-                onPress={() => setActiveModule(tab.key)}
+                onPress={() => navigateTo(tab.key)}
                 style={[styles.dockItem, active && styles.dockItemActive]}
               >
                 <Text style={[styles.dockIcon, active && styles.dockTextActive]}>
@@ -419,7 +490,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
     paddingHorizontal: 16,
-    paddingVertical: 11,
+    paddingBottom: 11,
     gap: 10,
   },
   headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -435,8 +506,8 @@ const styles = StyleSheet.create({
   backPill: {
     backgroundColor: COLORS.primarySoft,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
   backPillTxt: { color: COLORS.primary, fontSize: 12, fontWeight: '800' },
   headerTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text, letterSpacing: -0.3 },
@@ -452,28 +523,39 @@ const styles = StyleSheet.create({
   syncDot: { width: 7, height: 7, borderRadius: 4 },
   syncPillText: { fontSize: 11, fontWeight: '800' },
   body: { flex: 1 },
-  dockContainer: {
+  toastWrap: {
     position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 10,
+    alignSelf: 'center',
+    bottom: 128,
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    ...SHADOWS.floating,
+  },
+  toastTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  dockWrapper: {
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingHorizontal: 10,
+    paddingTop: 6,
   },
   dock: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: 24,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#FFFFFF',
-    padding: 5,
+    borderColor: COLORS.border,
+    padding: 4,
     gap: 4,
-    ...SHADOWS.floating,
   },
   dockItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 7,
-    borderRadius: 18,
+    borderRadius: 16,
   },
   dockItemActive: {
     backgroundColor: COLORS.primarySoft,

@@ -66,7 +66,7 @@ export const commonStyles = StyleSheet.create({
   },
   content: {
     padding: 16,
-    paddingBottom: 104,
+    paddingBottom: 28,
     gap: 14,
   },
   card: {

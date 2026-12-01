@@ -4,6 +4,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -203,7 +204,13 @@ const styles = StyleSheet.create({
     borderRadius: 140,
     backgroundColor: 'rgba(217, 70, 239, 0.16)',
   },
-  scroll: { flexGrow: 1, justifyContent: 'center', padding: 20 },
+  scroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: 20,
+    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight ?? 32, 28) + 12 : 20,
+    paddingBottom: Platform.OS === 'android' ? 56 : 24,
+  },
   card: {
     backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderRadius: 28,

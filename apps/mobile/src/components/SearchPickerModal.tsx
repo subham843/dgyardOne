@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import {
   FlatList,
   Modal,
+  Platform,
   SafeAreaView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -91,7 +93,12 @@ export function SearchPickerModal({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight ?? 28, 24) : 0,
+    paddingBottom: Platform.OS === 'android' ? 42 : 0,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
