@@ -126,6 +126,9 @@ model Business {
   city                   String?
   state                  String?
   pinCode                String?  @map("pin_code")
+  logoDataUrl            String?  @map("logo_data_url")
+  invoicePageSize        String   @default("A4") @map("invoice_page_size")
+  invoiceFooterNote      String?  @map("invoice_footer_note")
   allowNegativeStock     Boolean  @default(false) @map("allow_negative_stock")
   enableBatchNumber      Boolean  @default(false) @map("enable_batch_number")
   enableMfgDate          Boolean  @default(false) @map("enable_mfg_date")

@@ -21,6 +21,18 @@ export class BusinessService {
       select: {
         id: true,
         name: true,
+        legalName: true,
+        tagline: true,
+        gstin: true,
+        phone: true,
+        email: true,
+        address: true,
+        city: true,
+        state: true,
+        pinCode: true,
+        logoDataUrl: true,
+        invoicePageSize: true,
+        invoiceFooterNote: true,
         allowNegativeStock: true,
         enableBatchNumber: true,
         enableMfgDate: true,
@@ -54,15 +66,18 @@ export class BusinessService {
     actorMemberId: string,
     data: {
       name?: string;
-      legalName?: string;
-      tagline?: string;
-      gstin?: string;
-      phone?: string;
-      email?: string;
-      address?: string;
-      city?: string;
-      state?: string;
-      pinCode?: string;
+      legalName?: string | null;
+      tagline?: string | null;
+      gstin?: string | null;
+      phone?: string | null;
+      email?: string | null;
+      address?: string | null;
+      city?: string | null;
+      state?: string | null;
+      pinCode?: string | null;
+      logoDataUrl?: string | null;
+      invoicePageSize?: string;
+      invoiceFooterNote?: string | null;
       allowNegativeStock?: boolean;
       workingHoursStart?: string;
       workingHoursEnd?: string;
@@ -75,9 +90,14 @@ export class BusinessService {
     const existing = await this.prisma.business.findUnique({ where: { id: businessId } });
     if (!existing) throw new NotFoundException('Business not found');
 
+    const cleanedData = {
+      ...data,
+      email: data.email === '' ? null : data.email,
+    };
+
     const updated = await this.prisma.business.update({
       where: { id: businessId },
-      data,
+      data: cleanedData,
     });
 
     await this.auditService.record({

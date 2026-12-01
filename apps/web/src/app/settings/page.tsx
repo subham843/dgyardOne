@@ -5,14 +5,29 @@ import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import {
+  INVOICE_PAGE_SIZE_OPTIONS,
+  parseStoredPageSize,
+  serializePageSizeSetting,
+  type InvoicePagePreset,
+} from '@/lib/invoice-print';
+import { setCachedApiGet } from '@/lib/offline-sync';
 
 interface BusinessSettings {
   id: string;
   name: string;
+  legalName: string | null;
   tagline: string | null;
   gstin: string | null;
   phone: string | null;
   email: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  pinCode: string | null;
+  logoDataUrl: string | null;
+  invoicePageSize: string;
+  invoiceFooterNote: string | null;
   allowNegativeStock: boolean;
   enableBatchNumber: boolean;
   enableMfgDate: boolean;
@@ -112,6 +127,45 @@ export default function SettingsPage() {
     }
   }, [tab, loadAuditLogs]);
 
+  async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !settings) return;
+    setError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Unable to read image file'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Invalid image format'));
+          img.onload = () => {
+            const maxW = 420;
+            const maxH = 180;
+            const scale = Math.min(1, maxW / img.width, maxH / img.height);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Canvas context unavailable'));
+              return;
+            }
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/png'));
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+      setSettings({ ...settings, logoDataUrl: dataUrl });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load company logo');
+    } finally {
+      e.target.value = '';
+    }
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!settings) return;
@@ -123,9 +177,18 @@ export default function SettingsPage() {
         method: 'PATCH',
         body: JSON.stringify({
           name: settings.name,
-          gstin: settings.gstin || undefined,
-          phone: settings.phone || undefined,
-          email: settings.email || undefined,
+          legalName: settings.legalName || null,
+          tagline: settings.tagline || null,
+          gstin: settings.gstin || null,
+          phone: settings.phone || null,
+          email: settings.email || null,
+          address: settings.address || null,
+          city: settings.city || null,
+          state: settings.state || null,
+          pinCode: settings.pinCode || null,
+          logoDataUrl: settings.logoDataUrl ?? null,
+          invoicePageSize: settings.invoicePageSize || 'A4',
+          invoiceFooterNote: settings.invoiceFooterNote || null,
           allowNegativeStock: settings.allowNegativeStock,
           enableBatchNumber: settings.enableBatchNumber,
           enableMfgDate: settings.enableMfgDate,
@@ -135,8 +198,10 @@ export default function SettingsPage() {
           photoRetentionDays: settings.photoRetentionDays,
         }),
       });
-      setSettings((prev) => (prev ? { ...prev, ...updated } : prev));
-      setMessage('Business settings saved.');
+      const next = { ...settings, ...updated };
+      setSettings(next);
+      setCachedApiGet('/business/preferences', next);
+      setMessage('Business settings, logo & invoice page setup saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update settings');
     } finally {
@@ -278,12 +343,226 @@ export default function SettingsPage() {
                 />
               </div>
               <div>
+                <label className="block text-xs font-medium text-slate-700">Legal Name (for GST Invoice)</label>
+                <input
+                  value={settings.legalName ?? ''}
+                  onChange={(e) => setSettings({ ...settings, legalName: e.target.value })}
+                  placeholder="Registered entity name"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Tagline</label>
+                <input
+                  value={settings.tagline ?? ''}
+                  onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
+                  placeholder="e.g. Wholesale Cosmetics & Beauty Distribution"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
                 <label className="block text-xs font-medium text-slate-700">GSTIN</label>
                 <input
                   value={settings.gstin ?? ''}
                   onChange={(e) => setSettings({ ...settings, gstin: e.target.value })}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Business Phone</label>
+                <input
+                  value={settings.phone ?? ''}
+                  onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Business Email</label>
+                <input
+                  type="email"
+                  value={settings.email ?? ''}
+                  onChange={(e) => setSettings({ ...settings, email: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700">Registered Address</label>
+                <input
+                  value={settings.address ?? ''}
+                  onChange={(e) => setSettings({ ...settings, address: e.target.value })}
+                  placeholder="Shop / Godown Street Address"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-3 sm:col-span-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">City</label>
+                  <input
+                    value={settings.city ?? ''}
+                    onChange={(e) => setSettings({ ...settings, city: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">State</label>
+                  <input
+                    value={settings.state ?? ''}
+                    onChange={(e) => setSettings({ ...settings, state: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">PIN Code</label>
+                  <input
+                    value={settings.pinCode ?? ''}
+                    onChange={(e) => setSettings({ ...settings, pinCode: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Company Logo Upload & Invoice Page Setup Defaults */}
+              <div className="sm:col-span-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-4">
+                <div className="text-xs font-bold uppercase tracking-wide text-indigo-800">
+                  Company Logo &amp; Invoice Print / Page Setup Defaults
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex h-20 w-36 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white p-2 text-center text-[11px] text-slate-400">
+                    {settings.logoDataUrl ? (
+                      <img
+                        src={settings.logoDataUrl}
+                        alt="Company Logo Preview"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    ) : (
+                      <span>No Logo Added</span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="cursor-pointer rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+                        {settings.logoDataUrl ? 'Change Company Logo' : 'Upload Company Logo'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          onChange={(e) => void handleLogoFileChange(e)}
+                          className="hidden"
+                        />
+                      </label>
+                      {settings.logoDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setSettings({ ...settings, logoDataUrl: null })}
+                          className="rounded-lg border border-rose-300 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                        >
+                          Remove Logo
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Recommended PNG/JPG (auto-resized cleanly for A4, A5 &amp; Thermal receipts). Click &quot;Save Settings&quot; after uploading.
+                    </p>
+                  </div>
+                </div>
+
+                {(() => {
+                  const parsedPage = parseStoredPageSize(settings.invoicePageSize);
+                  return (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700">
+                          Default Invoice Page Size
+                        </label>
+                        <select
+                          value={parsedPage.preset}
+                          onChange={(e) => {
+                            const nextPreset = e.target.value as InvoicePagePreset;
+                            setSettings({
+                              ...settings,
+                              invoicePageSize: serializePageSizeSetting(
+                                nextPreset,
+                                parsedPage.customWidthMm,
+                                parsedPage.customHeightMm,
+                              ),
+                            });
+                          }}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        >
+                          {INVOICE_PAGE_SIZE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label} ({opt.dimensions})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {parsedPage.preset === 'CUSTOM' && (
+                        <>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700">
+                              Custom Width (mm)
+                            </label>
+                            <input
+                              type="number"
+                              min={48}
+                              max={450}
+                              value={parsedPage.customWidthMm}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  invoicePageSize: serializePageSizeSetting(
+                                    'CUSTOM',
+                                    Number(e.target.value) || 210,
+                                    parsedPage.customHeightMm,
+                                  ),
+                                })
+                              }
+                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700">
+                              Custom Height (mm)
+                            </label>
+                            <input
+                              type="number"
+                              min={80}
+                              max={600}
+                              value={parsedPage.customHeightMm}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  invoicePageSize: serializePageSizeSetting(
+                                    'CUSTOM',
+                                    parsedPage.customWidthMm,
+                                    Number(e.target.value) || 297,
+                                  ),
+                                })
+                              }
+                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Invoice Footer Terms / Bank Details (Shown on Print &amp; Share)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={settings.invoiceFooterNote ?? ''}
+                          onChange={(e) =>
+                            setSettings({ ...settings, invoiceFooterNote: e.target.value })
+                          }
+                          placeholder="e.g. Bank: HDFC Bank • A/C: XXXXXXXX • IFSC: HDFC0000123 | Subject to local jurisdiction."
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700">

@@ -1,0 +1,757 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  Copy,
+  MessageCircle,
+  Printer,
+  RotateCcw,
+  Settings2,
+  Share2,
+} from 'lucide-react';
+import {
+  INVOICE_PAGE_SIZE_OPTIONS,
+  amountToIndianWords,
+  buildFormattedWhatsAppShareUrl,
+  formatInvoiceShareMessage,
+  parseStoredPageSize,
+  resolvePageCssDimensions,
+  type InvoiceBusinessProfile,
+  type InvoiceMarginPreset,
+  type InvoiceOrientation,
+  type InvoicePagePreset,
+  type InvoicePageSetup,
+  type PrintableInvoice,
+} from '@/lib/invoice-print';
+
+const LOCAL_PAGE_SETUP_KEY = 'dgyard_invoice_page_setup_v1';
+
+export function InvoicePrintView({
+  invoice,
+  business,
+  onBack,
+  onGoodsReturn,
+}: {
+  invoice: PrintableInvoice;
+  business: InvoiceBusinessProfile;
+  onBack: () => void;
+  onGoodsReturn?: (inv: PrintableInvoice) => void;
+}) {
+  const defaultSize = useMemo(
+    () => parseStoredPageSize(business.invoicePageSize),
+    [business.invoicePageSize],
+  );
+
+  const [setup, setSetup] = useState<InvoicePageSetup>(() => {
+    const base: InvoicePageSetup = {
+      preset: defaultSize.preset,
+      customWidthMm: defaultSize.customWidthMm,
+      customHeightMm: defaultSize.customHeightMm,
+      orientation: 'portrait',
+      margin: 'normal',
+      showLogo: true,
+      showHsn: invoice.isGstInvoice,
+      showFreeQty: true,
+      showGstSplit: invoice.isGstInvoice,
+      showTerms: true,
+      copyLabel: 'Original for Recipient',
+    };
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(LOCAL_PAGE_SETUP_KEY);
+        if (saved) {
+          return { ...base, ...(JSON.parse(saved) as Partial<InvoicePageSetup>) };
+        }
+      } catch {
+        // ignore invalid saved setup
+      }
+    }
+    return base;
+  });
+
+  const [showPageSetup, setShowPageSetup] = useState(true);
+  const [copiedBill, setCopiedBill] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(LOCAL_PAGE_SETUP_KEY, JSON.stringify(setup));
+    } catch {
+      // ignore
+    }
+  }, [setup]);
+
+  const pageCss = useMemo(() => resolvePageCssDimensions(setup), [setup]);
+  const sellerAddressLine = [business.address, business.city, business.state, business.pinCode]
+    .filter(Boolean)
+    .join(', ');
+  const dealerAddressObj = invoice.dealer.addresses?.[0];
+  const dealerAddressLine = dealerAddressObj
+    ? [
+        dealerAddressObj.addressLine,
+        dealerAddressObj.city,
+        dealerAddressObj.state,
+        dealerAddressObj.pinCode,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+
+  const totalQty = invoice.items.reduce((sum, it) => sum + it.quantity, 0);
+  const totalFree = invoice.items.reduce((sum, it) => sum + (it.freeQuantity || 0), 0);
+  const hasAnyFree = setup.showFreeQty && totalFree > 0;
+  const cgst = invoice.taxAmount / 2;
+  const sgst = invoice.taxAmount / 2;
+
+  async function handleCopyShareText() {
+    const text = formatInvoiceShareMessage(invoice, business);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedBill(true);
+      setTimeout(() => setCopiedBill(false), 2000);
+    } catch {
+      // Fallback textarea copy
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setCopiedBill(true);
+      setTimeout(() => setCopiedBill(false), 2000);
+    }
+  }
+
+  async function handleNativeShare() {
+    const text = formatInvoiceShareMessage(invoice, business);
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${business.name} - Invoice ${invoice.invoiceNumber}`,
+          text,
+        });
+        return;
+      } catch {
+        // User cancelled or fallback to clipboard
+      }
+    }
+    await handleCopyShareText();
+  }
+
+  return (
+    <div className="space-y-4">
+      <style>{`
+        @media print {
+          @page {
+            size: ${pageCss.cssSize};
+            margin: ${pageCss.marginCss};
+          }
+          body {
+            background: #ffffff !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+        }
+      `}</style>
+
+      {/* Action & Page Setup Toolbar (Hidden during Print/PDF) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onBack}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Back to List
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPageSetup((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+                showPageSetup
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              Page Setup ({setup.preset === 'CUSTOM' ? `${setup.customWidthMm}×${setup.customHeightMm}mm` : setup.preset.replace('_', ' ')})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onGoodsReturn && invoice.status !== 'CANCELLED' && (
+              <button
+                type="button"
+                onClick={() => onGoodsReturn(invoice)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Goods Return
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleCopyShareText()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              {copiedBill ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  Copied Bill
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy Bill
+                </>
+              )}
+            </button>
+            <a
+              href={buildFormattedWhatsAppShareUrl(invoice, business)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              WhatsApp Share
+            </a>
+            <button
+              type="button"
+              onClick={() => void handleNativeShare()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Share
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print / Save PDF
+            </button>
+          </div>
+        </div>
+
+        {showPageSetup && (
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Page Size</label>
+              <select
+                value={setup.preset}
+                onChange={(e) =>
+                  setSetup((s) => ({ ...s, preset: e.target.value as InvoicePagePreset }))
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+              >
+                {INVOICE_PAGE_SIZE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label} ({opt.dimensions})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {setup.preset === 'CUSTOM' ? (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Width (mm)</label>
+                  <input
+                    type="number"
+                    min={48}
+                    max={450}
+                    value={setup.customWidthMm}
+                    onChange={(e) =>
+                      setSetup((s) => ({
+                        ...s,
+                        customWidthMm: Number(e.target.value) || 210,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Height (mm)</label>
+                  <input
+                    type="number"
+                    min={80}
+                    max={600}
+                    value={setup.customHeightMm}
+                    onChange={(e) =>
+                      setSetup((s) => ({
+                        ...s,
+                        customHeightMm: Number(e.target.value) || 297,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">Orientation</label>
+                <select
+                  disabled={setup.preset === 'THERMAL_80' || setup.preset === 'THERMAL_58'}
+                  value={setup.orientation}
+                  onChange={(e) =>
+                    setSetup((s) => ({
+                      ...s,
+                      orientation: e.target.value as InvoiceOrientation,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 disabled:opacity-50"
+                >
+                  <option value="portrait">Portrait</option>
+                  <option value="landscape">Landscape</option>
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Page Margins</label>
+              <select
+                value={setup.margin}
+                onChange={(e) =>
+                  setSetup((s) => ({ ...s, margin: e.target.value as InvoiceMarginPreset }))
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+              >
+                <option value="compact">Compact (6mm)</option>
+                <option value="normal">Normal (12mm)</option>
+                <option value="wide">Wide (18mm)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Copy Header</label>
+              <select
+                value={setup.copyLabel}
+                onChange={(e) => setSetup((s) => ({ ...s, copyLabel: e.target.value }))}
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+              >
+                <option value="Original for Recipient">Original for Recipient</option>
+                <option value="Duplicate for Transporter">Duplicate for Transporter</option>
+                <option value="Triplicate for Supplier">Triplicate for Supplier</option>
+                <option value="">None</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-4 sm:col-span-2 lg:col-span-1 lg:pt-0">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={setup.showLogo}
+                  onChange={(e) => setSetup((s) => ({ ...s, showLogo: e.target.checked }))}
+                />
+                <span>Logo</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={setup.showHsn}
+                  onChange={(e) => setSetup((s) => ({ ...s, showHsn: e.target.checked }))}
+                />
+                <span>HSN</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={setup.showGstSplit}
+                  onChange={(e) => setSetup((s) => ({ ...s, showGstSplit: e.target.checked }))}
+                />
+                <span>CGST/SGST</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={setup.showTerms}
+                  onChange={(e) => setSetup((s) => ({ ...s, showTerms: e.target.checked }))}
+                />
+                <span>Footer</span>
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Actual Printable Sheet */}
+      <div className="overflow-x-auto pb-4 print:overflow-visible print:pb-0">
+        {pageCss.isThermal ? (
+          /* ================= THERMAL RECEIPT FORMAT (58mm / 80mm / Narrow Custom) ================= */
+          <div
+            style={{ width: pageCss.previewWidthCss, maxWidth: '100%' }}
+            className="mx-auto border border-slate-300 bg-white p-3 font-mono text-[11px] leading-tight text-slate-900 shadow-sm print:w-full print:border-0 print:p-0 print:shadow-none"
+          >
+            <div className="border-b border-dashed border-slate-400 pb-2 text-center">
+              {setup.showLogo && business.logoDataUrl && (
+                <img
+                  src={business.logoDataUrl}
+                  alt={business.name}
+                  className="mx-auto mb-1.5 max-h-12 max-w-[140px] object-contain"
+                />
+              )}
+              <div className="text-sm font-bold uppercase">{business.name}</div>
+              {business.tagline && <div className="text-[10px]">{business.tagline}</div>}
+              {sellerAddressLine && <div className="mt-0.5 text-[10px]">{sellerAddressLine}</div>}
+              {business.phone && <div className="text-[10px]">Ph: {business.phone}</div>}
+              {business.gstin && (
+                <div className="text-[10px] font-bold">GSTIN: {business.gstin}</div>
+              )}
+              <div className="mt-1 inline-block border border-slate-700 px-2 py-0.5 text-[10px] font-bold">
+                {invoice.isGstInvoice ? 'TAX INVOICE' : 'BILL OF SUPPLY'}
+              </div>
+            </div>
+
+            <div className="space-y-0.5 border-b border-dashed border-slate-400 py-1.5 text-[10px]">
+              <div className="flex justify-between">
+                <span>Bill: {invoice.invoiceNumber}</span>
+                <span>{new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}</span>
+              </div>
+              <div className="font-bold">Party: {invoice.dealer.shopName}</div>
+              <div>
+                {invoice.dealer.name} • {invoice.dealer.mobile}
+              </div>
+              {invoice.dealer.gstin && <div>GSTIN: {invoice.dealer.gstin}</div>}
+            </div>
+
+            <div className="border-b border-dashed border-slate-400 py-1.5">
+              <div className="mb-1 flex justify-between border-b border-slate-300 pb-0.5 text-[10px] font-bold">
+                <span>ITEM</span>
+                <span>AMT</span>
+              </div>
+              <div className="space-y-1.5">
+                {invoice.items.map((it, i) => (
+                  <div key={it.id} className="text-[10px]">
+                    <div className="font-semibold">
+                      {i + 1}. {it.product.name}
+                    </div>
+                    <div className="flex justify-between text-slate-700">
+                      <span>
+                        {it.quantity}
+                        {it.freeQuantity > 0 ? `+${it.freeQuantity}F` : ''} × ₹
+                        {it.unitPrice.toFixed(2)}
+                        {it.taxAmount > 0 ? ` (+Tax ₹${it.taxAmount.toFixed(2)})` : ''}
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        ₹{it.totalAmount.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-0.5 border-b border-dashed border-slate-400 py-1.5 text-[10px]">
+              <div className="flex justify-between">
+                <span>Qty: {totalQty}{totalFree > 0 ? ` (+${totalFree} Free)` : ''}</span>
+                <span>Sub: ₹{invoice.subtotal.toFixed(2)}</span>
+              </div>
+              {invoice.discountAmount > 0 && (
+                <div className="flex justify-between">
+                  <span>Discount</span>
+                  <span>-₹{invoice.discountAmount.toFixed(2)}</span>
+                </div>
+              )}
+              {(invoice.isGstInvoice || invoice.taxAmount > 0) && (
+                <div className="flex justify-between">
+                  <span>GST Tax</span>
+                  <span>₹{invoice.taxAmount.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="mt-1 flex justify-between border-t border-slate-300 pt-1 text-xs font-bold">
+                <span>NET PAYABLE</span>
+                <span>₹{invoice.totalAmount.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Paid: ₹{invoice.paidAmount.toFixed(2)}</span>
+                <span>Bal: ₹{invoice.balanceAmount.toFixed(2)}</span>
+              </div>
+            </div>
+
+            {setup.showTerms && (
+              <div className="pt-2 text-center text-[9px] text-slate-600">
+                {business.invoiceFooterNote && (
+                  <div className="mb-1 whitespace-pre-line">{business.invoiceFooterNote}</div>
+                )}
+                <div>*** Thank You! Visit Again ***</div>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* ================= STANDARD GST SHEET (A4 / A5 / LETTER / CUSTOM) ================= */
+          <div
+            style={{ width: pageCss.previewWidthCss, maxWidth: '100%' }}
+            className="mx-auto rounded-lg border border-slate-300 bg-white p-6 text-slate-900 shadow-sm print:w-full print:rounded-none print:border-0 print:p-0 print:shadow-none sm:p-8"
+          >
+            {/* Copy Header & Top Strip */}
+            <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <span>{invoice.isGstInvoice ? 'GST Tax Invoice' : 'Bill of Supply'}</span>
+              {setup.copyLabel && <span>{setup.copyLabel}</span>}
+            </div>
+
+            {/* Seller & Invoice Header Box */}
+            <div className="grid grid-cols-1 border border-slate-300 sm:grid-cols-12">
+              <div className="flex items-start gap-4 border-b border-slate-300 p-4 sm:col-span-7 sm:border-b-0 sm:border-r">
+                {setup.showLogo && business.logoDataUrl && (
+                  <div className="flex h-20 w-24 shrink-0 items-center justify-center rounded border border-slate-200 bg-white p-1.5">
+                    <img
+                      src={business.logoDataUrl}
+                      alt={business.name}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
+                    {business.name || 'D.G.Yard One'}
+                  </h2>
+                  {business.legalName && business.legalName !== business.name && (
+                    <div className="text-[11px] font-medium text-slate-600">
+                      {business.legalName}
+                    </div>
+                  )}
+                  {business.tagline && (
+                    <div className="text-[11px] text-slate-500">{business.tagline}</div>
+                  )}
+                  {sellerAddressLine && (
+                    <div className="mt-1 text-xs text-slate-700">{sellerAddressLine}</div>
+                  )}
+                  <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-slate-700">
+                    {business.gstin && (
+                      <span>
+                        <strong>GSTIN:</strong> {business.gstin}
+                      </span>
+                    )}
+                    {business.phone && (
+                      <span>
+                        <strong>Phone:</strong> {business.phone}
+                      </span>
+                    )}
+                    {business.email && (
+                      <span>
+                        <strong>Email:</strong> {business.email}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-y-1.5 bg-slate-50/70 p-4 text-xs sm:col-span-5">
+                <div className="text-slate-500">Invoice No.</div>
+                <div className="text-right font-bold text-slate-900">{invoice.invoiceNumber}</div>
+
+                <div className="text-slate-500">Invoice Date</div>
+                <div className="text-right font-semibold">
+                  {new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}
+                </div>
+
+                {invoice.salesOrder?.orderNumber && (
+                  <>
+                    <div className="text-slate-500">Order Ref</div>
+                    <div className="text-right font-medium">{invoice.salesOrder.orderNumber}</div>
+                  </>
+                )}
+
+                {invoice.godown?.name && (
+                  <>
+                    <div className="text-slate-500">Dispatch From</div>
+                    <div className="text-right font-medium">{invoice.godown.name}</div>
+                  </>
+                )}
+
+                <div className="text-slate-500">Status</div>
+                <div className="text-right font-semibold">{invoice.status}</div>
+              </div>
+            </div>
+
+            {/* Billed To Party Box */}
+            <div className="border-x border-b border-slate-300 bg-white px-4 py-3 text-xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Billed To / Buyer Details
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <span className="text-sm font-bold text-slate-900">
+                    {invoice.dealer.shopName}
+                  </span>
+                  <span className="ml-2 text-slate-700">
+                    ({invoice.dealer.name} • {invoice.dealer.mobile})
+                  </span>
+                </div>
+                {invoice.dealer.gstin && (
+                  <div className="font-semibold text-slate-800">
+                    Party GSTIN: {invoice.dealer.gstin}
+                  </div>
+                )}
+              </div>
+              {dealerAddressLine && (
+                <div className="mt-0.5 text-slate-600">{dealerAddressLine}</div>
+              )}
+            </div>
+
+            {/* Line Items Table */}
+            <table className="min-w-full border-collapse border-x border-b border-slate-300 text-xs">
+              <thead className="bg-slate-100 text-[11px] font-bold uppercase text-slate-700">
+                <tr>
+                  <th className="border-b border-r border-slate-300 px-2 py-2 text-center w-9">#</th>
+                  <th className="border-b border-r border-slate-300 px-2.5 py-2 text-left">
+                    Description of Goods
+                  </th>
+                  {setup.showHsn && (
+                    <th className="border-b border-r border-slate-300 px-2 py-2 text-center">
+                      HSN/SAC
+                    </th>
+                  )}
+                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Qty</th>
+                  {hasAnyFree && (
+                    <th className="border-b border-r border-slate-300 px-2 py-2 text-right">
+                      Free
+                    </th>
+                  )}
+                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Rate</th>
+                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Disc</th>
+                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">
+                    {invoice.isGstInvoice ? 'GST Tax' : 'Tax'}
+                  </th>
+                  <th className="border-b border-slate-300 px-2.5 py-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoice.items.map((it, idx) => (
+                  <tr key={it.id} className={idx % 2 === 1 ? 'bg-slate-50/40' : ''}>
+                    <td className="border-b border-r border-slate-200 px-2 py-2 text-center text-slate-500">
+                      {idx + 1}
+                    </td>
+                    <td className="border-b border-r border-slate-200 px-2.5 py-2">
+                      <div className="font-semibold text-slate-900">{it.product.name}</div>
+                      <div className="text-[10px] text-slate-500">SKU: {it.product.sku}</div>
+                    </td>
+                    {setup.showHsn && (
+                      <td className="border-b border-r border-slate-200 px-2 py-2 text-center text-slate-600">
+                        {it.product.hsnCode || '-'}
+                      </td>
+                    )}
+                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
+                      {it.quantity}
+                    </td>
+                    {hasAnyFree && (
+                      <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums text-emerald-700">
+                        {it.freeQuantity > 0 ? `+${it.freeQuantity}` : '-'}
+                      </td>
+                    )}
+                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
+                      ₹{it.unitPrice.toFixed(2)}
+                    </td>
+                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums text-slate-600">
+                      ₹{(it.discountAmount || 0).toFixed(2)}
+                    </td>
+                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums text-slate-600">
+                      ₹{(it.taxAmount || 0).toFixed(2)}
+                    </td>
+                    <td className="border-b border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums">
+                      ₹{it.totalAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {/* Summary + Amount in Words */}
+            <div className="grid grid-cols-1 border-x border-b border-slate-300 sm:grid-cols-12">
+              <div className="flex flex-col justify-between border-b border-slate-300 p-4 text-xs sm:col-span-7 sm:border-b-0 sm:border-r">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Total Quantity
+                  </div>
+                  <div className="mt-0.5 font-semibold text-slate-800">
+                    {totalQty} Units{totalFree > 0 ? ` (+${totalFree} Free Units)` : ''}
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Amount Chargeable (in words)
+                  </div>
+                  <div className="mt-0.5 font-semibold text-slate-900">
+                    {amountToIndianWords(invoice.totalAmount)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 bg-slate-50/60 p-4 text-xs sm:col-span-5">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Taxable Subtotal</span>
+                  <span className="font-medium tabular-nums">₹{invoice.subtotal.toFixed(2)}</span>
+                </div>
+                {invoice.discountAmount > 0 && (
+                  <div className="flex justify-between text-rose-700">
+                    <span>Discount</span>
+                    <span className="tabular-nums">-₹{invoice.discountAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                {(invoice.isGstInvoice || invoice.taxAmount > 0) &&
+                  (setup.showGstSplit && invoice.isGstInvoice ? (
+                    <>
+                      <div className="flex justify-between text-slate-600">
+                        <span>CGST (50%)</span>
+                        <span className="tabular-nums">₹{cgst.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>SGST (50%)</span>
+                        <span className="tabular-nums">₹{sgst.toFixed(2)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between text-slate-600">
+                      <span>GST Tax</span>
+                      <span className="tabular-nums">₹{invoice.taxAmount.toFixed(2)}</span>
+                    </div>
+                  ))}
+                <div className="flex justify-between border-t border-slate-300 pt-1.5 text-sm font-extrabold text-slate-900">
+                  <span>Grand Total</span>
+                  <span className="tabular-nums">₹{invoice.totalAmount.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-emerald-700">
+                  <span>Paid Amount</span>
+                  <span className="font-semibold tabular-nums">
+                    ₹{invoice.paidAmount.toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[11px] text-amber-700">
+                  <span>Balance Due</span>
+                  <span className="font-bold tabular-nums">
+                    ₹{invoice.balanceAmount.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Terms & Signatory */}
+            <div className="grid grid-cols-1 border-x border-b border-slate-300 text-xs sm:grid-cols-12">
+              <div className="border-b border-slate-300 p-4 sm:col-span-7 sm:border-b-0 sm:border-r">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Declaration &amp; Terms
+                </div>
+                <div className="mt-1 whitespace-pre-line text-[11px] text-slate-600">
+                  {setup.showTerms && business.invoiceFooterNote?.trim()
+                    ? business.invoiceFooterNote.trim()
+                    : '1. Goods once sold will not be taken back without prior approval.\n2. We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.'}
+                </div>
+              </div>
+              <div className="flex flex-col justify-between p-4 text-right sm:col-span-5">
+                <div className="text-[11px] font-bold text-slate-800">
+                  For {business.name || 'D.G.Yard One'}
+                </div>
+                <div className="mt-10 border-t border-dashed border-slate-300 pt-1 text-[10px] text-slate-500">
+                  Authorised Signatory
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

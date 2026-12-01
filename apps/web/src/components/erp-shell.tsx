@@ -426,7 +426,7 @@ export function ErpShell({
           </div>
         </header>
 
-        <main className="erp-content flex-1 p-4 sm:p-6 lg:p-7 animate-ios-fade-up">
+        <main className="erp-content flex-1 p-4 sm:p-6 lg:p-7 animate-ios-fade-up print:p-0">
           {children}
         </main>
       </div>
