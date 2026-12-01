@@ -3,7 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { WEB_SIDEBAR_ITEMS, hasAnyPermission } from '@dgyard/shared';
+import {
+  PERMISSIONS,
+  WEB_SIDEBAR_GROUPS,
+  WEB_SIDEBAR_ITEMS,
+  hasAnyPermission,
+} from '@dgyard/shared';
 import {
   Banknote,
   BarChart3,
@@ -20,8 +25,10 @@ import {
   LogOut,
   MapPin,
   Menu,
+  Plus,
   Receipt,
   RefreshCw,
+  Search,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -109,6 +116,8 @@ export function ErpShell({
   const [urlSavedFlash, setUrlSavedFlash] = useState(false);
   const [localCounts, setLocalCounts] = useState(() => getSnapshotCounts());
   const [offlineAuthNotice, setOfflineAuthNotice] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
 
   const refreshSyncState = React.useCallback(() => {
     setSyncQueue(getWebSyncQueue());
@@ -181,7 +190,11 @@ export function ErpShell({
   useEffect(() => {
     if (!user) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'F8') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteQuery('');
+        setPaletteOpen((prev) => !prev);
+      } else if (e.key === 'F8') {
         e.preventDefault();
         router.push('/sales');
       } else if (e.key === 'F9') {
@@ -258,35 +271,48 @@ export function ErpShell({
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
-        {visibleNavItems.map((item) => {
-          const active = pathname === item.href || pathname === `${item.href}/`;
-          const IconComp = NAV_ICON_MAP[item.key] || LayoutDashboard;
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        {WEB_SIDEBAR_GROUPS.map((grp) => {
+          const items = visibleNavItems.filter((i) => i.group === grp.key);
+          if (items.length === 0) return null;
           return (
-            <Link
-              key={item.key}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              className={`group flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-all duration-150 ${
-                active
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20'
-                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                    active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-100/90 text-slate-500 group-hover:bg-white group-hover:text-indigo-600 group-hover:shadow-sm'
-                  }`}
-                >
-                  <IconComp className="h-3.5 w-3.5" />
-                </span>
-                <span className="truncate">{item.label}</span>
-              </span>
-              {active && <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-80" />}
-            </Link>
+            <div key={grp.key}>
+              <div className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                {grp.label}
+              </div>
+              <div className="space-y-0.5">
+                {items.map((item) => {
+                  const active = pathname === item.href || pathname === `${item.href}/`;
+                  const IconComp = NAV_ICON_MAP[item.key] || LayoutDashboard;
+                  return (
+                    <Link
+                      key={item.key}
+                      href={item.href}
+                      onClick={() => setMobileOpen(false)}
+                      className={`group flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-all duration-150 ${
+                        active
+                          ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20'
+                          : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-slate-100/90 text-slate-500 group-hover:bg-white group-hover:text-indigo-600 group-hover:shadow-sm'
+                          }`}
+                        >
+                          <IconComp className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {active && <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-80" />}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </nav>
@@ -362,7 +388,33 @@ export function ErpShell({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPaletteQuery('');
+                setPaletteOpen(true);
+              }}
+              className="hidden sm:inline-flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-500 shadow-sm hover:border-indigo-300 hover:text-slate-800"
+              title="Quick Jump (Ctrl+K)"
+            >
+              <Search className="h-3.5 w-3.5 text-slate-400" />
+              <span>Quick Jump</span>
+              <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
+                Ctrl+K
+              </kbd>
+            </button>
+
+            {user.permissions.includes(PERMISSIONS.SALES_CREATE) && pathname !== '/sales' && (
+              <Link
+                href="/sales"
+                className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>New Bill</span>
+              </Link>
+            )}
+
             <div className="flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/90 p-1 pl-2.5 text-xs shadow-sm">
               <button
                 type="button"
@@ -371,7 +423,7 @@ export function ErpShell({
                   setSyncModalOpen(true);
                 }}
                 className="flex items-center gap-1.5 pr-1 font-semibold"
-                title="Open Sync Center & Server Connection"
+                title="Sync Status & Connection"
               >
                 <span className="relative flex h-2 w-2">
                   <span
@@ -395,7 +447,7 @@ export function ErpShell({
                 </span>
                 {syncQueue.length > 0 && (
                   <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                    {syncQueue.length} Pending
+                    {syncQueue.length} Saved
                   </span>
                 )}
               </button>
@@ -403,27 +455,12 @@ export function ErpShell({
                 type="button"
                 disabled={syncing || !isOnline}
                 onClick={() => void handleRunSync(false)}
-                className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700 disabled:opacity-45"
+                className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-45"
                 title={`Sync Now (Auto Sync: ${autoSync ? 'ON' : 'OFF'})`}
               >
                 <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">{syncing ? 'Syncing' : 'Sync'}</span>
               </button>
-            </div>
-
-            <div className="hidden text-right md:block">
-              <div className="text-xs font-semibold text-slate-700">
-                {user.godown ? `Godown: ${user.godown.name}` : 'All Godowns'}
-              </div>
-              <div className="mt-0.5 flex items-center justify-end gap-1 font-mono text-[10px] text-slate-400">
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">F8 Sales</span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">
-                  F9 Purchase
-                </span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">
-                  Alt+O Order
-                </span>
-              </div>
             </div>
           </div>
         </header>
@@ -432,6 +469,68 @@ export function ErpShell({
           {children}
         </main>
       </div>
+
+      {paletteOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-20 backdrop-blur-sm"
+          onClick={() => setPaletteOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-ios-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3">
+              <Search className="h-4 w-4 text-indigo-600" />
+              <input
+                autoFocus
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setPaletteOpen(false);
+                  if (e.key === 'Enter') {
+                    const match = visibleNavItems.find((i) =>
+                      i.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()),
+                    );
+                    if (match) {
+                      setPaletteOpen(false);
+                      router.push(match.href);
+                    }
+                  }
+                }}
+                placeholder="Jump to any page (Sales, Order, Stock, Payroll, Staff...)"
+                className="w-full border-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-0"
+              />
+              <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                ESC
+              </kbd>
+            </div>
+            <div className="max-h-72 divide-y divide-slate-50 overflow-y-auto p-1.5">
+              {visibleNavItems
+                .filter((i) => i.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()))
+                .map((item) => {
+                  const IconComp = NAV_ICON_MAP[item.key] || LayoutDashboard;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setPaletteOpen(false);
+                        router.push(item.href);
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <IconComp className="h-4 w-4 text-slate-400" />
+                        <span>{item.label}</span>
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5 text-slate-300" />
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {syncModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-md">

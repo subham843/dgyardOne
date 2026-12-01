@@ -14,8 +14,9 @@ import {
   type QuickProductInitial,
   type QuickSupplierInitial,
 } from '@/components/quick-master-modals';
+import { ShortcutsHelpButton } from '@/components/shortcuts-popover';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
-import { apiFetch, apiFetchWithOfflineQueue } from '@/lib/api-client';
+import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { scanPurchaseBillLocally, type BillScanResult } from '@/lib/image-scan';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
@@ -239,6 +240,12 @@ export default function PurchasesPage() {
 
   const loadAll = useCallback(async () => {
     setError(null);
+    const cSup = readInstantCache<Supplier[]>('/suppliers');
+    const cProd = readInstantCache<Product[]>('/masters/products?activeOnly=true');
+    const cBill = readInstantCache<PurchaseBill[]>('/purchases/bills');
+    if (cSup) setSuppliers(cSup);
+    if (cProd) setProducts(cProd);
+    if (cBill) setBills(cBill);
     try {
       const [prefData, gdnRows, sups, prods, pos, grnRows, billRows, payRows, retRows] =
         await Promise.all([
@@ -264,7 +271,9 @@ export default function PurchasesPage() {
       setPayments(payRows);
       setReturnsList(retRows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load purchase data');
+      if (!cSup && !cProd && !cBill) {
+        setError(err instanceof Error ? err.message : 'Failed to load purchase data');
+      }
     }
   }, [billGodownId, retGodownId]);
 
@@ -866,23 +875,23 @@ export default function PurchasesPage() {
 
   return (
     <ErpShell
-      title="Purchase Management "
-      subtitle="Type to search • Alt+C: New Supplier/Item • Alt+E: Edit • Enter: Next • Ctrl+S: Save"
+      title="Purchases & Stock-In"
+      subtitle="Enter purchase bills, scan supplier invoices & record payments"
     >
-      <div className="mb-4 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white p-1 w-fit">
+      <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 w-fit">
         {[
-          { key: 'bills' as const, label: `Purchase Voucher (${bills.length})` },
+          { key: 'bills' as const, label: `Purchase Bills (${bills.length})` },
           { key: 'grns' as const, label: `Goods Receipts (${grns.length})` },
           { key: 'orders' as const, label: `Purchase Orders (${orders.length})` },
-          { key: 'payments' as const, label: `Supplier Payments (${payments.length})` },
-          { key: 'returns' as const, label: `Purchase Returns (${returnsList.length})` },
+          { key: 'payments' as const, label: `Payments (${payments.length})` },
+          { key: 'returns' as const, label: `Returns (${returnsList.length})` },
         ].map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-              tab === t.key ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
+              tab === t.key ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             {t.label}
@@ -891,12 +900,12 @@ export default function PurchasesPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
           {error}
         </div>
       )}
       {success && (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
           {success}
         </div>
       )}
@@ -909,26 +918,26 @@ export default function PurchasesPage() {
               e.preventDefault();
               void submitPurchaseVoucher();
             }}
-            className="rounded-xl border-2 border-slate-300 bg-white shadow-sm overflow-visible"
+            className="rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-visible"
           >
-            <div className="flex flex-wrap items-center justify-between rounded-t-lg bg-slate-800 px-4 py-2 text-xs text-white">
-              <div className="flex items-center gap-3">
-                <span className="rounded bg-amber-400 px-2 py-0.5 font-bold text-slate-900">
-                  PURCHASE VOUCHER
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border-b border-slate-200 bg-slate-50/90 px-4 py-3 text-xs">
+              <div className="flex items-center gap-2.5">
+                <span className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white">
+                  New Purchase Bill
                 </span>
-                <span>Voucher No: Auto (PB-XXXXX)</span>
+                <span className="font-medium text-slate-500">Voucher # Auto-generated</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={scanningBill}
                   onClick={() => setBillCameraOpen(true)}
-                  className="rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  {scanningBill ? scanProgress || 'Scanning...' : 'Camera Bill Photo'}
+                  {scanningBill ? scanProgress || 'Scanning...' : 'Scan Bill (Camera)'}
                 </button>
-                <label className="cursor-pointer rounded bg-blue-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-400">
-                  {scanningBill ? scanProgress || 'Scanning...' : 'Upload Bill Photo / PDF'}
+                <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100">
+                  {scanningBill ? scanProgress || 'Scanning...' : 'Upload Bill / PDF'}
                   <input
                     type="file"
                     accept="image/*,application/pdf,.pdf"
@@ -941,16 +950,14 @@ export default function PurchasesPage() {
                     className="hidden"
                   />
                 </label>
-                <span className="text-slate-300 hidden sm:inline">
-                  ↑/↓ + Enter: Select • Alt+C: New • Alt+E: Edit • Ctrl+S: Save
-                </span>
+                <ShortcutsHelpButton />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-white p-4 sm:grid-cols-4">
               <div className="sm:col-span-2">
-                <label className="block text-[11px] font-semibold uppercase text-slate-600">
-                  Party A/c Name (Type Supplier / Alt+C New / Alt+E Edit) *
+                <label className="block text-xs font-semibold text-slate-700">
+                  Supplier *
                 </label>
                 <div className="mt-1">
                   <TallyCombobox
@@ -958,7 +965,7 @@ export default function PurchasesPage() {
                     options={supplierOptions}
                     value={billSupplierId}
                     onChange={setBillSupplierId}
-                    placeholder="Type supplier name or mobile..."
+                    placeholder="Search supplier name or mobile..."
                     createLabel="New Supplier"
                     onQuickCreate={(q) => setSupplierModal({ name: q })}
                     onQuickEdit={(id) => {
@@ -976,7 +983,7 @@ export default function PurchasesPage() {
                 </div>
                 {selectedSupplier && (
                   <div className="mt-1 text-xs font-semibold text-rose-700">
-                    Cur Bal: ₹{selectedSupplier.outstanding.toFixed(2)} Cr
+                    Payable Due: ₹{selectedSupplier.outstanding.toFixed(2)}
                   </div>
                 )}
               </div>
@@ -1044,29 +1051,25 @@ export default function PurchasesPage() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 text-xs">
-              <span className="font-semibold text-slate-600">
-                ⚡ Quick Add Product (Press Enter to add item & keep typing next item)
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs">
+              <span className="font-semibold text-slate-700">Add Items</span>
               <div className="w-full sm:w-96">
                 <TallyCombobox
                   options={productOptions}
                   value=""
                   resetOnSelect
                   onChange={(val) => quickAddBillProduct(val)}
-                  placeholder="⚡ Quick Add Product / Scan SKU..."
+                  placeholder="Search item, SKU or barcode..."
                 />
               </div>
             </div>
 
             <div className="overflow-x-visible">
               <table className="min-w-full divide-y divide-slate-200 text-xs">
-                <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600">
+                <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
                   <tr>
                     <th className="px-2 py-2 w-8">#</th>
-                    <th className="px-2 py-2 min-w-[240px]">
-                      Name of Item (Type / Alt+C New / Alt+E Edit)
-                    </th>
+                    <th className="px-2 py-2 min-w-[240px]">Product Item</th>
                     {prefs.enableBatchNumber && <th className="px-2 py-2 w-28">Batch #</th>}
                     {prefs.enableMfgDate && <th className="px-2 py-2 w-32">Mfg Date</th>}
                     {prefs.enableExpiryDate && <th className="px-2 py-2 w-32">Exp Date</th>}
@@ -1257,13 +1260,13 @@ export default function PurchasesPage() {
               </table>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-b-lg border-t border-slate-200 bg-slate-50 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-b-2xl border-t border-slate-200 bg-slate-50/90 px-4 py-3">
               <button
                 type="button"
                 onClick={() => setBillLines((prev) => [...prev, emptyBillLine()])}
-                className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
-                + Add Item Row
+                + Add Row
               </button>
 
               <div className="flex flex-wrap items-center gap-5 text-xs">
@@ -1277,9 +1280,9 @@ export default function PurchasesPage() {
                 </span>
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
                 >
-                  Save Purchase Voucher (Ctrl+S)
+                  Save Purchase Bill
                 </button>
               </div>
             </div>

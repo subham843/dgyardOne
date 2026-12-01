@@ -87,9 +87,7 @@ export function PurchasesScreen({
   const [godownId, setGodownId] = useState('');
   const [supplierBillNumber, setSupplierBillNumber] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
-  const [lines, setLines] = useState<BillLine[]>([
-    { productId: '', quantity: '1', purchaseRate: '0', taxPercent: '18', batchNumber: '', expiryDate: '' },
-  ]);
+  const [lines, setLines] = useState<BillLine[]>([]);
 
   const [paySupplierId, setPaySupplierId] = useState('');
   const [payAmount, setPayAmount] = useState('');
@@ -237,10 +235,8 @@ export function PurchasesScreen({
             method: 'POST',
             body: JSON.stringify(payload),
           });
-          setSuccess(`Purchase Bill ${res.billNumber} posted & stock updated.`);
-          setLines([
-            { productId: '', quantity: '1', purchaseRate: '0', taxPercent: '18', batchNumber: '', expiryDate: '' },
-          ]);
+          setSuccess(`Purchase Bill ${res.billNumber} saved & stock updated.`);
+          setLines([]);
           setSupplierBillNumber('');
           await loadData();
           setTab('bills');
@@ -249,13 +245,13 @@ export function PurchasesScreen({
           await enqueueOfflineAction('CREATE_PURCHASE_BILL', payload, clientRequestId);
           await onQueueUpdated();
           setSuccess(
-            `Purchase queued offline (${err instanceof Error ? err.message : 'Network error'}).`,
+            `Saved offline (${err instanceof Error ? err.message : 'Network error'}) — syncs automatically.`,
           );
         }
       } else {
         await enqueueOfflineAction('CREATE_PURCHASE_BILL', payload, clientRequestId);
         await onQueueUpdated();
-        setSuccess('Offline mode: Purchase Bill saved to SQLite Sync Queue.');
+        setSuccess('Saved offline — purchase bill will sync automatically when online.');
       }
     } finally {
       setBusy(false);
@@ -442,9 +438,14 @@ export function PurchasesScreen({
           <TextInput
             value={quickProdQuery}
             onChangeText={setQuickProdQuery}
-            placeholder="⚡ Type product name, SKU or barcode to 1-tap add..."
+            placeholder="Search item, SKU or barcode to add..."
             style={[commonStyles.input, { marginTop: 6, marginBottom: 4 }]}
           />
+          {lines.length === 0 && quickProdMatches.length === 0 && (
+            <Text style={{ fontSize: 11, color: COLORS.muted, marginVertical: 6 }}>
+              No items yet — search above or tap + Multi-Add Products.
+            </Text>
+          )}
           {quickProdMatches.length > 0 && (
             <View style={styles.quickDrop}>
               {quickProdMatches.map((qp) => (
@@ -481,7 +482,7 @@ export function PurchasesScreen({
                       {p ? p.name : `Select Product #${idx + 1}...`}
                     </Text>
                   </TouchableOpacity>
-                  {lines.length > 1 && (
+                  {lines.length > 0 && (
                     <TouchableOpacity
                       onPress={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
                       style={styles.removeBtn}

@@ -96,9 +96,7 @@ export function SalesScreen({
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [isGst, setIsGst] = useState(true);
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
-  const [cart, setCart] = useState<CartRow[]>([
-    { productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' },
-  ]);
+  const [cart, setCart] = useState<CartRow[]>([]);
 
   const [retDealerId, setRetDealerId] = useState('');
   const [retInvoiceId, setRetInvoiceId] = useState('');
@@ -327,8 +325,8 @@ export function SalesScreen({
             method: 'POST',
             body: JSON.stringify(payload),
           });
-          setSuccess(`Invoice ${created.invoiceNumber} created, stock deducted & ledger updated.`);
-          setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
+          setSuccess(`Invoice ${created.invoiceNumber} created & ledger updated.`);
+          setCart([]);
           setSelectedOrderId('');
           await loadData();
           setTab('register');
@@ -336,14 +334,14 @@ export function SalesScreen({
         } catch (err) {
           await enqueueOfflineAction('CREATE_SALES_INVOICE', payload, clientRequestId);
           setSuccess(
-            `Queued offline (${err instanceof Error ? err.message : 'Network issue'}). Will auto-sync.`,
+            `Saved offline (${err instanceof Error ? err.message : 'Network slow'}) — syncs automatically.`,
           );
         }
       } else {
         await enqueueOfflineAction('CREATE_SALES_INVOICE', payload, clientRequestId);
-        setSuccess('Offline mode: Sales Invoice saved to SQLite Sync Queue.');
+        setSuccess('Saved offline — invoice will sync automatically when online.');
       }
-      setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
+      setCart([]);
       setSelectedOrderId('');
       await onQueueUpdated();
     } finally {
@@ -556,9 +554,14 @@ export function SalesScreen({
           <TextInput
             value={quickProdQuery}
             onChangeText={setQuickProdQuery}
-            placeholder="⚡ Type product name, SKU or barcode to 1-tap add..."
+            placeholder="Search item, SKU or barcode to add..."
             style={[commonStyles.input, { marginTop: 6, marginBottom: 4 }]}
           />
+          {cart.length === 0 && quickProdMatches.length === 0 && (
+            <Text style={{ fontSize: 11, color: COLORS.muted, marginVertical: 6 }}>
+              No items yet — search above or tap + Multi-Add Products.
+            </Text>
+          )}
           {quickProdMatches.length > 0 && (
             <View style={styles.quickDrop}>
               {quickProdMatches.map((qp) => (
@@ -595,7 +598,7 @@ export function SalesScreen({
                       {prod ? `${prod.name} (Stk: ${prod.currentStock})` : `Select Product #${idx + 1}...`}
                     </Text>
                   </TouchableOpacity>
-                  {cart.length > 1 && (
+                  {cart.length > 0 && (
                     <TouchableOpacity
                       onPress={() => setCart((p) => p.filter((_, i) => i !== idx))}
                       style={styles.removeBtn}

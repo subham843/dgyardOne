@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ProductScanControls } from '@/components/camera-capture-modal';
 import { ErpShell } from '@/components/erp-shell';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, readInstantCache } from '@/lib/api-client';
 import {
   runBulkDeleteRequest,
   toggleSelectAllIds,
@@ -129,10 +129,16 @@ export default function ProductsPage() {
   const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>([]);
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
     setError(null);
+    const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+    const cProds = readInstantCache<Product[]>(`/masters/products${qs}`);
+    if (cProds) {
+      setProducts(cProds);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
       const [prods, comps, brs, cats, uns] = await Promise.all([
         apiFetch<Product[]>(`/masters/products${qs}`),
         apiFetch<Company[]>('/masters/companies'),
@@ -146,7 +152,9 @@ export default function ProductsPage() {
       setCategories(cats);
       setUnits(uns);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load masters');
+      if (!cProds) {
+        setError(err instanceof Error ? err.message : 'Failed to load masters');
+      }
     } finally {
       setLoading(false);
     }

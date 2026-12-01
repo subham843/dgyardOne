@@ -10,8 +10,9 @@ import {
   type QuickDealerInitial,
   type QuickProductInitial,
 } from '@/components/quick-master-modals';
+import { ShortcutsHelpButton } from '@/components/shortcuts-popover';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
-import { apiFetch, apiFetchWithOfflineQueue } from '@/lib/api-client';
+import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import {
   buildFormattedWhatsAppShareUrl,
@@ -169,6 +170,9 @@ export default function SalesPage() {
   const [isGst, setIsGst] = useState(true);
   const [isPartial, setIsPartial] = useState(false);
   const [invoiceDate, setInvoiceDate] = useState(todayStr());
+  const [collectNow, setCollectNow] = useState(false);
+  const [collectMode, setCollectMode] = useState<'CASH' | 'UPI' | 'NEFT_RTGS' | 'CHEQUE'>('CASH');
+  const [collectAmount, setCollectAmount] = useState('');
   const [lines, setLines] = useState<
     Array<{ productId: string; quantity: number; freeQuantity: number; discountPercent: number }>
   >([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
@@ -187,6 +191,12 @@ export default function SalesPage() {
 
   const loadAll = useCallback(async () => {
     setError(null);
+    const cInv = readInstantCache<SalesInvoice[]>('/sales/invoices');
+    const cDlr = readInstantCache<Dealer[]>('/dealers');
+    const cProd = readInstantCache<Product[]>('/masters/products?activeOnly=true');
+    if (cInv) setInvoices(cInv);
+    if (cDlr) setDealers(cDlr);
+    if (cProd) setProducts(cProd);
     try {
       const [invRows, retRows, dealerRows, prodRows, gdnRows, ordRes, prefs] = await Promise.all([
         apiFetch<SalesInvoice[]>('/sales/invoices'),
@@ -208,7 +218,9 @@ export default function SalesPage() {
       if (!retGodownId && gdnRows[0]) setRetGodownId(gdnRows[0].id);
       setApprovedOrders(ordRes.orders);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load sales data');
+      if (!cInv && !cDlr && !cProd) {
+        setError(err instanceof Error ? err.message : 'Failed to load sales data');
+      }
     }
   }, [godownId, retGodownId]);
 
@@ -331,7 +343,11 @@ export default function SalesPage() {
     }
     try {
       const partyName = dealers.find((d) => d.id === dealerId)?.shopName ?? 'Dealer';
-      const res = await apiFetchWithOfflineQueue<{ invoiceNumber: string }>(
+      const res = await apiFetchWithOfflineQueue<{
+        id: string;
+        invoiceNumber: string;
+        totalAmount: number;
+      }>(
         '/sales/invoices',
         'POST',
         {
@@ -345,21 +361,61 @@ export default function SalesPage() {
         },
         `Sales Invoice (${partyName})`,
       );
+      const paidVal = collectNow ? Number(collectAmount || 0) : 0;
+      if (!res.queuedOffline && paidVal > 0 && res.data?.id) {
+        try {
+          await apiFetch('/collections', {
+            method: 'POST',
+            body: JSON.stringify({
+              dealerId,
+              amount: Math.min(paidVal, Number(res.data.totalAmount || paidVal)),
+              paymentMode: collectMode,
+              paymentDate: invoiceDate,
+              allocations: [
+                {
+                  salesInvoiceId: res.data.id,
+                  allocatedAmount: Math.min(paidVal, Number(res.data.totalAmount || paidVal)),
+                },
+              ],
+              remarks: `Counter receipt against ${res.data.invoiceNumber}`,
+            }),
+          });
+        } catch {
+          // Invoice is already saved; collection can be retried cleanly
+        }
+      }
       setSelectedOrderId('');
+      setCollectNow(false);
+      setCollectAmount('');
       setLines([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
       if (res.queuedOffline) {
-        setSuccess('Device offline: Sales Voucher saved in Offline Sync Queue.');
+        setSuccess('Saved offline — invoice will sync automatically when online.');
       } else {
         setTab('invoices');
         setSuccess(
-          `Sales Voucher ${res.data.invoiceNumber} posted, stock updated & delivery queued.`,
+          paidVal > 0
+            ? `Invoice ${res.data.invoiceNumber} created & ₹${paidVal.toFixed(0)} (${collectMode}) received.`
+            : `Invoice ${res.data.invoiceNumber} created, stock updated & delivery queued.`,
         );
         await loadAll();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create sales voucher');
     }
-  }, [lines, dealerId, godownId, selectedOrderId, isPartial, isGst, invoiceDate, loadAll]);
+  }, [
+    lines,
+    dealerId,
+    godownId,
+    selectedOrderId,
+    isPartial,
+    isGst,
+    invoiceDate,
+    collectNow,
+    collectMode,
+    collectAmount,
+    dealers,
+    loadAll,
+  ]);
 
   useEffect(() => {
     if (tab !== 'create') return;
@@ -532,13 +588,13 @@ export default function SalesPage() {
   return (
     <ErpShell
       title="Sales & Billing"
-      subtitle="Type to search • Alt+C: New Dealer/Item • Alt+E: Edit • Enter: Next • Ctrl+S: Post"
+      subtitle="Create invoices, accept instant payments & manage returns"
     >
-      <div className="mb-4 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white p-1 w-fit print:hidden">
+      <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 w-fit print:hidden">
         {[
-          { key: 'create' as const, label: '+ Sales Voucher (F8)' },
-          { key: 'invoices' as const, label: `Sales Register (${invoices.length})` },
-          { key: 'returns' as const, label: `Credit Notes (${returnsList.length})` },
+          { key: 'create' as const, label: '+ New Sales Bill' },
+          { key: 'invoices' as const, label: `Invoices (${invoices.length})` },
+          { key: 'returns' as const, label: `Returns (${returnsList.length})` },
         ].map((t) => (
           <button
             key={t.key}
@@ -547,8 +603,8 @@ export default function SalesPage() {
               setPrintInvoice(null);
               setTab(t.key);
             }}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-              tab === t.key ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
+              tab === t.key ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             {t.label}
@@ -557,12 +613,12 @@ export default function SalesPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 print:hidden">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 print:hidden">
           {error}
         </div>
       )}
       {success && (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700 print:hidden">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700 print:hidden">
           {success}
         </div>
       )}
@@ -574,24 +630,22 @@ export default function SalesPage() {
             e.preventDefault();
             void submitSalesVoucher();
           }}
-          className="rounded-xl border-2 border-slate-300 bg-white shadow-sm overflow-visible"
+          className="rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-visible"
         >
-          <div className="flex flex-wrap items-center justify-between rounded-t-lg bg-slate-800 px-4 py-2 text-xs text-white">
-            <div className="flex items-center gap-3">
-              <span className="rounded bg-emerald-400 px-2 py-0.5 font-bold text-slate-900">
-                SALES VOUCHER
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border-b border-slate-200 bg-slate-50/90 px-4 py-3 text-xs">
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white">
+                Sales Invoice
               </span>
-              <span>Invoice No: Auto (INV-XXXXX)</span>
+              <span className="font-medium text-slate-500">Invoice # Auto-generated</span>
             </div>
-            <div className="text-slate-300">
-              ↑/↓ + Enter: Select • Alt+C: New Dealer/Item • Alt+E: Edit • Ctrl+S: Post
-            </div>
+            <ShortcutsHelpButton />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-white p-4 sm:grid-cols-4">
             <div className="sm:col-span-2">
-              <label className="block text-[11px] font-semibold uppercase text-slate-600">
-                Party A/c Name (Type Dealer / Alt+C New / Alt+E Edit) *
+              <label className="block text-xs font-semibold text-slate-700">
+                Customer / Dealer *
               </label>
               <div className="mt-1">
                 <TallyCombobox
@@ -599,7 +653,7 @@ export default function SalesPage() {
                   options={dealerOptions}
                   value={dealerId}
                   onChange={setDealerId}
-                  placeholder="Type dealer shop name or mobile..."
+                  placeholder="Search dealer name or mobile..."
                   createLabel="New Dealer"
                   onQuickCreate={(q) => setDealerModal({ shopName: q, name: q })}
                   onQuickEdit={(id) => {
@@ -618,14 +672,14 @@ export default function SalesPage() {
               </div>
               {selectedDealer && (
                 <div className="mt-1 text-xs font-semibold text-amber-700">
-                  Cur Bal: ₹{selectedDealer.outstanding.toFixed(2)} Dr
+                  Due Balance: ₹{selectedDealer.outstanding.toFixed(2)}
                 </div>
               )}
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase text-slate-600">
-                Convert Approved Order
+              <label className="block text-xs font-semibold text-slate-700">
+                Link Approved Order
               </label>
               <div className="mt-1">
                 <TallyCombobox
@@ -690,19 +744,17 @@ export default function SalesPage() {
                 value=""
                 resetOnSelect
                 onChange={(val) => quickAddSalesProduct(val)}
-                placeholder="⚡ Quick Add Product / Scan SKU (Enter adds instantly)..."
+                placeholder="Search item, SKU or barcode..."
               />
             </div>
           </div>
 
           <div className="overflow-x-visible">
             <table className="min-w-full divide-y divide-slate-200 text-xs">
-              <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600">
+              <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
                 <tr>
                   <th className="px-2 py-2 w-8">#</th>
-                  <th className="px-2 py-2 min-w-[260px]">
-                    Name of Item (Type / Alt+C New / Alt+E Edit)
-                  </th>
+                  <th className="px-2 py-2 min-w-[260px]">Product Item</th>
                   <th className="px-2 py-2 w-20 text-right">Qty</th>
                   <th className="px-2 py-2 w-16 text-right">Free</th>
                   <th className="px-2 py-2 w-24 text-right">Rate ₹</th>
@@ -849,19 +901,59 @@ export default function SalesPage() {
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-b-lg border-t border-slate-200 bg-slate-50 px-4 py-3">
-            <button
-              type="button"
-              onClick={() =>
-                setLines((prev) => [
-                  ...prev,
-                  { productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 },
-                ])
-              }
-              className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              + Add Item Row
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-b-2xl border-t border-slate-200 bg-slate-50/90 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() =>
+                  setLines((prev) => [
+                    ...prev,
+                    { productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 },
+                  ])
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                + Add Row
+              </button>
+
+              <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={collectNow}
+                  onChange={(e) => {
+                    setCollectNow(e.target.checked);
+                    if (e.target.checked && !collectAmount && voucherTotals.net > 0) {
+                      setCollectAmount(voucherTotals.net.toFixed(2));
+                    }
+                  }}
+                />
+                <span>Receive Payment Now</span>
+              </label>
+
+              {collectNow && (
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={collectMode}
+                    onChange={(e) => setCollectMode(e.target.value as any)}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
+                  >
+                    <option value="CASH">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="NEFT_RTGS">Bank</option>
+                    <option value="CHEQUE">Cheque</option>
+                  </select>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={collectAmount}
+                    onChange={(e) => setCollectAmount(e.target.value)}
+                    placeholder="₹ Amount"
+                    className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-right text-xs font-semibold"
+                  />
+                </div>
+              )}
+            </div>
 
             <div className="flex flex-wrap items-center gap-5 text-xs">
               <span>Qty: <strong>{voucherTotals.qty}</strong></span>
@@ -874,9 +966,9 @@ export default function SalesPage() {
               </span>
               <button
                 type="submit"
-                className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
               >
-                Post Sales Voucher (Ctrl+S)
+                Save Invoice
               </button>
             </div>
           </div>

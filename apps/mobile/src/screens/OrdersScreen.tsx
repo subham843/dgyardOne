@@ -67,9 +67,7 @@ export function OrdersScreen({
 
   const [dealerId, setDealerId] = useState(preselectDealerId ?? '');
   const [remarks, setRemarks] = useState('');
-  const [cart, setCart] = useState<CartLine[]>([
-    { productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' },
-  ]);
+  const [cart, setCart] = useState<CartLine[]>([]);
 
   const [dealerPickerOpen, setDealerPickerOpen] = useState(false);
   const [productPickerIdx, setProductPickerIdx] = useState<number | null>(null);
@@ -216,8 +214,8 @@ export function OrdersScreen({
             method: 'POST',
             body: JSON.stringify(payload),
           });
-          setSuccess(`Order ${created.orderNumber} booked online.`);
-          setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
+          setSuccess(`Order ${created.orderNumber} booked.`);
+          setCart([]);
           setRemarks('');
           await loadData();
           setTab('list');
@@ -225,14 +223,14 @@ export function OrdersScreen({
         } catch (err) {
           await enqueueOfflineAction('CREATE_ORDER', payload, clientRequestId);
           setSuccess(
-            `Saved offline (${err instanceof Error ? err.message : 'Network slow'}). Auto-syncs when online.`,
+            `Saved offline (${err instanceof Error ? err.message : 'Network slow'}) — syncs automatically.`,
           );
         }
       } else {
         await enqueueOfflineAction('CREATE_ORDER', payload, clientRequestId);
-        setSuccess('Device offline: Order saved locally in Sync Queue.');
+        setSuccess('Saved offline — order will sync automatically when online.');
       }
-      setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
+      setCart([]);
       setRemarks('');
       await onQueueUpdated();
     } finally {
@@ -381,9 +379,14 @@ export function OrdersScreen({
           <TextInput
             value={quickProdQuery}
             onChangeText={setQuickProdQuery}
-            placeholder="⚡ Type product name, SKU or barcode to 1-tap add..."
+            placeholder="Search item, SKU or barcode to add..."
             style={[commonStyles.input, { marginTop: 6, marginBottom: 4 }]}
           />
+          {cart.length === 0 && quickProdMatches.length === 0 && (
+            <Text style={{ fontSize: 11, color: COLORS.muted, marginVertical: 6 }}>
+              No items yet — search above or tap + Multi-Add Products.
+            </Text>
+          )}
           {quickProdMatches.length > 0 && (
             <View style={styles.quickDrop}>
               {quickProdMatches.map((qp) => (
@@ -420,7 +423,7 @@ export function OrdersScreen({
                       {p ? `${p.name} (${formatInr(p.dealerPrice)})` : `Select Product #${idx + 1}...`}
                     </Text>
                   </TouchableOpacity>
-                  {cart.length > 1 && (
+                  {cart.length > 0 && (
                     <TouchableOpacity
                       onPress={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
                       style={styles.rmBtn}

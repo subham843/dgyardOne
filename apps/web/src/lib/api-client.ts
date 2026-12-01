@@ -62,6 +62,15 @@ function getLocalFallbackForPath<T>(path: string): T | null {
   return queryLocalSnapshotGet<T>(path) ?? getCachedApiGet<T>(path);
 }
 
+/**
+ * Reads instant local snapshot/cache synchronously for zero-wait UI hydration
+ * before the background API refresh resolves.
+ */
+export function readInstantCache<T>(path: string): T | null {
+  if (typeof window === 'undefined') return null;
+  return getLocalFallbackForPath<T>(path);
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},

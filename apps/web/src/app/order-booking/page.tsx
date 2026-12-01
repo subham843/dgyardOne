@@ -14,8 +14,9 @@ import {
   type QuickDealerInitial,
   type QuickProductInitial,
 } from '@/components/quick-master-modals';
+import { ShortcutsHelpButton } from '@/components/shortcuts-popover';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
-import { apiFetch, apiFetchWithOfflineQueue } from '@/lib/api-client';
+import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
 interface DealerOption {
@@ -70,6 +71,10 @@ export default function OrderBookingPage() {
   } | null>(null);
 
   const loadMasters = useCallback(async () => {
+    const cDealers = readInstantCache<DealerOption[]>('/dealers');
+    const cProds = readInstantCache<ProductOption[]>('/masters/products?activeOnly=true');
+    if (cDealers) setDealers(cDealers);
+    if (cProds) setProducts(cProds);
     try {
       const [dlrs, prods] = await Promise.all([
         apiFetch<DealerOption[]>('/dealers'),
@@ -78,7 +83,9 @@ export default function OrderBookingPage() {
       setDealers(dlrs);
       setProducts(prods);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load dealers/products');
+      if (!cDealers && !cProds) {
+        setError(err instanceof Error ? err.message : 'Failed to load dealers/products');
+      }
     }
   }, []);
 
@@ -229,16 +236,16 @@ export default function OrderBookingPage() {
 
   return (
     <ErpShell
-      title="Daily Order Booking (Keyboard First)"
-      subtitle="Type to search Dealer/Item • Alt+C: New • Alt+E: Edit • Enter: Next • Ctrl+S: Submit"
+      title="Order Booking"
+      subtitle="Book customer orders quickly online or offline"
     >
       {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
           {error}
         </div>
       )}
       {success && (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
           {success}
         </div>
       )}
@@ -249,23 +256,23 @@ export default function OrderBookingPage() {
           e.preventDefault();
           void submitOrder('SUBMITTED');
         }}
-        className="rounded-xl border-2 border-slate-300 bg-white shadow-sm overflow-visible"
+        className="rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-visible"
       >
-        <div className="flex flex-wrap items-center justify-between rounded-t-lg bg-slate-800 px-4 py-2 text-xs text-white">
-          <div className="flex items-center gap-3">
-            <span className="rounded bg-blue-400 px-2 py-0.5 font-bold text-slate-900">
-              ORDER BOOKING
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b border-slate-200 bg-slate-50/90 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white">
+              New Order
             </span>
-            <div className="flex gap-1">
+            <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-0.5">
               {ORDER_SOURCES.map((src) => (
                 <button
                   key={src}
                   type="button"
                   onClick={() => setOrderSource(src)}
-                  className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
                     orderSource === src
-                      ? 'bg-white text-slate-900'
-                      : 'bg-slate-700 text-slate-300'
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-600 hover:bg-slate-50'
                   }`}
                 >
                   {src.replace('_', ' ')}
@@ -273,21 +280,21 @@ export default function OrderBookingPage() {
               ))}
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="text-slate-300">Alt+C: Quick Add • Alt+E: Quick Edit • Ctrl+S: Submit</span>
+          <div className="flex items-center gap-2">
+            <ShortcutsHelpButton />
             <Link
               href="/orders"
-              className="rounded bg-slate-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-600"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
             >
-              View / Edit Received Orders →
+              View Orders →
             </Link>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-white p-4 sm:grid-cols-2">
           <div>
-            <label className="block text-[11px] font-semibold uppercase text-slate-600">
-              Dealer / Shop Name (Type to search • Alt+C New • Alt+E Edit) *
+            <label className="block text-xs font-semibold text-slate-700">
+              Customer / Dealer *
             </label>
             <div className="mt-1">
               <TallyCombobox
@@ -295,7 +302,7 @@ export default function OrderBookingPage() {
                 options={dealerOptions}
                 value={dealerId}
                 onChange={setDealerId}
-                placeholder="Type shop name, dealer name or mobile..."
+                placeholder="Search dealer or mobile..."
                 createLabel="New Dealer"
                 onQuickCreate={(q) => setDealerModal({ shopName: q, name: q })}
                 onQuickEdit={(id) => {
@@ -315,9 +322,9 @@ export default function OrderBookingPage() {
             {selectedDealer && (
               <div className="mt-1 flex gap-4 text-xs font-semibold">
                 <span className="text-amber-700">
-                  Cur Bal: ₹{selectedDealer.outstanding.toFixed(2)}
+                  Due Balance: ₹{selectedDealer.outstanding.toFixed(2)}
                 </span>
-                <span className="text-slate-600">
+                <span className="text-slate-500">
                   Credit Limit: ₹{selectedDealer.creditLimit.toFixed(2)}
                 </span>
               </div>
@@ -325,42 +332,38 @@ export default function OrderBookingPage() {
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold uppercase text-slate-600">
-              Delivery Instructions / Remarks
+            <label className="block text-xs font-semibold text-slate-700">
+              Delivery Notes (Optional)
             </label>
             <input
               data-tally-field="true"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               placeholder="e.g. Send by evening tempo"
-              className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 text-xs">
-          <span className="font-semibold text-slate-600">
-            ⚡ Quick Add Product (Press Enter to add item & keep typing next item)
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-slate-700">Add Items</span>
           <div className="w-full sm:w-96">
             <TallyCombobox
               options={productOptions}
               value=""
               resetOnSelect
               onChange={(val) => quickAddOrderProduct(val)}
-              placeholder="⚡ Quick Add Product / Scan SKU..."
+              placeholder="Search item, SKU or barcode..."
             />
           </div>
         </div>
 
         <div className="overflow-x-visible">
           <table className="min-w-full divide-y divide-slate-200 text-xs">
-            <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600">
+            <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
               <tr>
                 <th className="px-2 py-2 w-8">#</th>
-                <th className="px-2 py-2 min-w-[260px]">
-                  Name of Item (Type name/SKU/brand • Alt+C New • Alt+E Edit)
-                </th>
+                <th className="px-2 py-2 min-w-[260px]">Product Item</th>
                 <th className="px-2 py-2 w-20 text-right">Qty</th>
                 <th className="px-2 py-2 w-16 text-right">Free</th>
                 <th className="px-2 py-2 w-24 text-right">Rate ₹</th>

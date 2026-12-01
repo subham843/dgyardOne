@@ -5,7 +5,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -23,7 +22,6 @@ import {
   getCachedInvoices,
   getCachedOrders,
   getCachedProducts,
-  getOfflineCacheStats,
 } from '../lib/offline-db';
 import { COLORS, RADIUS, SHADOWS, commonStyles, formatInr } from '../lib/theme';
 import type { MobileModuleKey, MobileSessionUser, SyncSettings } from '../lib/types';
@@ -81,18 +79,15 @@ export function HomeScreen({
   const [preset, setPreset] = useState<RangePreset>('today');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
-  const [cacheStats, setCacheStats] = useState({ dealers: 0, products: 0, orders: 0, invoices: 0 });
   const [refreshing, setRefreshing] = useState(false);
 
   const loadDashboard = useCallback(async () => {
-    const [stats, biz, prods, ords, invs] = await Promise.all([
-      getOfflineCacheStats(),
+    const [biz, prods, ords, invs] = await Promise.all([
       getCachedBusinessProfile(),
       getCachedProducts(),
       getCachedOrders(),
       getCachedInvoices(),
     ]);
-    setCacheStats(stats);
     if (biz?.logoDataUrl) setLogoDataUrl(biz.logoDataUrl);
 
     if (online) {
@@ -237,15 +232,7 @@ export function HomeScreen({
               {user.roleName} • {user.branch?.name ?? 'Main Branch'}
             </Text>
           </View>
-          <StatusPill label={online ? 'CLOUD' : 'OFFLINE'} tone={online ? 'emerald' : 'amber'} />
-        </View>
-
-        <View style={styles.heroCacheRow}>
-          <Text style={styles.heroCacheItem}>{cacheStats.products} Products</Text>
-          <Text style={styles.heroDot}>•</Text>
-          <Text style={styles.heroCacheItem}>{cacheStats.dealers} Dealers</Text>
-          <Text style={styles.heroDot}>•</Text>
-          <Text style={styles.heroCacheItem}>{cacheStats.invoices} Bills Cached</Text>
+          <StatusPill label={online ? 'Online' : 'Offline'} tone={online ? 'emerald' : 'amber'} />
         </View>
       </View>
 
@@ -382,41 +369,32 @@ export function HomeScreen({
         ))}
       </View>
 
-      {/* Offline Two-Way Sync Card */}
-      <View style={commonStyles.card}>
-        <View style={styles.syncHeader}>
-          <View style={{ flex: 1 }}>
-            <Text style={commonStyles.cardTitle}>Local Database &amp; Auto Sync</Text>
-            <Text style={styles.syncSub}>
-              Pending Queue:{' '}
-              <Text style={{ fontWeight: '800', color: pendingCount > 0 ? COLORS.amber : COLORS.emerald }}>
-                {pendingCount}
-              </Text>{' '}
-              • {syncSettings.lastSyncAt ? new Date(syncSettings.lastSyncAt).toLocaleTimeString('en-IN') : 'Not synced yet'}
-            </Text>
+      {(pendingCount > 0 || !online) && (
+        <View style={commonStyles.card}>
+          <View style={styles.syncHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={commonStyles.cardTitle}>Offline Changes</Text>
+              <Text style={styles.syncSub}>
+                <Text style={{ fontWeight: '800', color: pendingCount > 0 ? COLORS.amber : COLORS.emerald }}>
+                  {pendingCount} saved offline
+                </Text>{' '}
+                • {syncSettings.lastSyncAt ? `Last synced ${new Date(syncSettings.lastSyncAt).toLocaleTimeString('en-IN')}` : 'Waiting for internet'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => void onSyncNow()}
+              disabled={syncing || !online}
+              style={[styles.syncBtn, { opacity: syncing || !online ? 0.55 : 1 }]}
+            >
+              {syncing ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.syncBtnText}>Sync Now</Text>
+              )}
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity
-            onPress={() => void onSyncNow()}
-            disabled={syncing}
-            style={[styles.syncBtn, { opacity: syncing ? 0.65 : 1 }]}
-          >
-            {syncing ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Text style={styles.syncBtnText}>Sync Now</Text>
-            )}
-          </TouchableOpacity>
         </View>
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>Auto Sync when Online</Text>
-          <Switch
-            value={syncSettings.autoSync}
-            trackColor={{ false: '#CBD5E1', true: '#A5B4FC' }}
-            thumbColor={syncSettings.autoSync ? COLORS.primary : '#F8FAFC'}
-            onValueChange={(val) => void onToggleAutoSync(val)}
-          />
-        </View>
-      </View>
+      )}
     </ScrollView>
   );
 }

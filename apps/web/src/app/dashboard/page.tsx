@@ -29,7 +29,7 @@ import {
   type StaffAttendancePhase,
 } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
-import { apiFetch, apiFetchWithOfflineQueue } from '@/lib/api-client';
+import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 
 type RangePreset = 'today' | 'yesterday' | 'this_week' | 'this_month' | 'custom';
@@ -231,18 +231,27 @@ export default function DashboardPage() {
 
   const loadSummary = useCallback(async () => {
     if (preset === 'custom' && (!from || !to)) return;
-    setLoading(true);
     setError(null);
+    const params = new URLSearchParams({ preset });
+    if (preset === 'custom') {
+      params.set('from', from);
+      params.set('to', to);
+    }
+    const path = `/dashboard/summary?${params.toString()}`;
+    const cached = readInstantCache<DashboardSummary>(path);
+    if (cached) {
+      setSummary(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const params = new URLSearchParams({ preset });
-      if (preset === 'custom') {
-        params.set('from', from);
-        params.set('to', to);
-      }
-      const data = await apiFetch<DashboardSummary>(`/dashboard/summary?${params.toString()}`);
+      const data = await apiFetch<DashboardSummary>(path);
       setSummary(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load dashboard metrics');
+      if (!cached) {
+        setError(err instanceof Error ? err.message : 'Failed to load dashboard metrics');
+      }
     } finally {
       setLoading(false);
     }
@@ -254,32 +263,20 @@ export default function DashboardPage() {
 
   const k = summary?.kpis;
 
-  const cards = k
+  const primaryCards = k
     ? [
         {
           label: 'Total Sales',
           value: formatInr(k.totalSales),
+          href: '/sales',
           tone: 'text-slate-900',
           iconBg: 'bg-indigo-50 text-indigo-600',
           icon: TrendingUp,
         },
         {
-          label: 'Total Orders',
-          value: String(k.totalOrders),
-          tone: 'text-slate-900',
-          iconBg: 'bg-violet-50 text-violet-600',
-          icon: ShoppingBag,
-        },
-        {
-          label: 'Total Purchases',
-          value: formatInr(k.totalPurchase),
-          tone: 'text-slate-900',
-          iconBg: 'bg-sky-50 text-sky-600',
-          icon: ShoppingCart,
-        },
-        {
-          label: 'Total Collections',
+          label: 'Collections',
           value: formatInr(k.totalCollection),
+          href: '/collections',
           tone: 'text-emerald-700',
           iconBg: 'bg-emerald-50 text-emerald-600',
           icon: Wallet,
@@ -287,80 +284,39 @@ export default function DashboardPage() {
         {
           label: 'Dealer Receivables',
           value: formatInr(k.dealerOutstanding),
+          href: '/dealers',
           tone: 'text-amber-700',
           iconBg: 'bg-amber-50 text-amber-600',
           icon: Store,
         },
         {
-          label: 'Supplier Payables',
-          value: formatInr(k.supplierOutstanding),
-          tone: 'text-rose-700',
-          iconBg: 'bg-rose-50 text-rose-600',
-          icon: Receipt,
-        },
-        {
-          label: 'Total Stock Value',
+          label: 'Stock Value',
           value: formatInr(k.totalStockValue),
+          href: '/inventory',
           tone: 'text-slate-900',
           iconBg: 'bg-cyan-50 text-cyan-600',
           icon: Boxes,
         },
-        {
-          label: 'Low Stock Alerts',
-          value: String(k.lowStockProductsCount),
-          tone: 'text-amber-700',
-          iconBg: 'bg-amber-50 text-amber-600',
-          icon: AlertTriangle,
-        },
-        {
-          label: 'Near-Expiry Batches',
-          value: String(k.nearExpiryProductsCount),
-          tone: 'text-rose-700',
-          iconBg: 'bg-rose-50 text-rose-600',
-          icon: CalendarClock,
-        },
-        {
-          label: "Today's Attendance",
-          value: `${k.todayStaffAttendance} / ${k.totalActiveStaff}`,
-          tone: 'text-indigo-700',
-          iconBg: 'bg-indigo-50 text-indigo-600',
-          icon: Users,
-        },
-        {
-          label: 'Staff On Duty',
-          value: String(k.staffCurrentlyOnDuty),
-          tone: 'text-indigo-700',
-          iconBg: 'bg-violet-50 text-violet-600',
-          icon: Clock,
-        },
-        {
-          label: 'Dealer Visits',
-          value: String(k.dealerVisitsCount),
-          tone: 'text-slate-900',
-          iconBg: 'bg-teal-50 text-teal-600',
-          icon: Compass,
-        },
-        {
-          label: 'Pending Orders',
-          value: String(k.pendingOrdersCount),
-          tone: 'text-amber-700',
-          iconBg: 'bg-amber-50 text-amber-600',
-          icon: Package,
-        },
-        {
-          label: 'Pending Deliveries',
-          value: String(k.pendingDeliveriesCount),
-          tone: 'text-amber-700',
-          iconBg: 'bg-orange-50 text-orange-600',
-          icon: Truck,
-        },
+      ]
+    : [];
+
+  const actionChips = k
+    ? [
+        { label: 'Orders', value: String(k.totalOrders), href: '/orders', icon: ShoppingBag, badge: k.pendingOrdersCount > 0 ? `${k.pendingOrdersCount} Pending` : null, tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
+        { label: 'Purchases', value: formatInr(k.totalPurchase), href: '/purchases', icon: ShoppingCart, badge: null, tone: 'text-sky-700 bg-sky-50 border-sky-200' },
+        { label: 'Supplier Payable', value: formatInr(k.supplierOutstanding), href: '/suppliers', icon: Receipt, badge: null, tone: 'text-rose-700 bg-rose-50 border-rose-200' },
+        { label: 'Low Stock', value: String(k.lowStockProductsCount), href: '/inventory', icon: AlertTriangle, badge: null, tone: k.lowStockProductsCount > 0 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-slate-600 bg-slate-50 border-slate-200' },
+        { label: 'Near Expiry', value: String(k.nearExpiryProductsCount), href: '/inventory', icon: CalendarClock, badge: null, tone: k.nearExpiryProductsCount > 0 ? 'text-rose-800 bg-rose-50 border-rose-200' : 'text-slate-600 bg-slate-50 border-slate-200' },
+        { label: 'Deliveries Pending', value: String(k.pendingDeliveriesCount), href: '/deliveries', icon: Truck, badge: null, tone: 'text-orange-800 bg-orange-50 border-orange-200' },
+        { label: 'Staff Attendance', value: `${k.todayStaffAttendance}/${k.totalActiveStaff}`, href: '/attendance', icon: Users, badge: `${k.staffCurrentlyOnDuty} On Duty`, tone: 'text-violet-800 bg-violet-50 border-violet-200' },
+        { label: 'Dealer Visits', value: String(k.dealerVisitsCount), href: '/visits', icon: Compass, badge: null, tone: 'text-teal-800 bg-teal-50 border-teal-200' },
       ]
     : [];
 
   return (
     <ErpShell
       title="Executive Dashboard"
-      subtitle="Live operational metrics calculated directly from verified database records"
+      subtitle="Live business summary across sales, inventory, collections & staff"
     >
       {/* Hero Summary & Quick Launch Strip */}
       <div className="mb-6 overflow-hidden rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 p-6 text-white shadow-xl shadow-indigo-950/15">
@@ -534,7 +490,7 @@ export default function DashboardPage() {
 
       {loading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, idx) => (
+          {Array.from({ length: 4 }).map((_, idx) => (
             <div
               key={idx}
               className="h-28 rounded-2xl border border-slate-200/70 bg-gradient-to-r from-white via-slate-100 to-white bg-[length:200%_100%] p-5 shadow-sm animate-shimmer"
@@ -542,28 +498,63 @@ export default function DashboardPage() {
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {cards.map((card) => {
-            const CardIcon = card.icon;
-            return (
-              <div
-                key={card.label}
-                className="group rounded-2xl border border-slate-200/80 bg-white/85 p-5 shadow-sm backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200/80 hover:shadow-lg hover:shadow-indigo-950/5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="text-xs font-semibold text-slate-500">{card.label}</div>
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${card.iconBg}`}
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {primaryCards.map((card) => {
+              const CardIcon = card.icon;
+              return (
+                <Link
+                  key={card.label}
+                  href={card.href}
+                  className="group rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-950/5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-xs font-semibold text-slate-500">{card.label}</div>
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${card.iconBg}`}
+                    >
+                      <CardIcon className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <div className={`mt-3 text-2xl font-extrabold tracking-tight tabular-nums ${card.tone}`}>
+                    {card.value}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-4 shadow-sm">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Operations &amp; Alerts
+              </h3>
+              <Link href="/reports" className="text-xs font-semibold text-indigo-600 hover:underline">
+                View All Reports →
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {actionChips.map((chip) => {
+                const ChipIcon = chip.icon;
+                return (
+                  <Link
+                    key={chip.label}
+                    href={chip.href}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-all hover:shadow-sm ${chip.tone}`}
                   >
-                    <CardIcon className="h-4 w-4" />
-                  </span>
-                </div>
-                <div className={`mt-3 text-2xl font-extrabold tracking-tight tabular-nums ${card.tone}`}>
-                  {card.value}
-                </div>
-              </div>
-            );
-          })}
+                    <div className="min-w-0">
+                      <div className="truncate text-[11px] font-semibold opacity-85">{chip.label}</div>
+                      <div className="mt-0.5 text-sm font-extrabold tabular-nums">{chip.value}</div>
+                      {chip.badge && (
+                        <div className="mt-0.5 text-[10px] font-bold opacity-80">{chip.badge}</div>
+                      )}
+                    </div>
+                    <ChipIcon className="h-4 w-4 shrink-0 opacity-75" />
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 
