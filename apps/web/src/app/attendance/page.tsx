@@ -269,6 +269,30 @@ export default function AttendancePage() {
     }
   }
 
+  async function handleMarkAbsentStaff(
+    staff: AbsentMemberRow,
+    status: AttendanceStatus,
+    defaultReason: string,
+  ) {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch('/attendance/mark', {
+        method: 'POST',
+        body: JSON.stringify({
+          memberId: staff.memberId,
+          date,
+          status,
+          reason: defaultReason,
+        }),
+      });
+      setNotice(`${staff.fullName} marked as ${status} (${date}) for paid calculation.`);
+      await loadAttendance();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update attendance status');
+    }
+  }
+
   async function openRouteTrail(memberId: string) {
     setError(null);
     try {
@@ -567,9 +591,9 @@ export default function AttendancePage() {
               </h2>
               <div className="mt-2 flex flex-wrap gap-2">
                 {data?.absentStaff.map((a) => (
-                  <span
+                  <div
                     key={a.memberId}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                    className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium ${
                       a.autoStatus === 'WEEK_OFF'
                         ? 'bg-sky-50 text-sky-800 border border-sky-200'
                         : a.autoStatus === 'HOLIDAY'
@@ -577,8 +601,21 @@ export default function AttendancePage() {
                           : 'bg-rose-50 text-rose-800 border border-rose-200'
                     }`}
                   >
-                    {a.fullName} ({a.roleName}) · <strong>{a.autoStatus}</strong> · Shift {a.shiftStart}–{a.shiftEnd}
-                  </span>
+                    <span>
+                      {a.fullName} ({a.roleName}) · <strong>{a.autoStatus}</strong> · Shift {a.shiftStart}–{a.shiftEnd}
+                    </span>
+                    {canCorrect && a.autoStatus === 'ABSENT' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleMarkAbsentStaff(a, 'HOLIDAY', 'Approved Paid Leave / Holiday')
+                        }
+                        className="rounded bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 border border-indigo-200 hover:bg-indigo-600 hover:text-white transition"
+                      >
+                        Mark Paid Holiday
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>

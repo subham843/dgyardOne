@@ -50,6 +50,13 @@ const holdSchema = z.object({
   holdForAudit: z.boolean(),
 });
 
+const markMemberSchema = z.object({
+  memberId: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+  status: z.enum(ATTENDANCE_STATUSES),
+  reason: z.string().min(2).max(300).optional(),
+});
+
 const createHolidaySchema = z.object({
   holidayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
   name: z.string().min(2).max(120),
@@ -104,6 +111,15 @@ export class AttendanceController {
     @Body(new ZodValidationPipe(correctSchema)) body: z.infer<typeof correctSchema>,
   ) {
     return this.attendanceService.correctAttendance(user, id, body);
+  }
+
+  @Post('mark')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_CORRECT)
+  markStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(markMemberSchema)) body: z.infer<typeof markMemberSchema>,
+  ) {
+    return this.attendanceService.markMemberAttendance(user, body);
   }
 
   @Get('holidays')

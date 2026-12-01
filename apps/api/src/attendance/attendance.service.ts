@@ -369,9 +369,15 @@ export class AttendanceService {
       };
     });
 
-    const weekOffCount = absentStaff.filter((a) => a.autoStatus === 'WEEK_OFF').length;
-    const holidayCount = absentStaff.filter((a) => a.autoStatus === 'HOLIDAY').length;
-    const absentCount = absentStaff.filter((a) => a.autoStatus === 'ABSENT').length;
+    const weekOffCount =
+      records.filter((r) => r.status === 'WEEK_OFF').length +
+      absentStaff.filter((a) => a.autoStatus === 'WEEK_OFF').length;
+    const holidayCount =
+      records.filter((r) => r.status === 'HOLIDAY').length +
+      absentStaff.filter((a) => a.autoStatus === 'HOLIDAY').length;
+    const absentCount =
+      records.filter((r) => r.status === 'ABSENT').length +
+      absentStaff.filter((a) => a.autoStatus === 'ABSENT').length;
 
     return {
       date: targetDate.toISOString().slice(0, 10),
@@ -445,6 +451,50 @@ export class AttendanceService {
     });
 
     return updated;
+  }
+
+  async markMemberAttendance(
+    user: AuthenticatedUser,
+    input: { memberId: string; date: string; status: AttendanceStatus; reason?: string },
+  ) {
+    const member = await this.prisma.businessMember.findFirst({
+      where: { id: input.memberId, businessId: user.businessId },
+    });
+    if (!member) throw new NotFoundException('Staff member not found');
+
+    const attendanceDate = new Date(`${input.date}T00:00:00.000Z`);
+    const reasonText = input.reason?.trim() || `Marked ${input.status} by Admin`;
+
+    const saved = await this.prisma.staffAttendance.upsert({
+      where: {
+        memberId_attendanceDate: {
+          memberId: input.memberId,
+          attendanceDate,
+        },
+      },
+      create: {
+        businessId: user.businessId,
+        memberId: input.memberId,
+        attendanceDate,
+        status: input.status,
+        correctionReason: reasonText,
+      },
+      update: {
+        status: input.status,
+        correctionReason: reasonText,
+      },
+    });
+
+    await this.auditService.record({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      action: 'ATTENDANCE_MARKED',
+      entityType: 'StaffAttendance',
+      entityId: saved.id,
+      newValues: { memberId: input.memberId, date: input.date, status: input.status },
+    });
+
+    return saved;
   }
 
   async setPhotoAuditHold(
