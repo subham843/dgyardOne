@@ -1,0 +1,382 @@
+import React from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { COLORS, RADIUS, SHADOWS } from '../lib/theme';
+
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: Array<{ key: T; label: string }>;
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.segScroll}
+      contentContainerStyle={styles.segWrap}
+    >
+      {options.map((opt) => {
+        const active = opt.key === value;
+        return (
+          <TouchableOpacity
+            key={opt.key}
+            activeOpacity={0.8}
+            onPress={() => onChange(opt.key)}
+            style={[styles.segBtn, active && styles.segBtnActive]}
+          >
+            <Text style={[styles.segText, active && styles.segTextActive]}>{opt.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+export function IosSearchBar({
+  value,
+  onChangeText,
+  placeholder = 'Search...',
+}: {
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <View style={styles.searchWrap}>
+      <Text style={styles.searchIcon}>🔍</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={COLORS.mutedLight}
+        style={styles.searchInput}
+      />
+      {value.length > 0 && (
+        <TouchableOpacity onPress={() => onChangeText('')} style={styles.clearBtn}>
+          <Text style={styles.clearBtnText}>✕</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+export function StatusPill({
+  label,
+  tone = 'indigo',
+}: {
+  label: string;
+  tone?: 'indigo' | 'emerald' | 'amber' | 'rose' | 'slate' | 'sky';
+}) {
+  const palette = {
+    indigo: { bg: COLORS.primarySoft, fg: COLORS.primary },
+    emerald: { bg: COLORS.emeraldSoft, fg: COLORS.emerald },
+    amber: { bg: COLORS.amberSoft, fg: COLORS.amber },
+    rose: { bg: COLORS.roseSoft, fg: COLORS.rose },
+    sky: { bg: COLORS.skySoft, fg: COLORS.sky },
+    slate: { bg: '#F1F5F9', fg: COLORS.textSecondary },
+  }[tone];
+
+  return (
+    <View style={[styles.pill, { backgroundColor: palette.bg }]}>
+      <Text style={[styles.pillText, { color: palette.fg }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function KpiMetricCard({
+  label,
+  value,
+  sub,
+  tone = 'indigo',
+  onPress,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet';
+  onPress?: () => void;
+}) {
+  const dotColor = {
+    indigo: COLORS.primary,
+    emerald: COLORS.emerald,
+    amber: COLORS.amber,
+    rose: COLORS.rose,
+    sky: COLORS.sky,
+    violet: COLORS.violet,
+  }[tone];
+
+  const Wrapper = onPress ? TouchableOpacity : View;
+  return (
+    <Wrapper
+      activeOpacity={0.82}
+      onPress={onPress}
+      style={styles.kpiCard}
+    >
+      <View style={styles.kpiHeader}>
+        <View style={[styles.kpiDot, { backgroundColor: dotColor }]} />
+        <Text numberOfLines={1} style={styles.kpiLabel}>
+          {label}
+        </Text>
+      </View>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={styles.kpiValue}>
+        {value}
+      </Text>
+      {sub ? (
+        <Text numberOfLines={1} style={styles.kpiSub}>
+          {sub}
+        </Text>
+      ) : null}
+    </Wrapper>
+  );
+}
+
+export function IosSheetModal({
+  visible,
+  title,
+  subtitle,
+  onClose,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        style={styles.sheetBackdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.sheetCard}>
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sheetTitle}>{title}</Text>
+              {subtitle ? <Text style={styles.sheetSubtitle}>{subtitle}</Text> : null}
+            </View>
+            <TouchableOpacity onPress={onClose} style={styles.sheetCloseBtn}>
+              <Text style={styles.sheetCloseText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView
+            style={styles.sheetBody}
+            contentContainerStyle={{ paddingBottom: 28, gap: 12 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+export function SectionTitle({
+  title,
+  actionLabel,
+  onAction,
+}: {
+  title: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <View style={styles.secRow}>
+      <Text style={styles.secTitle}>{title}</Text>
+      {actionLabel && onAction ? (
+        <TouchableOpacity onPress={onAction}>
+          <Text style={styles.secAction}>{actionLabel}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
+export function LoadingCard({ label = 'Loading...' }: { label?: string }) {
+  return (
+    <View style={styles.loadingBox}>
+      <ActivityIndicator color={COLORS.primary} />
+      <Text style={styles.loadingText}>{label}</Text>
+    </View>
+  );
+}
+
+export function EmptyNotice({ title, subtitle }: { title: string; subtitle?: string }) {
+  return (
+    <View style={styles.emptyBox}>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {subtitle ? <Text style={styles.emptySub}>{subtitle}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  segScroll: {
+    flexGrow: 0,
+  },
+  segWrap: {
+    flexDirection: 'row',
+    backgroundColor: '#E5E7EB',
+    borderRadius: RADIUS.md,
+    padding: 3,
+    gap: 4,
+  },
+  segBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 11,
+  },
+  segBtnActive: {
+    backgroundColor: '#FFFFFF',
+    ...SHADOWS.card,
+  },
+  segText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.muted,
+  },
+  segTextActive: {
+    color: COLORS.text,
+    fontWeight: '700',
+  },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#E8E8EE',
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    height: 42,
+    gap: 8,
+  },
+  searchIcon: { fontSize: 13 },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: COLORS.text,
+    paddingVertical: 0,
+  },
+  clearBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearBtnText: { fontSize: 10, fontWeight: '800', color: '#FFFFFF' },
+  pill: {
+    alignSelf: 'flex-start',
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  pillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  kpiCard: {
+    width: '48.2%',
+    backgroundColor: COLORS.card,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 13,
+    ...SHADOWS.card,
+  },
+  kpiHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  kpiDot: { width: 8, height: 8, borderRadius: 4 },
+  kpiLabel: { fontSize: 11, fontWeight: '600', color: COLORS.muted, flex: 1 },
+  kpiValue: {
+    marginTop: 7,
+    fontSize: 17,
+    fontWeight: '800',
+    color: COLORS.text,
+    letterSpacing: -0.3,
+  },
+  kpiSub: { marginTop: 3, fontSize: 10, color: COLORS.muted },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    maxHeight: '90%',
+    backgroundColor: COLORS.bg,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingTop: 10,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 42,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.borderStrong,
+    marginBottom: 10,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    gap: 10,
+  },
+  sheetTitle: { fontSize: 17, fontWeight: '800', color: COLORS.text },
+  sheetSubtitle: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  sheetCloseBtn: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  sheetCloseText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  sheetBody: { paddingHorizontal: 16, paddingTop: 14 },
+  secRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  secTitle: { fontSize: 15, fontWeight: '800', color: COLORS.text, letterSpacing: -0.2 },
+  secAction: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  loadingBox: {
+    padding: 24,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    gap: 8,
+  },
+  loadingText: { fontSize: 12, color: COLORS.muted, fontWeight: '600' },
+  emptyBox: {
+    padding: 24,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    gap: 4,
+  },
+  emptyTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
+  emptySub: { fontSize: 12, color: COLORS.muted, textAlign: 'center' },
+});

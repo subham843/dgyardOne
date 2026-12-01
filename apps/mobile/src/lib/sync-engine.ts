@@ -8,6 +8,7 @@ import {
   listSyncQueue,
   markQueueItemStatus,
   resetFailedQueueItems,
+  saveCachedBusinessProfile,
   setLastSyncTimestamp,
   upsertCachedDealers,
   upsertCachedInvoices,
@@ -19,6 +20,7 @@ import type {
   CachedInvoice,
   CachedOrder,
   CachedProduct,
+  MobileBusinessProfile,
   SyncActionType,
   SyncQueueRow,
 } from './types';
@@ -46,7 +48,12 @@ type BackendPushEventType =
   | 'CHECK_OUT';
 
 const MOBILE_TO_BACKEND_EVENT: Partial<Record<SyncActionType, BackendPushEventType>> = {
+  CREATE_DEALER: 'CREATE_DEALER',
+  CREATE_SUPPLIER: 'CREATE_SUPPLIER',
+  CREATE_PRODUCT: 'CREATE_PRODUCT',
   CREATE_ORDER: 'CREATE_ORDER',
+  CREATE_SALES_INVOICE: 'CREATE_SALES_INVOICE',
+  CREATE_PURCHASE_BILL: 'CREATE_PURCHASE_BILL',
   CREATE_COLLECTION: 'CREATE_PAYMENT',
   START_VISIT: 'START_VISIT',
   ATTENDANCE_CHECK_IN: 'CHECK_IN',
@@ -56,6 +63,7 @@ const MOBILE_TO_BACKEND_EVENT: Partial<Record<SyncActionType, BackendPushEventTy
 interface SyncPullResponse {
   serverTime: string;
   isFullSync: boolean;
+  business?: MobileBusinessProfile | null;
   brands?: Array<{ id: string; name: string }>;
   dealers?: Array<{
     id: string;
@@ -139,6 +147,9 @@ export async function pullMastersToCache(forceFull = false): Promise<{
 
   const pull = await mobileApiFetch<SyncPullResponse>(`/sync/pull${qs}`);
   const replaceAll = pull.isFullSync || !useDelta;
+  if (pull.business) {
+    await saveCachedBusinessProfile(pull.business);
+  }
 
   const brandMap = new Map<string, string>();
   for (const b of pull.brands || []) {

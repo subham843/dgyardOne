@@ -1,0 +1,864 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { calculateLineTotals } from '@dgyard/shared';
+import {
+  InvoiceSheetModal,
+  type MobileInvoiceDetail,
+} from '../components/InvoiceSheetModal';
+import {
+  EmptyNotice,
+  IosSearchBar,
+  SegmentedControl,
+  StatusPill,
+} from '../components/IosUi';
+import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { mobileApiFetch } from '../lib/api';
+import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
+import {
+  enqueueOfflineAction,
+  generateClientRequestId,
+  getCachedBusinessProfile,
+  getCachedDealers,
+  getCachedInvoices,
+  getCachedProducts,
+} from '../lib/offline-db';
+import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
+import type {
+  CachedDealer,
+  CachedProduct,
+  MobileBusinessProfile,
+} from '../lib/types';
+
+type SalesTab = 'create' | 'register' | 'returns';
+
+interface Godown {
+  id: string;
+  name: string;
+  code: string;
+}
+
+interface ApprovedOrder {
+  id: string;
+  orderNumber: string;
+  dealerId: string;
+  dealer: { shopName: string };
+  items: Array<{
+    productId: string;
+    quantity: number;
+    freeQuantity: number;
+    discountPercent: number;
+  }>;
+}
+
+interface CartRow {
+  productId: string;
+  quantity: string;
+  freeQuantity: string;
+  discountPercent: string;
+}
+
+interface ReturnRow {
+  id: string;
+  returnNumber: string;
+  returnDate: string;
+  totalAmount: number;
+  reason: string | null;
+  dealer: { shopName: string };
+}
+
+export function SalesScreen({
+  online,
+  onQueueUpdated,
+}: {
+  online: boolean;
+  onQueueUpdated: () => Promise<void>;
+}) {
+  const [tab, setTab] = useState<SalesTab>('create');
+  const [dealers, setDealers] = useState<CachedDealer[]>([]);
+  const [products, setProducts] = useState<CachedProduct[]>([]);
+  const [godowns, setGodowns] = useState<Godown[]>([]);
+  const [approvedOrders, setApprovedOrders] = useState<ApprovedOrder[]>([]);
+  const [invoices, setInvoices] = useState<MobileInvoiceDetail[]>([]);
+  const [returnsList, setReturnsList] = useState<ReturnRow[]>([]);
+  const [businessProfile, setBusinessProfile] = useState<MobileBusinessProfile | null>(null);
+
+  const [dealerId, setDealerId] = useState('');
+  const [godownId, setGodownId] = useState('');
+  const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [isGst, setIsGst] = useState(true);
+  const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [cart, setCart] = useState<CartRow[]>([
+    { productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' },
+  ]);
+
+  const [retDealerId, setRetDealerId] = useState('');
+  const [retInvoiceId, setRetInvoiceId] = useState('');
+  const [retAmount, setRetAmount] = useState('');
+  const [retReason, setRetReason] = useState('');
+
+  const [search, setSearch] = useState('');
+  const [dealerPickerMode, setDealerPickerMode] = useState<'sale' | 'return' | null>(null);
+  const [orderPickerOpen, setOrderPickerOpen] = useState(false);
+  const [productPickerIdx, setProductPickerIdx] = useState<number | null>(null);
+  const [previewInvoice, setPreviewInvoice] = useState<MobileInvoiceDetail | null>(null);
+
+  const [busy, setBusy] = useState(false);
+  const [scanningBarcode, setScanningBarcode] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    const [d, p, biz, offlineInvs] = await Promise.all([
+      getCachedDealers(),
+      getCachedProducts(),
+      getCachedBusinessProfile(),
+      getCachedInvoices(),
+    ]);
+    setDealers(d);
+    setProducts(p);
+    if (biz) setBusinessProfile(biz);
+
+    if (online) {
+      try {
+        const [invRes, retRes, gdnRes, ordRes, prefs] = await Promise.all([
+          mobileApiFetch<MobileInvoiceDetail[]>('/sales/invoices'),
+          mobileApiFetch<ReturnRow[]>('/sales/returns'),
+          mobileApiFetch<Godown[]>('/inventory/godowns'),
+          mobileApiFetch<{ orders: ApprovedOrder[] }>('/orders?status=APPROVED'),
+          mobileApiFetch<MobileBusinessProfile>('/business/preferences'),
+        ]);
+        setInvoices(invRes);
+        setReturnsList(retRes);
+        setGodowns(gdnRes);
+        if (!godownId && gdnRes[0]) setGodownId(gdnRes[0].id);
+        setApprovedOrders(ordRes.orders || []);
+        if (prefs) setBusinessProfile(prefs);
+        return;
+      } catch {
+        // Offline fallback below
+      }
+    }
+
+    setInvoices(
+      offlineInvs.map((inv) => ({
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        invoiceDate: inv.invoiceDate,
+        isGstInvoice: true,
+        subtotal: inv.totalAmount,
+        discountAmount: 0,
+        taxAmount: 0,
+        totalAmount: inv.totalAmount,
+        paidAmount: inv.paidAmount,
+        balanceAmount: inv.balanceAmount,
+        status: inv.paymentStatus,
+        dealer: {
+          id: inv.dealerId,
+          name: inv.dealerName,
+          shopName: inv.dealerName,
+          mobile: '',
+          gstin: null,
+        },
+        items: [],
+      })),
+    );
+  }, [online, godownId]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const selectedDealer = dealers.find((d) => d.id === dealerId);
+
+  const dealerPickerItems: PickerItem[] = useMemo(
+    () =>
+      dealers.map((d) => ({
+        id: d.id,
+        title: d.shopName,
+        subtitle: `${d.name} • ${d.mobile} • Due: ${formatInr(d.outstanding)}`,
+        keywords: `${d.gstin ?? ''} ${d.city ?? ''}`,
+      })),
+    [dealers],
+  );
+
+  const productPickerItems: PickerItem[] = useMemo(
+    () =>
+      products.map((p) => ({
+        id: p.id,
+        title: p.name,
+        subtitle: `${p.sku} • Rate: ${formatInr(p.dealerPrice || p.sellingPrice)} • Stock: ${p.currentStock}`,
+        keywords: `${p.barcode ?? ''} ${p.brandName ?? ''}`,
+      })),
+    [products],
+  );
+
+  const totals = useMemo(() => {
+    let subtotal = 0;
+    let discount = 0;
+    let tax = 0;
+    let grandTotal = 0;
+    for (const row of cart) {
+      const prod = productMap.get(row.productId);
+      const qty = Number(row.quantity) || 0;
+      if (!prod || qty <= 0) continue;
+      const unitPrice = prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice;
+      const calc = calculateLineTotals({
+        unitPrice,
+        quantity: qty,
+        discountPercent: Number(row.discountPercent) || 0,
+        taxPercent: prod.taxPercent || 0,
+        isGstApplicable: isGst,
+      });
+      subtotal += calc.grossAmount;
+      discount += calc.discountAmount;
+      tax += calc.taxAmount;
+      grandTotal += calc.netAmount;
+    }
+    return { subtotal, discount, tax, grandTotal };
+  }, [cart, productMap, isGst]);
+
+  function applyApprovedOrder(orderId: string) {
+    setSelectedOrderId(orderId);
+    const ord = approvedOrders.find((o) => o.id === orderId);
+    if (!ord) return;
+    setDealerId(ord.dealerId);
+    if (ord.items.length > 0) {
+      setCart(
+        ord.items.map((it) => ({
+          productId: it.productId,
+          quantity: String(it.quantity),
+          freeQuantity: String(it.freeQuantity || 0),
+          discountPercent: String(it.discountPercent || 0),
+        })),
+      );
+    }
+  }
+
+  async function handleBarcodeQuickAdd() {
+    setScanningBarcode(true);
+    setError(null);
+    try {
+      const code = await scanBarcodeFromCamera();
+      if (!code) {
+        setError('No barcode detected. Try clear close-up lighting.');
+        return;
+      }
+      const matched = products.find(
+        (p) => p.barcode === code || p.sku.toLowerCase() === code.toLowerCase(),
+      );
+      if (!matched) {
+        setError(`Scanned barcode "${code}" does not match any cached product.`);
+        return;
+      }
+      setCart((prev) => {
+        const existingIdx = prev.findIndex((r) => r.productId === matched.id);
+        if (existingIdx >= 0) {
+          return prev.map((r, i) =>
+            i === existingIdx ? { ...r, quantity: String((Number(r.quantity) || 0) + 1) } : r,
+          );
+        }
+        const emptyIdx = prev.findIndex((r) => !r.productId);
+        if (emptyIdx >= 0) {
+          return prev.map((r, i) =>
+            i === emptyIdx ? { ...r, productId: matched.id, quantity: '1' } : r,
+          );
+        }
+        return [
+          ...prev,
+          { productId: matched.id, quantity: '1', freeQuantity: '0', discountPercent: '0' },
+        ];
+      });
+      setSuccess(`Added ${matched.name} via barcode ${code}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Barcode scan failed');
+    } finally {
+      setScanningBarcode(false);
+    }
+  }
+
+  async function handleCreateInvoice() {
+    setError(null);
+    setSuccess(null);
+    if (!dealerId) {
+      setError('Select a dealer first.');
+      return;
+    }
+    const items = cart
+      .filter((r) => r.productId && (Number(r.quantity) || 0) > 0)
+      .map((r) => ({
+        productId: r.productId,
+        quantity: Number(r.quantity),
+        freeQuantity: Number(r.freeQuantity) || 0,
+        discountPercent: Number(r.discountPercent) || 0,
+      }));
+    if (items.length === 0) {
+      setError('Add at least one product with valid quantity.');
+      return;
+    }
+
+    setBusy(true);
+    const clientRequestId = generateClientRequestId('inv');
+    const payload = {
+      dealerId,
+      godownId: godownId || undefined,
+      salesOrderId: selectedOrderId || undefined,
+      isGstInvoice: isGst,
+      invoiceDate,
+      items,
+      clientRequestId,
+    };
+
+    try {
+      if (online) {
+        try {
+          const created = await mobileApiFetch<{ invoiceNumber: string }>('/sales/invoices', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          setSuccess(`Invoice ${created.invoiceNumber} created, stock deducted & ledger updated.`);
+          setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
+          setSelectedOrderId('');
+          await loadData();
+          setTab('register');
+          return;
+        } catch (err) {
+          await enqueueOfflineAction('CREATE_SALES_INVOICE', payload, clientRequestId);
+          setSuccess(
+            `Queued offline (${err instanceof Error ? err.message : 'Network issue'}). Will auto-sync.`,
+          );
+        }
+      } else {
+        await enqueueOfflineAction('CREATE_SALES_INVOICE', payload, clientRequestId);
+        setSuccess('Offline mode: Sales Invoice saved to SQLite Sync Queue.');
+      }
+      setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
+      setSelectedOrderId('');
+      await onQueueUpdated();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateReturn() {
+    setError(null);
+    setSuccess(null);
+    if (!retDealerId) {
+      setError('Select dealer for Credit Note.');
+      return;
+    }
+    const amt = Number(retAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setError('Enter a valid positive return amount.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const created = await mobileApiFetch<{ returnNumber: string }>('/sales/returns', {
+        method: 'POST',
+        body: JSON.stringify({
+          dealerId: retDealerId,
+          salesInvoiceId: retInvoiceId || undefined,
+          returnDate: new Date().toISOString().slice(0, 10),
+          totalAmount: amt,
+          reason: retReason.trim() || undefined,
+        }),
+      });
+      setSuccess(`Sales Return ${created.returnNumber} & Credit Note posted.`);
+      setRetAmount('');
+      setRetReason('');
+      setRetInvoiceId('');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Return failed (requires online connection)');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const filteredInvoices = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return invoices;
+    return invoices.filter((inv) =>
+      `${inv.invoiceNumber} ${inv.dealer.shopName} ${inv.dealer.name}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [invoices, search]);
+
+  return (
+    <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: 'create', label: '+ Create Bill' },
+          { key: 'register', label: `Register (${invoices.length})` },
+          { key: 'returns', label: `Returns (${returnsList.length})` },
+        ]}
+      />
+
+      {error ? (
+        <View style={commonStyles.errorBanner}>
+          <Text style={commonStyles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+      {success ? (
+        <View style={commonStyles.successBanner}>
+          <Text style={commonStyles.successText}>{success}</Text>
+        </View>
+      ) : null}
+
+      {tab === 'create' && (
+        <View style={commonStyles.card}>
+          <View style={styles.rowBetween}>
+            <Text style={commonStyles.cardTitle}>New Sales Invoice</Text>
+            <TouchableOpacity
+              onPress={() => void handleBarcodeQuickAdd()}
+              disabled={scanningBarcode}
+              style={styles.scanChip}
+            >
+              <Text style={styles.scanChipTxt}>
+                {scanningBarcode ? 'Scanning...' : 'Scan Barcode'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {approvedOrders.length > 0 && (
+            <View style={{ marginBottom: 12 }}>
+              <Text style={commonStyles.label}>Pull Approved Order (Optional)</Text>
+              <TouchableOpacity
+                onPress={() => setOrderPickerOpen(true)}
+                style={commonStyles.input}
+              >
+                <Text style={{ color: selectedOrderId ? COLORS.text : COLORS.muted }}>
+                  {selectedOrderId
+                    ? approvedOrders.find((o) => o.id === selectedOrderId)?.orderNumber
+                    : 'Tap to load approved order...'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <Text style={commonStyles.label}>Dealer / Shop</Text>
+          <TouchableOpacity
+            onPress={() => setDealerPickerMode('sale')}
+            style={[commonStyles.input, { marginBottom: 12 }]}
+          >
+            <Text style={{ color: selectedDealer ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
+              {selectedDealer
+                ? `${selectedDealer.shopName} (Due: ${formatInr(selectedDealer.outstanding)})`
+                : 'Select Dealer...'}
+            </Text>
+          </TouchableOpacity>
+
+          <View style={styles.rowGap}>
+            <View style={{ flex: 1 }}>
+              <Text style={commonStyles.label}>Invoice Date</Text>
+              <TextInput
+                value={invoiceDate}
+                onChangeText={setInvoiceDate}
+                placeholder="YYYY-MM-DD"
+                style={commonStyles.input}
+              />
+            </View>
+            <View style={styles.gstSwitchWrap}>
+              <Text style={commonStyles.label}>GST Invoice</Text>
+              <Switch
+                value={isGst}
+                onValueChange={setIsGst}
+                trackColor={{ false: '#CBD5E1', true: '#A5B4FC' }}
+                thumbColor={isGst ? COLORS.primary : '#F8FAFC'}
+              />
+            </View>
+          </View>
+
+          {godowns.length > 0 && (
+            <View style={{ marginTop: 12 }}>
+              <Text style={commonStyles.label}>Dispatch Godown</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {godowns.map((g) => {
+                    const active = godownId === g.id;
+                    return (
+                      <TouchableOpacity
+                        key={g.id}
+                        onPress={() => setGodownId(g.id)}
+                        style={[styles.gdnChip, active && styles.gdnChipActive]}
+                      >
+                        <Text style={[styles.gdnTxt, active && styles.gdnTxtActive]}>
+                          {g.name} ({g.code})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+            </View>
+          )}
+
+          <Text style={[commonStyles.label, { marginTop: 14 }]}>Line Items</Text>
+          {cart.map((row, idx) => {
+            const prod = productMap.get(row.productId);
+            return (
+              <View key={idx} style={styles.lineCard}>
+                <View style={styles.rowBetween}>
+                  <TouchableOpacity
+                    onPress={() => setProductPickerIdx(idx)}
+                    style={[commonStyles.input, { flex: 1 }]}
+                  >
+                    <Text style={{ color: prod ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
+                      {prod ? `${prod.name} (Stk: ${prod.currentStock})` : `Select Product #${idx + 1}...`}
+                    </Text>
+                  </TouchableOpacity>
+                  {cart.length > 1 && (
+                    <TouchableOpacity
+                      onPress={() => setCart((p) => p.filter((_, i) => i !== idx))}
+                      style={styles.removeBtn}
+                    >
+                      <Text style={styles.removeTxt}>✕</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                <View style={styles.qtyRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Qty</Text>
+                    <TextInput
+                      value={row.quantity}
+                      onChangeText={(v) =>
+                        setCart((p) => p.map((r, i) => (i === idx ? { ...r, quantity: v } : r)))
+                      }
+                      keyboardType="numeric"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Free</Text>
+                    <TextInput
+                      value={row.freeQuantity}
+                      onChangeText={(v) =>
+                        setCart((p) =>
+                          p.map((r, i) => (i === idx ? { ...r, freeQuantity: v } : r)),
+                        )
+                      }
+                      keyboardType="numeric"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Disc %</Text>
+                    <TextInput
+                      value={row.discountPercent}
+                      onChangeText={(v) =>
+                        setCart((p) =>
+                          p.map((r, i) => (i === idx ? { ...r, discountPercent: v } : r)),
+                        )
+                      }
+                      keyboardType="numeric"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                </View>
+              </View>
+            );
+          })}
+
+          <TouchableOpacity
+            onPress={() =>
+              setCart((p) => [
+                ...p,
+                { productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' },
+              ])
+            }
+            style={[commonStyles.outlineBtn, { marginTop: 8 }]}
+          >
+            <Text style={commonStyles.outlineBtnText}>+ Add Another Product</Text>
+          </TouchableOpacity>
+
+          <View style={styles.summaryBox}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sumLbl}>Subtotal</Text>
+              <Text style={styles.sumVal}>{formatInr(totals.subtotal)}</Text>
+            </View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sumLbl}>Discount</Text>
+              <Text style={styles.sumVal}>-{formatInr(totals.discount)}</Text>
+            </View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sumLbl}>GST Tax</Text>
+              <Text style={styles.sumVal}>{formatInr(totals.tax)}</Text>
+            </View>
+            <View style={[styles.rowBetween, styles.grandLine]}>
+              <Text style={styles.grandLbl}>Net Invoice Total</Text>
+              <Text style={styles.grandVal}>{formatInr(totals.grandTotal)}</Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            onPress={() => void handleCreateInvoice()}
+            disabled={busy}
+            style={[commonStyles.primaryBtn, { marginTop: 14 }]}
+          >
+            {busy ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={commonStyles.primaryBtnText}>
+                {online ? 'Post Sales Invoice' : 'Save Sales Invoice Offline'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {tab === 'register' && (
+        <View style={{ gap: 12 }}>
+          <IosSearchBar
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search invoice number or dealer..."
+          />
+          {filteredInvoices.length === 0 ? (
+            <EmptyNotice
+              title="No invoices found"
+              subtitle="Create a sales bill or sync cloud invoices."
+            />
+          ) : (
+            filteredInvoices.map((inv) => (
+              <View key={inv.id} style={commonStyles.card}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.invNumber}>{inv.invoiceNumber}</Text>
+                    <Text style={styles.dealerTitle}>{inv.dealer.shopName}</Text>
+                    <Text style={styles.metaTxt}>{formatShortDate(inv.invoiceDate)}</Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <Text style={styles.amountTxt}>{formatInr(inv.totalAmount)}</Text>
+                    <StatusPill
+                      label={inv.status}
+                      tone={
+                        inv.status === 'PAID'
+                          ? 'emerald'
+                          : inv.status === 'CANCELLED'
+                            ? 'rose'
+                            : 'amber'
+                      }
+                    />
+                  </View>
+                </View>
+                <View style={styles.invFooter}>
+                  <Text style={styles.balTxt}>Balance: {formatInr(inv.balanceAmount)}</Text>
+                  <TouchableOpacity
+                    onPress={() => setPreviewInvoice(inv)}
+                    style={styles.previewBtn}
+                  >
+                    <Text style={styles.previewBtnTxt}>Print Setup &amp; Share ›</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      )}
+
+      {tab === 'returns' && (
+        <View style={{ gap: 12 }}>
+          <View style={commonStyles.card}>
+            <Text style={commonStyles.cardTitle}>Issue Goods Return / Credit Note</Text>
+            <Text style={commonStyles.label}>Dealer</Text>
+            <TouchableOpacity
+              onPress={() => setDealerPickerMode('return')}
+              style={[commonStyles.input, { marginBottom: 10 }]}
+            >
+              <Text style={{ color: retDealerId ? COLORS.text : COLORS.muted }}>
+                {dealers.find((d) => d.id === retDealerId)?.shopName || 'Select Dealer...'}
+              </Text>
+            </TouchableOpacity>
+            <Text style={commonStyles.label}>Return Amount (₹)</Text>
+            <TextInput
+              value={retAmount}
+              onChangeText={setRetAmount}
+              keyboardType="numeric"
+              placeholder="e.g. 500"
+              style={[commonStyles.input, { marginBottom: 10 }]}
+            />
+            <Text style={commonStyles.label}>Reason</Text>
+            <TextInput
+              value={retReason}
+              onChangeText={setRetReason}
+              placeholder="Damaged / Expired / Adjustment"
+              style={commonStyles.input}
+            />
+            <TouchableOpacity
+              onPress={() => void handleCreateReturn()}
+              disabled={busy}
+              style={[commonStyles.primaryBtn, { marginTop: 12 }]}
+            >
+              <Text style={commonStyles.primaryBtnText}>Post Credit Note</Text>
+            </TouchableOpacity>
+          </View>
+
+          {returnsList.map((r) => (
+            <View key={r.id} style={commonStyles.card}>
+              <View style={styles.rowBetween}>
+                <View>
+                  <Text style={styles.invNumber}>{r.returnNumber}</Text>
+                  <Text style={styles.dealerTitle}>{r.dealer.shopName}</Text>
+                  <Text style={styles.metaTxt}>{r.reason || formatShortDate(r.returnDate)}</Text>
+                </View>
+                <Text style={[styles.amountTxt, { color: COLORS.rose }]}>
+                  -{formatInr(r.totalAmount)}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <SearchPickerModal
+        visible={dealerPickerMode !== null}
+        title="Select Dealer"
+        placeholder="Search shop, owner, mobile or city..."
+        items={dealerPickerItems}
+        onClose={() => setDealerPickerMode(null)}
+        onSelect={(item) => {
+          if (dealerPickerMode === 'sale') setDealerId(item.id);
+          else setRetDealerId(item.id);
+          setDealerPickerMode(null);
+        }}
+      />
+
+      <SearchPickerModal
+        visible={orderPickerOpen}
+        title="Select Approved Order"
+        placeholder="Search order number or dealer..."
+        items={approvedOrders.map((o) => ({
+          id: o.id,
+          title: o.orderNumber,
+          subtitle: o.dealer.shopName,
+        }))}
+        onClose={() => setOrderPickerOpen(false)}
+        onSelect={(item) => {
+          applyApprovedOrder(item.id);
+          setOrderPickerOpen(false);
+        }}
+      />
+
+      <SearchPickerModal
+        visible={productPickerIdx !== null}
+        title="Select Product"
+        placeholder="Search product name, SKU or barcode..."
+        items={productPickerItems}
+        onClose={() => setProductPickerIdx(null)}
+        onSelect={(item) => {
+          if (productPickerIdx !== null) {
+            setCart((p) =>
+              p.map((r, i) => (i === productPickerIdx ? { ...r, productId: item.id } : r)),
+            );
+          }
+          setProductPickerIdx(null);
+        }}
+      />
+
+      <InvoiceSheetModal
+        visible={previewInvoice !== null}
+        invoice={previewInvoice}
+        business={businessProfile}
+        onClose={() => setPreviewInvoice(null)}
+        onGoodsReturn={(inv) => {
+          setRetDealerId(inv.dealer.id);
+          setRetInvoiceId(inv.id);
+          setRetAmount(String(inv.balanceAmount > 0 ? inv.balanceAmount : inv.totalAmount));
+          setTab('returns');
+        }}
+      />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  rowGap: { flexDirection: 'row', gap: 10, alignItems: 'flex-end' },
+  gstSwitchWrap: { alignItems: 'center', paddingBottom: 4 },
+  scanChip: {
+    backgroundColor: COLORS.violetSoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  scanChipTxt: { color: COLORS.violet, fontSize: 11, fontWeight: '800' },
+  gdnChip: {
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: COLORS.card,
+  },
+  gdnChipActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  gdnTxt: { fontSize: 12, fontWeight: '600', color: COLORS.muted },
+  gdnTxtActive: { color: COLORS.primary, fontWeight: '700' },
+  lineCard: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 8,
+  },
+  qtyRow: { flexDirection: 'row', gap: 8 },
+  miniLbl: { fontSize: 10, fontWeight: '700', color: COLORS.muted, marginBottom: 3 },
+  removeBtn: {
+    width: 34,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: COLORS.roseSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removeTxt: { color: COLORS.rose, fontWeight: '800' },
+  summaryBox: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 4,
+  },
+  sumLbl: { fontSize: 12, color: COLORS.muted },
+  sumVal: { fontSize: 12, fontWeight: '600', color: COLORS.text },
+  grandLine: { marginTop: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: COLORS.border },
+  grandLbl: { fontSize: 14, fontWeight: '800', color: COLORS.text },
+  grandVal: { fontSize: 15, fontWeight: '800', color: COLORS.primary },
+  invNumber: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
+  dealerTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text, marginTop: 2 },
+  metaTxt: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  amountTxt: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  invFooter: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  balTxt: { fontSize: 12, fontWeight: '700', color: COLORS.amber },
+  previewBtn: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  previewBtnTxt: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
+});

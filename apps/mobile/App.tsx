@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   SafeAreaView,
@@ -11,6 +11,7 @@ import {
 import NetInfo from '@react-native-community/netinfo';
 import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
 import {
+  OFFLINE_MOBILE_TOKEN,
   clearStoredSession,
   getStoredSession,
   mobileApiFetch,
@@ -21,22 +22,59 @@ import {
   setAutoSyncSetting,
 } from './src/lib/offline-db';
 import { runFullSync } from './src/lib/sync-engine';
-import { COLORS } from './src/lib/theme';
-import type { MobileSessionUser, SyncSettings } from './src/lib/types';
-import { ActivityProfileScreen } from './src/screens/ActivityProfileScreen';
+import { COLORS, RADIUS, SHADOWS } from './src/lib/theme';
+import type { MobileModuleKey, MobileSessionUser, SyncSettings } from './src/lib/types';
+import { AccountsScreen } from './src/screens/AccountsScreen';
+import { AppsLauncherScreen } from './src/screens/AppsLauncherScreen';
 import { AttendanceScreen } from './src/screens/AttendanceScreen';
 import { CollectionsScreen } from './src/screens/CollectionsScreen';
 import { DealersScreen } from './src/screens/DealersScreen';
-import { HomeScreen, type MobileTabKey } from './src/screens/HomeScreen';
+import { DeliveriesScreen } from './src/screens/DeliveriesScreen';
+import { ExpensesScreen } from './src/screens/ExpensesScreen';
+import { HomeScreen } from './src/screens/HomeScreen';
+import { InventoryScreen } from './src/screens/InventoryScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { OrdersScreen } from './src/screens/OrdersScreen';
-import { SmartScanScreen } from './src/screens/SmartScanScreen';
+import { ProductsScreen } from './src/screens/ProductsScreen';
+import { PurchasesScreen } from './src/screens/PurchasesScreen';
+import { ReportsScreen } from './src/screens/ReportsScreen';
+import { SalesScreen } from './src/screens/SalesScreen';
+import { SettingsSyncScreen } from './src/screens/SettingsSyncScreen';
+import { StaffTrackingScreen } from './src/screens/StaffTrackingScreen';
+import { SuppliersScreen } from './src/screens/SuppliersScreen';
 import { VisitsScreen } from './src/screens/VisitsScreen';
+
+const MODULE_TITLES: Record<MobileModuleKey, string> = {
+  home: 'D.G.Yard One',
+  sales: 'Sales & Billing',
+  products: 'Products & Masters',
+  orders: 'Order Management',
+  apps: 'All Modules',
+  purchases: 'Purchase Management',
+  inventory: 'Inventory & Stock',
+  dealers: 'Dealers & Ledger',
+  suppliers: 'Suppliers & Ledger',
+  collections: 'Collections',
+  deliveries: 'Delivery Queue',
+  visits: 'Field Visits',
+  attendance: 'Attendance',
+  expenses: 'Expenses & Claims',
+  accounts: 'Accounts & Finance',
+  reports: 'Business Reports',
+  staff: 'Staff Directory',
+  tracking: 'Live GPS Tracking',
+  notifications: 'Notifications',
+  settings: 'Settings, Logo & Sync',
+};
+
+const CORE_DOCK_TABS: MobileModuleKey[] = ['home', 'sales', 'products', 'orders', 'apps'];
 
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<MobileSessionUser | null>(null);
-  const [activeTab, setActiveTab] = useState<MobileTabKey>('home');
+  const [isOfflineToken, setIsOfflineToken] = useState(false);
+  const [activeModule, setActiveModule] = useState<MobileModuleKey>('home');
   const [preselectDealerId, setPreselectDealerId] = useState<string | null>(null);
 
   const [online, setOnline] = useState(true);
@@ -49,14 +87,19 @@ export default function App() {
   const syncInFlight = useRef(false);
 
   const refreshSyncMeta = useCallback(async () => {
-    const [cnt, settings] = await Promise.all([getPendingQueueCount(), getSyncSettings()]);
+    const [cnt, settings, session] = await Promise.all([
+      getPendingQueueCount(),
+      getSyncSettings(),
+      getStoredSession(),
+    ]);
     setPendingCount(cnt);
     setSyncSettings(settings);
+    setIsOfflineToken(session.accessToken === OFFLINE_MOBILE_TOKEN);
   }, []);
 
   const triggerSync = useCallback(
     async (retryFailed = false) => {
-      if (!user || syncInFlight.current) return;
+      if (!user || syncInFlight.current || isOfflineToken) return;
       syncInFlight.current = true;
       setSyncing(true);
       try {
@@ -67,7 +110,7 @@ export default function App() {
         setSyncing(false);
       }
     },
-    [user, refreshSyncMeta],
+    [user, isOfflineToken, refreshSyncMeta],
   );
 
   useEffect(() => {
@@ -76,6 +119,7 @@ export default function App() {
         const session = await getStoredSession();
         if (session.accessToken && session.user) {
           setUser(session.user);
+          setIsOfflineToken(session.accessToken === OFFLINE_MOBILE_TOKEN);
         }
         await refreshSyncMeta();
       } finally {
@@ -92,12 +136,11 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Auto-sync whenever connectivity becomes true and autoSync is enabled
   useEffect(() => {
-    if (online && syncSettings.autoSync && user) {
+    if (online && syncSettings.autoSync && user && !isOfflineToken) {
       void triggerSync(false);
     }
-  }, [online, syncSettings.autoSync, user, triggerSync]);
+  }, [online, syncSettings.autoSync, user, isOfflineToken, triggerSync]);
 
   async function handleToggleAutoSync(enabled: boolean) {
     await setAutoSyncSetting(enabled);
@@ -106,45 +149,21 @@ export default function App() {
 
   async function handleLogout() {
     try {
-      const { refreshToken } = await getStoredSession();
-      await mobileApiFetch('/auth/logout', {
-        method: 'POST',
-        body: JSON.stringify({ refreshToken: refreshToken ?? undefined }),
-      });
+      const { refreshToken, accessToken } = await getStoredSession();
+      if (accessToken && accessToken !== OFFLINE_MOBILE_TOKEN) {
+        await mobileApiFetch('/auth/logout', {
+          method: 'POST',
+          body: JSON.stringify({ refreshToken: refreshToken ?? undefined }),
+        });
+      }
     } catch {
-      // Allow local sign-out even when offline
+      // Offline sign-out always succeeds locally
     }
     await clearStoredSession();
     setUser(null);
-    setActiveTab('home');
+    setIsOfflineToken(false);
+    setActiveModule('home');
   }
-
-  const visibleTabs = useMemo(() => {
-    const perms = user?.permissions ?? [];
-    const list: Array<{ key: MobileTabKey; label: string }> = [
-      { key: 'home', label: 'Home' },
-    ];
-    if (hasAnyPermission(perms, [PERMISSIONS.ORDERS_BOOK, PERMISSIONS.ORDERS_VIEW_OWN, PERMISSIONS.ORDERS_VIEW_ALL])) {
-      list.push({ key: 'orders', label: 'Orders' });
-    }
-    if (hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED])) {
-      list.push({ key: 'dealers', label: 'Dealers' });
-    }
-    if (hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL])) {
-      list.push({ key: 'visits', label: 'Visits' });
-    }
-    if (hasAnyPermission(perms, [PERMISSIONS.ATTENDANCE_SELF, PERMISSIONS.ATTENDANCE_VIEW_ALL])) {
-      list.push({ key: 'attendance', label: 'Attend' });
-    }
-    if (hasAnyPermission(perms, [PERMISSIONS.COLLECTIONS_CREATE, PERMISSIONS.COLLECTIONS_VIEW])) {
-      list.push({ key: 'collections', label: 'Collect' });
-    }
-    if (hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_MANAGE, PERMISSIONS.PURCHASE_MANAGE])) {
-      list.push({ key: 'smartScan', label: 'Scan' });
-    }
-    list.push({ key: 'more', label: 'Sync' });
-    return list;
-  }, [user]);
 
   if (booting) {
     return (
@@ -161,6 +180,7 @@ export default function App() {
         <LoginScreen
           onLoggedIn={(u) => {
             setUser(u);
+            setActiveModule('home');
             void refreshSyncMeta();
           }}
         />
@@ -168,31 +188,99 @@ export default function App() {
     );
   }
 
+  const perms = user.permissions;
+  const dockItems: Array<{ key: MobileModuleKey; label: string; badge: string; show: boolean }> = [
+    { key: 'home', label: 'Home', badge: '⌂', show: true },
+    {
+      key: 'sales',
+      label: 'Sales',
+      badge: '₹',
+      show: hasAnyPermission(perms, [PERMISSIONS.SALES_CREATE, PERMISSIONS.SALES_VIEW]),
+    },
+    {
+      key: 'products',
+      label: 'Products',
+      badge: '◫',
+      show: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
+    },
+    {
+      key: 'orders',
+      label: 'Orders',
+      badge: '☰',
+      show: hasAnyPermission(perms, [
+        PERMISSIONS.ORDERS_BOOK,
+        PERMISSIONS.ORDERS_VIEW_OWN,
+        PERMISSIONS.ORDERS_VIEW_ALL,
+      ]),
+    },
+    { key: 'apps', label: 'All Apps', badge: '⊞', show: true },
+  ];
+  const visibleDock = dockItems.filter((d) => d.show);
+  const isSubModule = !CORE_DOCK_TABS.includes(activeModule);
+
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" />
-      <View style={styles.topBar}>
-        <View>
-          <Text style={styles.topBrand}>D.G.YARD ERP</Text>
-          <Text style={styles.topSub}>{user.fullName}</Text>
+      <StatusBar barStyle="dark-content" />
+
+      {/* iOS Translucent Top Navigation Header */}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          {isSubModule ? (
+            <TouchableOpacity onPress={() => setActiveModule('apps')} style={styles.backPill}>
+              <Text style={styles.backPillTxt}>‹ Apps</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.miniBrand}>
+              <Text style={styles.miniBrandTxt}>✦</Text>
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={styles.headerTitle}>
+              {MODULE_TITLES[activeModule]}
+            </Text>
+            <Text numberOfLines={1} style={styles.headerSub}>
+              {user.business.name} • {user.fullName}
+            </Text>
+          </View>
         </View>
+
         <TouchableOpacity
-          onPress={() => void triggerSync(false)}
+          onPress={() => {
+            if (isOfflineToken && online) {
+              void handleLogout();
+            } else {
+              void triggerSync(false);
+            }
+          }}
           style={[
             styles.syncPill,
-            { backgroundColor: online ? '#065f46' : '#92400e' },
+            { backgroundColor: online ? COLORS.emeraldSoft : COLORS.amberSoft },
           ]}
         >
-          <Text style={styles.syncPillText}>
+          <View
+            style={[
+              styles.syncDot,
+              { backgroundColor: online ? COLORS.emerald : COLORS.amber },
+            ]}
+          />
+          <Text
+            style={[
+              styles.syncPillText,
+              { color: online ? COLORS.emerald : COLORS.amber },
+            ]}
+          >
             {syncing
               ? 'Syncing...'
-              : `${online ? 'Online' : 'Offline'}${pendingCount > 0 ? ` • ${pendingCount} Pending` : ''}`}
+              : isOfflineToken && online
+                ? 'Re-Sign In'
+                : `${online ? 'Online' : 'Offline'}${pendingCount > 0 ? ` • ${pendingCount}` : ''}`}
           </Text>
         </TouchableOpacity>
       </View>
 
+      {/* Main Content Area */}
       <View style={styles.body}>
-        {activeTab === 'home' && (
+        {activeModule === 'home' && (
           <HomeScreen
             user={user}
             online={online}
@@ -201,52 +289,82 @@ export default function App() {
             syncing={syncing}
             onSyncNow={() => triggerSync(false)}
             onToggleAutoSync={handleToggleAutoSync}
-            onNavigate={setActiveTab}
+            onNavigate={setActiveModule}
           />
         )}
-        {activeTab === 'orders' && (
+        {activeModule === 'sales' && (
+          <SalesScreen online={online} onQueueUpdated={refreshSyncMeta} />
+        )}
+        {activeModule === 'products' && (
+          <ProductsScreen online={online} onQueueUpdated={refreshSyncMeta} />
+        )}
+        {activeModule === 'orders' && (
           <OrdersScreen
-            preselectedDealerId={preselectDealerId}
+            online={online}
+            preselectDealerId={preselectDealerId}
             onClearPreselect={() => setPreselectDealerId(null)}
             onQueueUpdated={refreshSyncMeta}
           />
         )}
-        {activeTab === 'dealers' && (
-          <DealersScreen
-            onQuickOrder={(id) => {
-              setPreselectDealerId(id);
-              setActiveTab('orders');
-            }}
-            onQuickCollect={(id) => {
-              setPreselectDealerId(id);
-              setActiveTab('collections');
-            }}
-            onQuickVisit={(id) => {
-              setPreselectDealerId(id);
-              setActiveTab('visits');
-            }}
+        {activeModule === 'apps' && (
+          <AppsLauncherScreen
+            user={user}
+            pendingCount={pendingCount}
+            onOpenModule={setActiveModule}
+            onLogout={handleLogout}
           />
         )}
-        {activeTab === 'visits' && (
+        {activeModule === 'purchases' && (
+          <PurchasesScreen online={online} onQueueUpdated={refreshSyncMeta} />
+        )}
+        {activeModule === 'inventory' && <InventoryScreen online={online} />}
+        {activeModule === 'dealers' && (
+          <DealersScreen
+            online={online}
+            onNavigateToOrder={(id) => {
+              setPreselectDealerId(id);
+              setActiveModule('orders');
+            }}
+            onQueueUpdated={refreshSyncMeta}
+          />
+        )}
+        {activeModule === 'suppliers' && (
+          <SuppliersScreen online={online} onQueueUpdated={refreshSyncMeta} />
+        )}
+        {activeModule === 'collections' && (
+          <CollectionsScreen online={online} onQueueUpdated={refreshSyncMeta} />
+        )}
+        {activeModule === 'deliveries' && <DeliveriesScreen online={online} />}
+        {activeModule === 'visits' && (
           <VisitsScreen
             preselectedDealerId={preselectDealerId}
             onClearPreselect={() => setPreselectDealerId(null)}
             onQueueUpdated={refreshSyncMeta}
           />
         )}
-        {activeTab === 'attendance' && (
+        {activeModule === 'attendance' && (
           <AttendanceScreen user={user} onQueueUpdated={refreshSyncMeta} />
         )}
-        {activeTab === 'collections' && (
-          <CollectionsScreen
-            preselectedDealerId={preselectDealerId}
-            onClearPreselect={() => setPreselectDealerId(null)}
+        {activeModule === 'expenses' && <ExpensesScreen online={online} />}
+        {activeModule === 'accounts' && <AccountsScreen online={online} />}
+        {activeModule === 'reports' && <ReportsScreen online={online} />}
+        {activeModule === 'staff' && (
+          <StaffTrackingScreen
+            online={online}
+            initialTab="staff"
             onQueueUpdated={refreshSyncMeta}
           />
         )}
-        {activeTab === 'smartScan' && <SmartScanScreen />}
-        {activeTab === 'more' && (
-          <ActivityProfileScreen
+        {activeModule === 'tracking' && (
+          <StaffTrackingScreen
+            online={online}
+            initialTab="tracking"
+            onQueueUpdated={refreshSyncMeta}
+          />
+        )}
+        {activeModule === 'notifications' && <NotificationsScreen online={online} />}
+        {activeModule === 'settings' && (
+          <SettingsSyncScreen
             user={user}
             online={online}
             syncSettings={syncSettings}
@@ -259,23 +377,32 @@ export default function App() {
         )}
       </View>
 
-      <View style={styles.tabBar}>
-        {visibleTabs.map((t) => {
-          const active = activeTab === t.key;
-          return (
-            <TouchableOpacity
-              key={t.key}
-              onPress={() => setActiveTab(t.key)}
-              style={styles.tabItem}
-            >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                {t.label}
-                {t.key === 'more' && pendingCount > 0 ? ` (${pendingCount})` : ''}
-              </Text>
-              {active ? <View style={styles.tabIndicator} /> : null}
-            </TouchableOpacity>
-          );
-        })}
+      {/* Floating Apple-Class Bottom Dock */}
+      <View style={styles.dockContainer}>
+        <View style={styles.dock}>
+          {visibleDock.map((tab) => {
+            const active =
+              activeModule === tab.key || (tab.key === 'apps' && isSubModule);
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                activeOpacity={0.8}
+                onPress={() => setActiveModule(tab.key)}
+                style={[styles.dockItem, active && styles.dockItemActive]}
+              >
+                <Text style={[styles.dockIcon, active && styles.dockTextActive]}>
+                  {tab.badge}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.dockLabel, active && styles.dockTextActive]}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -284,42 +411,85 @@ export default function App() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.bg },
-  topBar: {
-    backgroundColor: COLORS.dark,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    gap: 10,
   },
-  topBrand: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
-  topSub: { color: '#cbd5e1', fontSize: 11 },
+  headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  miniBrand: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniBrandTxt: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  backPill: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  backPillTxt: { color: COLORS.primary, fontSize: 12, fontWeight: '800' },
+  headerTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text, letterSpacing: -0.3 },
+  headerSub: { fontSize: 11, color: COLORS.muted },
   syncPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  syncPillText: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
-  body: { flex: 1 },
-  tabBar: {
     flexDirection: 'row',
-    backgroundColor: '#ffffff',
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-  tabItem: {
+  syncDot: { width: 7, height: 7, borderRadius: 4 },
+  syncPillText: { fontSize: 11, fontWeight: '800' },
+  body: { flex: 1 },
+  dockContainer: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 10,
+  },
+  dock: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#FFFFFF',
+    padding: 5,
+    gap: 4,
+    ...SHADOWS.floating,
+  },
+  dockItem: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 10,
-    position: 'relative',
+    justifyContent: 'center',
+    paddingVertical: 7,
+    borderRadius: 18,
   },
-  tabText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
-  tabTextActive: { color: COLORS.primary, fontWeight: '800' },
-  tabIndicator: {
-    position: 'absolute',
-    top: 0,
-    width: '60%',
-    height: 2,
-    backgroundColor: COLORS.primary,
+  dockItemActive: {
+    backgroundColor: COLORS.primarySoft,
+  },
+  dockIcon: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.muted,
+  },
+  dockLabel: {
+    marginTop: 2,
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.muted,
+  },
+  dockTextActive: {
+    color: COLORS.primary,
   },
 });

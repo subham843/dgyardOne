@@ -1,4 +1,5 @@
 import { NativeModules } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import BarcodeScanning from '@react-native-ml-kit/barcode-scanning';
 import TextRecognition, {
   TextRecognitionScript,
@@ -108,4 +109,50 @@ export async function extractPurchaseBillOnMobile<
     matchedProduct: matchProductCandidate(item.productName, item.skuOrBarcode, products),
   }));
   return { extracted, matchedSupplier, matchedItems };
+}
+
+async function pickOrCaptureScanUri(source: 'camera' | 'gallery'): Promise<string | null> {
+  if (source === 'camera') {
+    const camPerm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!camPerm.granted) {
+      throw new Error('Camera permission is required for scanning.');
+    }
+    const res = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      quality: 0.9,
+    });
+    return res.canceled ? null : (res.assets[0]?.uri ?? null);
+  }
+  const galPerm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!galPerm.granted) {
+    throw new Error('Gallery permission is required to pick an image.');
+  }
+  const res = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    quality: 0.9,
+  });
+  return res.canceled ? null : (res.assets[0]?.uri ?? null);
+}
+
+export async function scanBarcodeFromCamera(): Promise<string | null> {
+  const uri = await pickOrCaptureScanUri('camera');
+  if (!uri) return null;
+  const { barcode } = await runOnDeviceMlKitScan(uri);
+  return barcode;
+}
+
+export async function scanLabelTextFromCamera(): Promise<string | null> {
+  const uri = await pickOrCaptureScanUri('camera');
+  if (!uri) return null;
+  const { rawText } = await runOnDeviceMlKitScan(uri);
+  return rawText || null;
+}
+
+export async function scanPurchaseBillFromCameraOrGallery(
+  source: 'camera' | 'gallery',
+): Promise<string | null> {
+  const uri = await pickOrCaptureScanUri(source);
+  if (!uri) return null;
+  const { rawText } = await runOnDeviceMlKitScan(uri);
+  return rawText || null;
 }

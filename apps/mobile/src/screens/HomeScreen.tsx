@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Switch,
@@ -8,19 +10,45 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { getOfflineCacheStats } from '../lib/offline-db';
-import { COLORS, commonStyles } from '../lib/theme';
-import type { MobileSessionUser, SyncSettings } from '../lib/types';
+import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
+import {
+  KpiMetricCard,
+  SectionTitle,
+  SegmentedControl,
+  StatusPill,
+} from '../components/IosUi';
+import { mobileApiFetch } from '../lib/api';
+import {
+  getCachedBusinessProfile,
+  getCachedInvoices,
+  getCachedOrders,
+  getCachedProducts,
+  getOfflineCacheStats,
+} from '../lib/offline-db';
+import { COLORS, RADIUS, SHADOWS, commonStyles, formatInr } from '../lib/theme';
+import type { MobileModuleKey, MobileSessionUser, SyncSettings } from '../lib/types';
 
-export type MobileTabKey =
-  | 'home'
-  | 'orders'
-  | 'dealers'
-  | 'visits'
-  | 'attendance'
-  | 'collections'
-  | 'smartScan'
-  | 'more';
+type RangePreset = 'today' | 'yesterday' | 'this_week' | 'this_month';
+
+interface DashboardSummary {
+  kpis: {
+    totalSales: number;
+    totalOrders: number;
+    totalPurchase: number;
+    totalCollection: number;
+    dealerOutstanding: number;
+    supplierOutstanding: number;
+    totalStockValue: number;
+    lowStockProductsCount: number;
+    nearExpiryProductsCount: number;
+    todayStaffAttendance: number;
+    totalActiveStaff: number;
+    staffCurrentlyOnDuty: number;
+    dealerVisitsCount: number;
+    pendingOrdersCount: number;
+    pendingDeliveriesCount: number;
+  };
+}
 
 export function HomeScreen({
   user,
@@ -39,120 +67,287 @@ export function HomeScreen({
   syncing: boolean;
   onSyncNow: () => Promise<void>;
   onToggleAutoSync: (enabled: boolean) => Promise<void>;
-  onNavigate: (tab: MobileTabKey) => void;
+  onNavigate: (tab: MobileModuleKey) => void;
 }) {
-  const [dealerCount, setDealerCount] = useState(0);
-  const [productCount, setProductCount] = useState(0);
-  const [orderCount, setOrderCount] = useState(0);
-  const [invoiceCount, setInvoiceCount] = useState(0);
+  const perms = user.permissions;
+  const [preset, setPreset] = useState<RangePreset>('today');
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+  const [cacheStats, setCacheStats] = useState({ dealers: 0, products: 0, orders: 0, invoices: 0 });
+  const [refreshing, setRefreshing] = useState(false);
 
-  const loadCacheCounts = useCallback(async () => {
-    const stats = await getOfflineCacheStats();
-    setDealerCount(stats.dealers);
-    setProductCount(stats.products);
-    setOrderCount(stats.orders);
-    setInvoiceCount(stats.invoices);
-  }, []);
+  const loadDashboard = useCallback(async () => {
+    const [stats, biz, prods, ords, invs] = await Promise.all([
+      getOfflineCacheStats(),
+      getCachedBusinessProfile(),
+      getCachedProducts(),
+      getCachedOrders(),
+      getCachedInvoices(),
+    ]);
+    setCacheStats(stats);
+    if (biz?.logoDataUrl) setLogoDataUrl(biz.logoDataUrl);
+
+    if (online) {
+      try {
+        const res = await mobileApiFetch<DashboardSummary>(`/dashboard/summary?preset=${preset}`);
+        setSummary(res);
+        return;
+      } catch {
+        // Fallback smoothly to offline SQLite metrics below
+      }
+    }
+
+    const totalSales = invs.reduce((s, i) => s + i.totalAmount, 0);
+    const totalOrders = ords.reduce((s, o) => s + o.totalAmount, 0);
+    const totalStockValue = prods.reduce(
+      (s, p) => s + p.currentStock * (p.purchasePrice ?? p.dealerPrice),
+      0,
+    );
+    const lowStockProductsCount = prods.filter((p) => p.currentStock <= 5).length;
+    setSummary({
+      kpis: {
+        totalSales,
+        totalOrders,
+        totalPurchase: 0,
+        totalCollection: invs.reduce((s, i) => s + i.paidAmount, 0),
+        dealerOutstanding: invs.reduce((s, i) => s + i.balanceAmount, 0),
+        supplierOutstanding: 0,
+        totalStockValue,
+        lowStockProductsCount,
+        nearExpiryProductsCount: 0,
+        todayStaffAttendance: 0,
+        totalActiveStaff: 0,
+        staffCurrentlyOnDuty: 0,
+        dealerVisitsCount: 0,
+        pendingOrdersCount: ords.filter((o) =>
+          ['PENDING', 'APPROVED', 'PARTIAL'].includes(o.status),
+        ).length,
+        pendingDeliveriesCount: 0,
+      },
+    });
+  }, [online, preset]);
 
   useEffect(() => {
-    void loadCacheCounts();
-  }, [loadCacheCounts, syncSettings.lastSyncAt]);
+    void loadDashboard();
+  }, [loadDashboard, syncSettings.lastSyncAt]);
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await loadDashboard();
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  type QuickActionItem = {
+    key: MobileModuleKey;
+    title: string;
+    sub: string;
+    bg: string;
+    fg: string;
+    allow: boolean;
+  };
+  const quickRaw: QuickActionItem[] = [
+    {
+      key: 'sales',
+      title: 'Sales Billing',
+      sub: 'Invoice & Print/Share',
+      bg: COLORS.primarySoft,
+      fg: COLORS.primary,
+      allow: hasAnyPermission(perms, [PERMISSIONS.SALES_CREATE, PERMISSIONS.SALES_VIEW]),
+    },
+    {
+      key: 'products',
+      title: 'Product & Scan',
+      sub: 'Add / Edit / Barcode',
+      bg: COLORS.violetSoft,
+      fg: COLORS.violet,
+      allow: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
+    },
+    {
+      key: 'purchases',
+      title: 'Purchase Bill',
+      sub: 'Stock-In & OCR Scan',
+      bg: COLORS.skySoft,
+      fg: COLORS.sky,
+      allow: hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]),
+    },
+    {
+      key: 'orders',
+      title: 'Book Order',
+      sub: 'Offline Cart & Approval',
+      bg: COLORS.amberSoft,
+      fg: COLORS.amber,
+      allow: hasAnyPermission(perms, [PERMISSIONS.ORDERS_BOOK, PERMISSIONS.ORDERS_VIEW_ALL, PERMISSIONS.ORDERS_VIEW_OWN]),
+    },
+    {
+      key: 'collections',
+      title: 'Collections',
+      sub: 'Cash / UPI / Cheque',
+      bg: COLORS.emeraldSoft,
+      fg: COLORS.emerald,
+      allow: hasAnyPermission(perms, [PERMISSIONS.COLLECTIONS_CREATE, PERMISSIONS.COLLECTIONS_VIEW]),
+    },
+    {
+      key: 'inventory',
+      title: 'Stock & Batches',
+      sub: 'Godowns & Transfers',
+      bg: '#F1F5F9',
+      fg: COLORS.text,
+      allow: perms.includes(PERMISSIONS.INVENTORY_VIEW),
+    },
+  ];
+  const quickActions = quickRaw.filter((a) => a.allow);
+
+  const k = summary?.kpis;
 
   return (
-    <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <View style={[commonStyles.card, styles.heroCard]}>
-        <Text style={styles.heroBrand}>{user.business.name}</Text>
-        <Text style={styles.heroName}>{user.fullName}</Text>
-        <Text style={styles.heroRole}>
-          {user.roleName} • {user.branch?.name ?? 'Main Branch'}
-        </Text>
+    <ScrollView
+      style={commonStyles.screen}
+      contentContainerStyle={commonStyles.content}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />}
+    >
+      {/* Apple-Style Obsidian Glass Executive Hero */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroTopRow}>
+          {logoDataUrl ? (
+            <View style={styles.logoFrame}>
+              <Image source={{ uri: logoDataUrl }} style={styles.logoImg} resizeMode="contain" />
+            </View>
+          ) : (
+            <View style={styles.heroBadge}>
+              <Text style={styles.heroBadgeText}>✦</Text>
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={styles.heroBiz}>
+              {user.business.name}
+            </Text>
+            <Text style={styles.heroUser}>{user.fullName}</Text>
+            <Text style={styles.heroRole}>
+              {user.roleName} • {user.branch?.name ?? 'Main Branch'}
+            </Text>
+          </View>
+          <StatusPill label={online ? 'CLOUD' : 'OFFLINE'} tone={online ? 'emerald' : 'amber'} />
+        </View>
+
+        <View style={styles.heroCacheRow}>
+          <Text style={styles.heroCacheItem}>{cacheStats.products} Products</Text>
+          <Text style={styles.heroDot}>•</Text>
+          <Text style={styles.heroCacheItem}>{cacheStats.dealers} Dealers</Text>
+          <Text style={styles.heroDot}>•</Text>
+          <Text style={styles.heroCacheItem}>{cacheStats.invoices} Bills Cached</Text>
+        </View>
       </View>
 
+      {/* Date Range Segmented Control */}
+      <SegmentedControl
+        value={preset}
+        onChange={setPreset}
+        options={[
+          { key: 'today', label: 'Today' },
+          { key: 'yesterday', label: 'Yesterday' },
+          { key: 'this_week', label: 'This Week' },
+          { key: 'this_month', label: 'This Month' },
+        ]}
+      />
+
+      {/* Executive KPI Grid */}
+      <View style={styles.kpiGrid}>
+        <KpiMetricCard
+          label="Total Sales"
+          value={formatInr(k?.totalSales)}
+          sub="Tap to open Sales Register"
+          tone="indigo"
+          onPress={() => onNavigate('sales')}
+        />
+        <KpiMetricCard
+          label="Collections"
+          value={formatInr(k?.totalCollection)}
+          sub="Payments received"
+          tone="emerald"
+          onPress={() => onNavigate('collections')}
+        />
+        <KpiMetricCard
+          label="Dealer Receivable"
+          value={formatInr(k?.dealerOutstanding)}
+          sub="Total outstanding dues"
+          tone="amber"
+          onPress={() => onNavigate('dealers')}
+        />
+        <KpiMetricCard
+          label="Stock Value"
+          value={formatInr(k?.totalStockValue)}
+          sub={`${k?.lowStockProductsCount ?? 0} Low Stock Items`}
+          tone="violet"
+          onPress={() => onNavigate('inventory')}
+        />
+        <KpiMetricCard
+          label="Orders Booked"
+          value={formatInr(k?.totalOrders)}
+          sub={`${k?.pendingOrdersCount ?? 0} Pending Orders`}
+          tone="sky"
+          onPress={() => onNavigate('orders')}
+        />
+        <KpiMetricCard
+          label="Purchase Bills"
+          value={formatInr(k?.totalPurchase)}
+          sub={`Payable: ${formatInr(k?.supplierOutstanding)}`}
+          tone="rose"
+          onPress={() => onNavigate('purchases')}
+        />
+      </View>
+
+      {/* Quick Actions */}
+      <SectionTitle title="Quick Launch" actionLabel="All Modules ›" onAction={() => onNavigate('apps')} />
+      <View style={styles.actionGrid}>
+        {quickActions.map((item) => (
+          <TouchableOpacity
+            key={item.key}
+            activeOpacity={0.82}
+            onPress={() => onNavigate(item.key)}
+            style={[styles.actionTile, { backgroundColor: item.bg }]}
+          >
+            <Text style={[styles.actionTitle, { color: item.fg }]}>{item.title}</Text>
+            <Text style={styles.actionSub}>{item.sub}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {/* Offline Two-Way Sync Card */}
       <View style={commonStyles.card}>
-        <View style={styles.rowBetween}>
-          <View>
-            <Text style={commonStyles.cardTitle}>Offline Sync Status</Text>
-            <Text style={styles.subText}>
-              {online ? 'Online (Cloud Connected)' : 'Offline Mode (Saving Locally)'} • Pending:{' '}
+        <View style={styles.syncHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={commonStyles.cardTitle}>Local Database &amp; Auto Sync</Text>
+            <Text style={styles.syncSub}>
+              Pending Queue:{' '}
               <Text style={{ fontWeight: '800', color: pendingCount > 0 ? COLORS.amber : COLORS.emerald }}>
                 {pendingCount}
-              </Text>
-            </Text>
-            <Text style={styles.subText}>
-              Last Sync:{' '}
-              {syncSettings.lastSyncAt
-                ? new Date(syncSettings.lastSyncAt).toLocaleString('en-IN')
-                : 'Not synced yet'}
+              </Text>{' '}
+              • {syncSettings.lastSyncAt ? new Date(syncSettings.lastSyncAt).toLocaleTimeString('en-IN') : 'Not synced yet'}
             </Text>
           </View>
           <TouchableOpacity
             onPress={() => void onSyncNow()}
             disabled={syncing}
-            style={[styles.syncBtn, { opacity: syncing ? 0.6 : 1 }]}
+            style={[styles.syncBtn, { opacity: syncing ? 0.65 : 1 }]}
           >
             {syncing ? (
-              <ActivityIndicator size="small" color="#ffffff" />
+              <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
               <Text style={styles.syncBtnText}>Sync Now</Text>
             )}
           </TouchableOpacity>
         </View>
-
-        <View style={[styles.rowBetween, styles.switchRow]}>
+        <View style={styles.switchRow}>
           <Text style={styles.switchLabel}>Auto Sync when Online</Text>
           <Switch
             value={syncSettings.autoSync}
+            trackColor={{ false: '#CBD5E1', true: '#A5B4FC' }}
+            thumbColor={syncSettings.autoSync ? COLORS.primary : '#F8FAFC'}
             onValueChange={(val) => void onToggleAutoSync(val)}
           />
-        </View>
-      </View>
-
-      <View style={styles.statsRow}>
-        <View style={[commonStyles.card, styles.statBox]}>
-          <Text style={styles.statNum}>{dealerCount}</Text>
-          <Text style={styles.statLbl}>Cached Dealers</Text>
-        </View>
-        <View style={[commonStyles.card, styles.statBox]}>
-          <Text style={styles.statNum}>{productCount}</Text>
-          <Text style={styles.statLbl}>Cached Products</Text>
-        </View>
-        <View style={[commonStyles.card, styles.statBox]}>
-          <Text style={[styles.statNum, { color: pendingCount > 0 ? COLORS.amber : COLORS.emerald }]}>
-            {pendingCount}
-          </Text>
-          <Text style={styles.statLbl}>Queued Offline</Text>
-        </View>
-      </View>
-
-      <View style={styles.statsRow}>
-        <View style={[commonStyles.card, styles.statBox]}>
-          <Text style={styles.statNum}>{orderCount}</Text>
-          <Text style={styles.statLbl}>Cached Orders</Text>
-        </View>
-        <View style={[commonStyles.card, styles.statBox]}>
-          <Text style={styles.statNum}>{invoiceCount}</Text>
-          <Text style={styles.statLbl}>Cached Invoices</Text>
-        </View>
-      </View>
-
-      <View style={commonStyles.card}>
-        <Text style={commonStyles.cardTitle}>Field Quick Actions</Text>
-        <View style={styles.grid}>
-          {[
-            { tab: 'orders' as const, title: 'Book Order', sub: 'Offline / Online', color: '#eff6ff', fg: '#1d4ed8' },
-            { tab: 'collections' as const, title: 'Collect Payment', sub: 'Cash / UPI / Cheque', color: '#ecfdf5', fg: '#047857' },
-            { tab: 'visits' as const, title: 'Dealer Visit', sub: 'Check-In & Notes', color: '#fffbeb', fg: '#b45309' },
-            { tab: 'attendance' as const, title: 'Attendance', sub: 'Selfie + GPS Duty', color: '#f5f3ff', fg: '#6d28d9' },
-          ].map((item) => (
-            <TouchableOpacity
-              key={item.tab}
-              onPress={() => onNavigate(item.tab)}
-              style={[styles.actionTile, { backgroundColor: item.color }]}
-            >
-              <Text style={[styles.actionTitle, { color: item.fg }]}>{item.title}</Text>
-              <Text style={styles.actionSub}>{item.sub}</Text>
-            </TouchableOpacity>
-          ))}
         </View>
       </View>
     </ScrollView>
@@ -160,38 +355,84 @@ export function HomeScreen({
 }
 
 const styles = StyleSheet.create({
-  heroCard: { backgroundColor: COLORS.dark, borderColor: COLORS.dark },
-  heroBrand: { color: '#93c5fd', fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
-  heroName: { color: '#ffffff', fontSize: 20, fontWeight: '800', marginTop: 4 },
-  heroRole: { color: '#cbd5e1', fontSize: 12, marginTop: 3 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  subText: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  heroCard: {
+    backgroundColor: COLORS.darkCard,
+    borderRadius: RADIUS.xl,
+    padding: 18,
+    gap: 12,
+    ...SHADOWS.floating,
+  },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  logoFrame: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoImg: { width: '100%', height: '100%' },
+  heroBadge: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroBadgeText: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
+  heroBiz: { color: '#A5B4FC', fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+  heroUser: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginTop: 1 },
+  heroRole: { color: '#CBD5E1', fontSize: 11, marginTop: 2 },
+  heroCacheRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.12)',
+    paddingTop: 10,
+  },
+  heroCacheItem: { color: '#E2E8F0', fontSize: 11, fontWeight: '600' },
+  heroDot: { color: '#64748B', fontSize: 10 },
+  kpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  actionGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  actionTile: {
+    width: '48.2%',
+    borderRadius: RADIUS.lg,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.06)',
+  },
+  actionTitle: { fontSize: 14, fontWeight: '800' },
+  actionSub: { fontSize: 11, color: COLORS.muted, marginTop: 3 },
+  syncHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  syncSub: { fontSize: 12, color: COLORS.muted, marginTop: -4 },
   syncBtn: {
     backgroundColor: COLORS.primary,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 8,
+    paddingVertical: 9,
+    borderRadius: RADIUS.md,
   },
-  syncBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+  syncBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginTop: 12,
-    paddingTop: 10,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
   },
   switchLabel: { fontSize: 13, fontWeight: '600', color: COLORS.text },
-  statsRow: { flexDirection: 'row', gap: 8 },
-  statBox: { flex: 1, alignItems: 'center', paddingVertical: 12 },
-  statNum: { fontSize: 19, fontWeight: '800', color: COLORS.text },
-  statLbl: { fontSize: 11, color: COLORS.muted, marginTop: 2, textAlign: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  actionTile: {
-    width: '48%',
-    borderRadius: 10,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  actionTitle: { fontSize: 14, fontWeight: '700' },
-  actionSub: { fontSize: 11, color: COLORS.muted, marginTop: 3 },
 });

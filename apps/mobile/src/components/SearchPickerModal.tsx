@@ -5,11 +5,11 @@ import {
   SafeAreaView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { COLORS } from '../lib/theme';
+import { IosSearchBar } from './IosUi';
+import { COLORS, RADIUS } from '../lib/theme';
 
 export interface PickerItem {
   id: string;
@@ -37,51 +37,52 @@ export function SearchPickerModal({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items.slice(0, 60);
+    if (!q) return items.slice(0, 80);
     return items
       .filter((it) => {
         const hay = `${it.title} ${it.subtitle ?? ''} ${it.keywords ?? ''}`.toLowerCase();
         return hay.includes(q);
       })
-      .slice(0, 60);
+      .slice(0, 80);
   }, [items, query]);
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
           <Text style={styles.title}>{title}</Text>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Text style={styles.closeText}>Close</Text>
+            <Text style={styles.closeText}>Done</Text>
           </TouchableOpacity>
         </View>
         <View style={styles.searchWrap}>
-          <TextInput
-            autoFocus
-            value={query}
-            onChangeText={setQuery}
-            placeholder={placeholder}
-            style={styles.searchInput}
-          />
+          <IosSearchBar value={query} onChangeText={setQuery} placeholder={placeholder} />
         </View>
         <FlatList
           data={filtered}
           keyExtractor={(it) => it.id}
           keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: 14, gap: 8 }}
           renderItem={({ item }) => (
             <TouchableOpacity
+              activeOpacity={0.78}
               onPress={() => {
                 setQuery('');
                 onSelect(item);
               }}
               style={styles.row}
             >
-              <Text style={styles.rowTitle}>{item.title}</Text>
-              {item.subtitle ? <Text style={styles.rowSub}>{item.subtitle}</Text> : null}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowTitle}>{item.title}</Text>
+                {item.subtitle ? <Text style={styles.rowSub}>{item.subtitle}</Text> : null}
+              </View>
+              <Text style={styles.chevron}>›</Text>
             </TouchableOpacity>
           )}
           ListEmptyComponent={
-            <Text style={styles.empty}>No matching items found. Sync masters if offline.</Text>
+            <View style={styles.emptyBox}>
+              <Text style={styles.empty}>No matching items found. Sync masters if offline.</Text>
+            </View>
           }
         />
       </SafeAreaView>
@@ -90,35 +91,44 @@ export function SearchPickerModal({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#ffffff' },
+  container: { flex: 1, backgroundColor: COLORS.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: COLORS.card,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  title: { fontSize: 16, fontWeight: '700', color: COLORS.text },
-  closeBtn: { paddingHorizontal: 10, paddingVertical: 6 },
-  closeText: { color: COLORS.primary, fontWeight: '700', fontSize: 13 },
-  searchWrap: { padding: 12, backgroundColor: COLORS.bg },
-  searchInput: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    backgroundColor: '#ffffff',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
+  title: { fontSize: 17, fontWeight: '800', color: COLORS.text },
+  closeBtn: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  closeText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  searchWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 6,
   },
   row: {
-    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.card,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 14,
     paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+    gap: 10,
   },
-  rowTitle: { fontSize: 14, fontWeight: '600', color: COLORS.text },
+  rowTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
   rowSub: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
-  empty: { padding: 24, textAlign: 'center', color: COLORS.muted, fontSize: 13 },
+  chevron: { fontSize: 18, color: COLORS.mutedLight, fontWeight: '600' },
+  emptyBox: { padding: 28, alignItems: 'center' },
+  empty: { fontSize: 13, color: COLORS.muted, textAlign: 'center' },
 });

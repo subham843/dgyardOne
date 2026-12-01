@@ -1,136 +1,460 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  FlatList,
+  ActivityIndicator,
+  Alert,
   Linking,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { getCachedDealers } from '../lib/offline-db';
-import { pullMastersToCache } from '../lib/sync-engine';
-import { COLORS, commonStyles } from '../lib/theme';
+import {
+  EmptyNotice,
+  IosSearchBar,
+  IosSheetModal,
+  SegmentedControl,
+  StatusPill,
+} from '../components/IosUi';
+import { mobileApiFetch } from '../lib/api';
+import {
+  enqueueOfflineAction,
+  generateClientRequestId,
+  getCachedDealers,
+} from '../lib/offline-db';
+import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
 import type { CachedDealer } from '../lib/types';
 
+type DealerTab = 'directory' | 'form';
+
+interface DealerLedgerRes {
+  dealer?: { shopName: string; name: string };
+  currentBalance?: number;
+  entries?: Array<{
+    date: string;
+    voucherNumber: string;
+    type: string;
+    debit: number;
+    credit: number;
+    balance: number;
+  }>;
+}
+
 export function DealersScreen({
-  onQuickOrder,
-  onQuickCollect,
-  onQuickVisit,
+  online,
+  onNavigateToOrder,
+  onQueueUpdated,
 }: {
-  onQuickOrder: (dealerId: string) => void;
-  onQuickCollect: (dealerId: string) => void;
-  onQuickVisit: (dealerId: string) => void;
+  online: boolean;
+  onNavigateToOrder: (dealerId: string) => void;
+  onQueueUpdated?: () => Promise<void>;
 }) {
+  const [tab, setTab] = useState<DealerTab>('directory');
   const [search, setSearch] = useState('');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
 
-  const loadLocal = useCallback(async (q = search) => {
-    const rows = await getCachedDealers(q);
-    setDealers(rows);
-  }, [search]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [shopName, setShopName] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [gstin, setGstin] = useState('');
+  const [city, setCity] = useState('');
+  const [address, setAddress] = useState('');
+  const [creditLimit, setCreditLimit] = useState('0');
+  const [openingBalance, setOpeningBalance] = useState('0');
+
+  const [ledgerDealer, setLedgerDealer] = useState<CachedDealer | null>(null);
+  const [ledgerData, setLedgerData] = useState<DealerLedgerRes | null>(null);
+  const [loadingLedger, setLoadingLedger] = useState(false);
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const loadDealers = useCallback(async () => {
+    const localRows = await getCachedDealers(search);
+    setDealers(localRows);
+
+    if (!online) return;
+    try {
+      const q = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+      const liveRows = await mobileApiFetch<
+        Array<{
+          id: string;
+          name: string;
+          shopName: string;
+          mobile: string;
+          gstin: string | null;
+          category: string | null;
+          creditLimit: number;
+          outstanding?: number;
+          openingBalance?: number;
+          addresses?: Array<{ city?: string | null }>;
+        }>
+      >(`/dealers${q}`);
+      setDealers(
+        liveRows.map((d) => ({
+          id: d.id,
+          name: d.name,
+          shopName: d.shopName,
+          mobile: d.mobile,
+          gstin: d.gstin,
+          category: d.category,
+          creditLimit: Number(d.creditLimit ?? 0),
+          outstanding: Number(d.outstanding ?? d.openingBalance ?? 0),
+          city: d.addresses?.[0]?.city ?? null,
+        })),
+      );
+    } catch {
+      // keep cached
+    }
+  }, [search, online]);
 
   useEffect(() => {
-    void loadLocal(search);
-  }, [search, loadLocal]);
+    void loadDealers();
+  }, [loadDealers]);
 
-  async function refreshFromCloud() {
-    setRefreshing(true);
+  function resetForm() {
+    setEditingId(null);
+    setName('');
+    setShopName('');
+    setMobile('');
+    setGstin('');
+    setCity('');
+    setAddress('');
+    setCreditLimit('0');
+    setOpeningBalance('0');
+  }
+
+  function startEdit(d: CachedDealer) {
+    setEditingId(d.id);
+    setName(d.name);
+    setShopName(d.shopName);
+    setMobile(d.mobile);
+    setGstin(d.gstin ?? '');
+    setCity(d.city ?? '');
+    setCreditLimit(String(d.creditLimit));
+    setTab('form');
+  }
+
+  async function handleSaveDealer() {
+    setError(null);
+    setSuccess(null);
+    if (!name.trim() || !shopName.trim() || !/^[0-9]{10,15}$/.test(mobile.trim())) {
+      setError('Owner Name, Shop Name, and valid 10-15 digit Mobile are required.');
+      return;
+    }
+
+    const payload = {
+      name: name.trim(),
+      shopName: shopName.trim(),
+      mobile: mobile.trim(),
+      gstin: gstin.trim() || undefined,
+      city: city.trim() || undefined,
+      address: address.trim() || undefined,
+      creditLimit: Number(creditLimit) || 0,
+      ...(editingId ? {} : { openingBalance: Number(openingBalance) || 0 }),
+    };
+
+    setBusy(true);
     try {
-      await pullMastersToCache();
-      await loadLocal(search);
-    } catch {
-      // Ignore if offline
+      if (editingId) {
+        await mobileApiFetch(`/dealers/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        setSuccess(`Dealer "${payload.shopName}" updated.`);
+      } else if (online) {
+        try {
+          await mobileApiFetch('/dealers', { method: 'POST', body: JSON.stringify(payload) });
+          setSuccess(`Dealer "${payload.shopName}" added.`);
+        } catch (err) {
+          await enqueueOfflineAction('CREATE_DEALER', payload, generateClientRequestId('dlr'));
+          await onQueueUpdated?.();
+          setSuccess(
+            `Dealer queued offline (${err instanceof Error ? err.message : 'Network error'}).`,
+          );
+        }
+      } else {
+        await enqueueOfflineAction('CREATE_DEALER', payload, generateClientRequestId('dlr'));
+        await onQueueUpdated?.();
+        setSuccess('Offline mode: Dealer saved to SQLite Sync Queue.');
+      }
+      resetForm();
+      await loadDealers();
+      setTab('directory');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Save failed');
     } finally {
-      setRefreshing(false);
+      setBusy(false);
     }
   }
 
-  return (
-    <View style={commonStyles.screen}>
-      <View style={styles.searchBar}>
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search shop name, contact, or mobile..."
-          style={[commonStyles.input, { flex: 1 }]}
-        />
-        <TouchableOpacity onPress={() => void refreshFromCloud()} style={commonStyles.outlineBtn}>
-          <Text style={commonStyles.outlineBtnText}>{refreshing ? '...' : 'Refresh'}</Text>
-        </TouchableOpacity>
-      </View>
+  async function openLedger(d: CachedDealer) {
+    setLedgerDealer(d);
+    setLedgerData(null);
+    if (!online) return;
+    setLoadingLedger(true);
+    try {
+      const res = await mobileApiFetch<DealerLedgerRes>(`/dealers/${d.id}/ledger`);
+      setLedgerData(res);
+    } catch {
+      // stay gracefully with basic info
+    } finally {
+      setLoadingLedger(false);
+    }
+  }
 
-      <FlatList
-        data={dealers}
-        keyExtractor={(d) => d.id}
-        contentContainerStyle={commonStyles.content}
-        renderItem={({ item }) => (
-          <View style={commonStyles.card}>
-            <View style={styles.rowBetween}>
+  function handleDeleteDealer(d: CachedDealer) {
+    Alert.alert('Delete Dealer', `Remove "${d.shopName}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            try {
+              await mobileApiFetch(`/dealers/${d.id}`, { method: 'DELETE' });
+              setSuccess(`Removed "${d.shopName}".`);
+              await loadDealers();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Delete failed');
+            }
+          })();
+        },
+      },
+    ]);
+  }
+
+  return (
+    <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: 'directory', label: `Dealers (${dealers.length})` },
+          { key: 'form', label: editingId ? 'Edit Dealer' : '+ Add Dealer' },
+        ]}
+      />
+
+      {error ? (
+        <View style={commonStyles.errorBanner}>
+          <Text style={commonStyles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+      {success ? (
+        <View style={commonStyles.successBanner}>
+          <Text style={commonStyles.successText}>{success}</Text>
+        </View>
+      ) : null}
+
+      {tab === 'directory' && (
+        <View style={{ gap: 10 }}>
+          <IosSearchBar
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search shop name, owner, mobile or city..."
+          />
+          {dealers.length === 0 ? (
+            <EmptyNotice title="No dealers found" subtitle="Add a new dealer or sync from cloud." />
+          ) : (
+            dealers.map((d) => (
+              <View key={d.id} style={commonStyles.card}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.shop}>{d.shopName}</Text>
+                    <Text style={styles.sub}>
+                      {d.name} • {d.mobile}
+                      {d.city ? ` • ${d.city}` : ''}
+                    </Text>
+                    {d.gstin ? <Text style={styles.sub}>GSTIN: {d.gstin}</Text> : null}
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <StatusPill
+                      label={`Due ${formatInr(d.outstanding)}`}
+                      tone={d.outstanding > 0 ? 'amber' : 'emerald'}
+                    />
+                    <Text style={styles.limitTxt}>Limit: {formatInr(d.creditLimit)}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.actions}>
+                  <TouchableOpacity
+                    onPress={() => onNavigateToOrder(d.id)}
+                    style={[styles.actBtn, { backgroundColor: COLORS.primarySoft }]}
+                  >
+                    <Text style={[styles.actTxt, { color: COLORS.primary }]}>+ Order</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => void openLedger(d)}
+                    style={[styles.actBtn, { backgroundColor: COLORS.emeraldSoft }]}
+                  >
+                    <Text style={[styles.actTxt, { color: COLORS.emerald }]}>Ledger</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => void Linking.openURL(`tel:${d.mobile}`)}
+                    style={[styles.actBtn, { backgroundColor: '#F1F5F9' }]}
+                  >
+                    <Text style={[styles.actTxt, { color: COLORS.text }]}>Call</Text>
+                  </TouchableOpacity>
+                  {online && (
+                    <TouchableOpacity
+                      onPress={() => startEdit(d)}
+                      style={[styles.actBtn, { backgroundColor: COLORS.amberSoft }]}
+                    >
+                      <Text style={[styles.actTxt, { color: COLORS.amber }]}>Edit</Text>
+                    </TouchableOpacity>
+                  )}
+                  {online && (
+                    <TouchableOpacity
+                      onPress={() => handleDeleteDealer(d)}
+                      style={[styles.actBtn, { backgroundColor: COLORS.roseSoft }]}
+                    >
+                      <Text style={[styles.actTxt, { color: COLORS.rose }]}>Del</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      )}
+
+      {tab === 'form' && (
+        <View style={commonStyles.card}>
+          <Text style={commonStyles.cardTitle}>
+            {editingId ? 'Edit Dealer Profile' : 'Add New Dealer / Customer'}
+          </Text>
+          <View style={{ gap: 10 }}>
+            <View>
+              <Text style={commonStyles.label}>Shop / Firm Name *</Text>
+              <TextInput value={shopName} onChangeText={setShopName} placeholder="Beauty Corner" style={commonStyles.input} />
+            </View>
+            <View>
+              <Text style={commonStyles.label}>Owner / Contact Person *</Text>
+              <TextInput value={name} onChangeText={setName} placeholder="Rajesh Kumar" style={commonStyles.input} />
+            </View>
+            <View style={styles.rowGap}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.shop}>{item.shopName}</Text>
-                <Text style={styles.meta}>
-                  {item.name} • {item.mobile} {item.city ? `• ${item.city}` : ''}
+                <Text style={commonStyles.label}>Mobile *</Text>
+                <TextInput value={mobile} onChangeText={setMobile} keyboardType="phone-pad" placeholder="9876543210" style={commonStyles.input} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={commonStyles.label}>GSTIN</Text>
+                <TextInput value={gstin} onChangeText={setGstin} placeholder="Optional" style={commonStyles.input} />
+              </View>
+            </View>
+            <View style={styles.rowGap}>
+              <View style={{ flex: 1 }}>
+                <Text style={commonStyles.label}>City</Text>
+                <TextInput value={city} onChangeText={setCity} placeholder="Patna" style={commonStyles.input} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={commonStyles.label}>Credit Limit (₹)</Text>
+                <TextInput value={creditLimit} onChangeText={setCreditLimit} keyboardType="numeric" style={commonStyles.input} />
+              </View>
+            </View>
+            {!editingId && (
+              <View>
+                <Text style={commonStyles.label}>Opening Balance (₹)</Text>
+                <TextInput value={openingBalance} onChangeText={setOpeningBalance} keyboardType="numeric" style={commonStyles.input} />
+              </View>
+            )}
+            <View>
+              <Text style={commonStyles.label}>Street Address</Text>
+              <TextInput value={address} onChangeText={setAddress} placeholder="Market street address..." style={commonStyles.input} />
+            </View>
+
+            <View style={styles.rowGap}>
+              {editingId && (
+                <TouchableOpacity onPress={resetForm} style={[commonStyles.outlineBtn, { flex: 1 }]}>
+                  <Text style={commonStyles.outlineBtnText}>Cancel</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                onPress={() => void handleSaveDealer()}
+                disabled={busy}
+                style={[commonStyles.primaryBtn, { flex: 2 }]}
+              >
+                {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={commonStyles.primaryBtnText}>{editingId ? 'Update Dealer' : 'Save Dealer'}</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
+
+      <IosSheetModal
+        visible={ledgerDealer !== null}
+        title={ledgerDealer?.shopName || 'Dealer Ledger'}
+        subtitle={`Outstanding: ${formatInr(ledgerData?.currentBalance ?? ledgerDealer?.outstanding)}`}
+        onClose={() => setLedgerDealer(null)}
+      >
+        {loadingLedger ? (
+          <ActivityIndicator color={COLORS.primary} />
+        ) : !ledgerData?.entries?.length ? (
+          <EmptyNotice
+            title="No ledger entries loaded"
+            subtitle={online ? 'No transactions recorded yet.' : 'Connect online to fetch full running ledger.'}
+          />
+        ) : (
+          ledgerData.entries.map((entry, idx) => (
+            <View key={idx} style={styles.ledgerRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.ledgerVch}>
+                  {entry.voucherNumber} ({entry.type})
                 </Text>
+                <Text style={styles.sub}>{formatShortDate(entry.date)}</Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
-                <Text style={styles.due}>₹{item.outstanding.toFixed(0)}</Text>
-                <Text style={styles.dueLbl}>Outstanding</Text>
+                <Text
+                  style={{
+                    fontWeight: '800',
+                    color: entry.debit > 0 ? COLORS.rose : COLORS.emerald,
+                    fontSize: 13,
+                  }}
+                >
+                  {entry.debit > 0 ? `+${formatInr(entry.debit)}` : `-${formatInr(entry.credit)}`}
+                </Text>
+                <Text style={styles.sub}>Bal: {formatInr(entry.balance)}</Text>
               </View>
             </View>
-
-            <View style={styles.actions}>
-              <TouchableOpacity
-                onPress={() => void Linking.openURL(`tel:${item.mobile}`)}
-                style={styles.pill}
-              >
-                <Text style={styles.pillText}>Call</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => onQuickOrder(item.id)} style={styles.pill}>
-                <Text style={styles.pillText}>Order</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => onQuickCollect(item.id)} style={styles.pill}>
-                <Text style={styles.pillText}>Collect</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => onQuickVisit(item.id)} style={styles.pill}>
-                <Text style={styles.pillText}>Visit</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+          ))
         )}
-        ListEmptyComponent={
-          <View style={commonStyles.card}>
-            <Text style={{ color: COLORS.muted, fontSize: 13 }}>
-              No cached dealers found. Tap Refresh when online.
-            </Text>
-          </View>
-        }
-      />
-    </View>
+      </IosSheetModal>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  searchBar: {
-    flexDirection: 'row',
-    gap: 8,
-    padding: 12,
-    backgroundColor: '#ffffff',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
+  rowGap: { flexDirection: 'row', gap: 10 },
   shop: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  meta: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
-  due: { fontSize: 15, fontWeight: '800', color: COLORS.amber },
-  dueLbl: { fontSize: 10, color: COLORS.muted },
-  actions: { flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' },
-  pill: {
-    backgroundColor: COLORS.primarySoft,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
+  sub: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  limitTxt: { fontSize: 10, color: COLORS.muted },
+  actions: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  pillText: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
+  actBtn: {
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  actTxt: { fontSize: 11, fontWeight: '700' },
+  ledgerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.card,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 12,
+  },
+  ledgerVch: { fontSize: 13, fontWeight: '700', color: COLORS.text },
 });

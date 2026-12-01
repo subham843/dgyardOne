@@ -14,6 +14,27 @@ export interface MobileSessionUser {
   permissions: PermissionCode[];
 }
 
+export interface MobileBusinessProfile {
+  id?: string;
+  name: string;
+  legalName?: string | null;
+  tagline?: string | null;
+  gstin?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pinCode?: string | null;
+  logoDataUrl?: string | null;
+  invoicePageSize?: string | null;
+  invoiceFooterNote?: string | null;
+  enableBatchNumber?: boolean;
+  enableMfgDate?: boolean;
+  enableExpiryDate?: boolean;
+  allowNegativeStock?: boolean;
+}
+
 export interface CachedDealer {
   id: string;
   name: string;
@@ -31,6 +52,9 @@ export interface CachedProduct {
   name: string;
   sku: string;
   barcode: string | null;
+  hsnCode?: string | null;
+  purchasePrice?: number;
+  mrp?: number;
   dealerPrice: number;
   sellingPrice: number;
   taxPercent: number;
@@ -62,7 +86,12 @@ export interface CachedInvoice {
 }
 
 export type SyncActionType =
+  | 'CREATE_DEALER'
+  | 'CREATE_SUPPLIER'
+  | 'CREATE_PRODUCT'
   | 'CREATE_ORDER'
+  | 'CREATE_SALES_INVOICE'
+  | 'CREATE_PURCHASE_BILL'
   | 'CREATE_COLLECTION'
   | 'START_VISIT'
   | 'END_VISIT'
@@ -84,3 +113,25 @@ export interface SyncSettings {
   autoSync: boolean;
   lastSyncAt: string | null;
 }
+
+export type MobileModuleKey =
+  | 'home'
+  | 'sales'
+  | 'products'
+  | 'orders'
+  | 'apps'
+  | 'purchases'
+  | 'inventory'
+  | 'dealers'
+  | 'suppliers'
+  | 'collections'
+  | 'deliveries'
+  | 'visits'
+  | 'attendance'
+  | 'expenses'
+  | 'accounts'
+  | 'reports'
+  | 'staff'
+  | 'tracking'
+  | 'notifications'
+  | 'settings';

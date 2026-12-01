@@ -8,106 +8,265 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { ORDER_SOURCES, calculateLineTotals, type OrderSource } from '@dgyard/shared';
+import { calculateLineTotals } from '@dgyard/shared';
+import {
+  EmptyNotice,
+  IosSearchBar,
+  SegmentedControl,
+  StatusPill,
+} from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { mobileApiFetch } from '../lib/api';
+import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
 import {
   enqueueOfflineAction,
   generateClientRequestId,
   getCachedDealers,
+  getCachedOrders,
   getCachedProducts,
 } from '../lib/offline-db';
-import { isDeviceOnline } from '../lib/sync-engine';
-import { COLORS, commonStyles } from '../lib/theme';
+import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
 import type { CachedDealer, CachedProduct } from '../lib/types';
 
-interface OrderCartLine {
+type OrderTab = 'book' | 'list';
+
+interface CartLine {
   productId: string;
   quantity: string;
   freeQuantity: string;
   discountPercent: string;
 }
 
-interface RemoteOrderRow {
+interface OrderRegisterRow {
   id: string;
   orderNumber: string;
-  orderSource: string;
-  status: string;
   orderDate: string;
+  status: string;
+  totalQuantity: number;
   totalAmount: number;
-  dealer: { shopName: string };
+  remarks: string | null;
+  dealer: { id: string; shopName: string; name: string };
 }
 
 export function OrdersScreen({
-  preselectedDealerId,
-  onClearPreselect,
+  online,
+  preselectDealerId,
   onQueueUpdated,
+  onClearPreselect,
 }: {
-  preselectedDealerId?: string | null;
-  onClearPreselect?: () => void;
+  online: boolean;
+  preselectDealerId?: string | null;
   onQueueUpdated: () => Promise<void>;
+  onClearPreselect?: () => void;
 }) {
-  const [subTab, setSubTab] = useState<'book' | 'history'>('book');
+  const [tab, setTab] = useState<OrderTab>('book');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
-  const [recentOrders, setRecentOrders] = useState<RemoteOrderRow[]>([]);
+  const [orders, setOrders] = useState<OrderRegisterRow[]>([]);
+  const [search, setSearch] = useState('');
 
-  const [dealerId, setDealerId] = useState('');
-  const [orderSource, setOrderSource] = useState<OrderSource>('MARKET_VISIT');
+  const [dealerId, setDealerId] = useState(preselectDealerId ?? '');
   const [remarks, setRemarks] = useState('');
-  const [cart, setCart] = useState<OrderCartLine[]>([
+  const [cart, setCart] = useState<CartLine[]>([
     { productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' },
   ]);
 
-  const [pickerMode, setPickerMode] = useState<
-    { type: 'dealer' } | { type: 'product'; rowIdx: number } | null
-  >(null);
+  const [dealerPickerOpen, setDealerPickerOpen] = useState(false);
+  const [productPickerIdx, setProductPickerIdx] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const loadLocalMasters = useCallback(async () => {
-    const [d, p] = await Promise.all([getCachedDealers(), getCachedProducts()]);
+  const loadData = useCallback(async () => {
+    const [d, p, cachedOrds] = await Promise.all([
+      getCachedDealers(),
+      getCachedProducts(),
+      getCachedOrders(),
+    ]);
     setDealers(d);
     setProducts(p);
-  }, []);
 
-  const loadRecentOrders = useCallback(async () => {
-    try {
-      const online = await isDeviceOnline();
-      if (!online) return;
-      const res = await mobileApiFetch<{ orders: RemoteOrderRow[] }>('/orders');
-      setRecentOrders(res.orders);
-    } catch {
-      // Ignore when offline
+    if (online) {
+      try {
+        const res = await mobileApiFetch<{ orders: OrderRegisterRow[] }>('/orders');
+        setOrders(res.orders || []);
+        return;
+      } catch {
+        // Fallback smoothly to cached SQLite orders
+      }
     }
-  }, []);
+    setOrders(
+      cachedOrds.map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        orderDate: o.orderDate,
+        status: o.status,
+        totalQuantity: o.totalQuantity,
+        totalAmount: o.totalAmount,
+        remarks: null,
+        dealer: { id: o.dealerId, shopName: o.dealerName, name: o.dealerName },
+      })),
+    );
+  }, [online]);
 
   useEffect(() => {
-    void loadLocalMasters();
-  }, [loadLocalMasters]);
+    void loadData();
+  }, [loadData]);
 
   useEffect(() => {
-    if (preselectedDealerId) {
-      setDealerId(preselectedDealerId);
-      setSubTab('book');
+    if (preselectDealerId) {
+      setDealerId(preselectDealerId);
+      setTab('book');
       onClearPreselect?.();
     }
-  }, [preselectedDealerId, onClearPreselect]);
+  }, [preselectDealerId, onClearPreselect]);
 
-  useEffect(() => {
-    if (subTab === 'history') {
-      void loadRecentOrders();
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const selectedDealer = dealers.find((d) => d.id === dealerId);
+
+  const estimate = useMemo(() => {
+    let total = 0;
+    for (const row of cart) {
+      const prod = productMap.get(row.productId);
+      const qty = Number(row.quantity) || 0;
+      if (!prod || qty <= 0) continue;
+      const calc = calculateLineTotals({
+        unitPrice: prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice,
+        quantity: qty,
+        discountPercent: Number(row.discountPercent) || 0,
+        taxPercent: prod.taxPercent || 0,
+        isGstApplicable: true,
+      });
+      total += calc.netAmount;
     }
-  }, [subTab, loadRecentOrders]);
+    return total;
+  }, [cart, productMap]);
+
+  async function handleBarcodeScan() {
+    setScanning(true);
+    setError(null);
+    try {
+      const code = await scanBarcodeFromCamera();
+      if (!code) {
+        setError('No barcode detected.');
+        return;
+      }
+      const matched = products.find(
+        (p) => p.barcode === code || p.sku.toLowerCase() === code.toLowerCase(),
+      );
+      if (!matched) {
+        setError(`Barcode "${code}" not matched in product catalog.`);
+        return;
+      }
+      setCart((prev) => {
+        const idx = prev.findIndex((r) => !r.productId);
+        if (idx >= 0) {
+          return prev.map((r, i) => (i === idx ? { ...r, productId: matched.id } : r));
+        }
+        return [
+          ...prev,
+          { productId: matched.id, quantity: '1', freeQuantity: '0', discountPercent: '0' },
+        ];
+      });
+      setSuccess(`Added ${matched.name} (${code})`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Barcode scan failed');
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  async function handleSubmitOrder() {
+    setError(null);
+    setSuccess(null);
+    if (!dealerId) {
+      setError('Select a dealer first.');
+      return;
+    }
+    const items = cart
+      .filter((r) => r.productId && (Number(r.quantity) || 0) > 0)
+      .map((r) => ({
+        productId: r.productId,
+        quantity: Number(r.quantity),
+        freeQuantity: Number(r.freeQuantity) || 0,
+        discountPercent: Number(r.discountPercent) || 0,
+      }));
+    if (items.length === 0) {
+      setError('Add at least one product to order.');
+      return;
+    }
+
+    setSubmitting(true);
+    const clientRequestId = generateClientRequestId('ord');
+    const payload = {
+      dealerId,
+      orderSource: 'SALES_REP',
+      remarks: remarks.trim() || undefined,
+      items,
+      clientRequestId,
+    };
+
+    try {
+      if (online) {
+        try {
+          const created = await mobileApiFetch<{ orderNumber: string }>('/orders', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          setSuccess(`Order ${created.orderNumber} booked online.`);
+          setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
+          setRemarks('');
+          await loadData();
+          setTab('list');
+          return;
+        } catch (err) {
+          await enqueueOfflineAction('CREATE_ORDER', payload, clientRequestId);
+          setSuccess(
+            `Saved offline (${err instanceof Error ? err.message : 'Network slow'}). Auto-syncs when online.`,
+          );
+        }
+      } else {
+        await enqueueOfflineAction('CREATE_ORDER', payload, clientRequestId);
+        setSuccess('Device offline: Order saved locally in Sync Queue.');
+      }
+      setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
+      setRemarks('');
+      await onQueueUpdated();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleOrderStatus(orderId: string, status: 'APPROVED' | 'REJECTED') {
+    setError(null);
+    try {
+      await mobileApiFetch(`/orders/${orderId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setSuccess(`Order updated to ${status}.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update order status');
+    }
+  }
+
+  const filteredOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return orders;
+    return orders.filter((o) =>
+      `${o.orderNumber} ${o.dealer.shopName}`.toLowerCase().includes(q),
+    );
+  }, [orders, search]);
 
   const dealerItems: PickerItem[] = useMemo(
     () =>
       dealers.map((d) => ({
         id: d.id,
         title: d.shopName,
-        subtitle: `${d.mobile} • Due ₹${d.outstanding.toFixed(0)}`,
-        keywords: `${d.name} ${d.city ?? ''}`,
+        subtitle: `${d.name} • ${d.mobile} • Due: ${formatInr(d.outstanding)}`,
+        keywords: d.city ?? '',
       })),
     [dealers],
   );
@@ -117,402 +276,315 @@ export function OrdersScreen({
       products.map((p) => ({
         id: p.id,
         title: p.name,
-        subtitle: `Stk ${p.currentStock} • ₹${(p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice).toFixed(0)} • ${p.sku}`,
+        subtitle: `${p.sku} • Rate: ${formatInr(p.dealerPrice)} • Stk: ${p.currentStock}`,
         keywords: `${p.barcode ?? ''} ${p.brandName ?? ''}`,
       })),
     [products],
   );
 
-  const selectedDealer = dealers.find((d) => d.id === dealerId) ?? null;
-
-  const totals = useMemo(
-    () =>
-      cart.reduce(
-        (acc, line) => {
-          const prod = products.find((p) => p.id === line.productId);
-          const qty = Math.max(0, Number(line.quantity) || 0);
-          if (!prod || qty <= 0) return acc;
-          const rate = prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice;
-          const calc = calculateLineTotals({
-            quantity: qty,
-            unitPrice: rate,
-            discountPercent: Math.min(100, Math.max(0, Number(line.discountPercent) || 0)),
-            taxPercent: prod.taxPercent,
-            isGstApplicable: true,
-          });
-          return {
-            gross: acc.gross + calc.grossAmount,
-            tax: acc.tax + calc.taxAmount,
-            net: acc.net + calc.netAmount,
-          };
-        },
-        { gross: 0, tax: 0, net: 0 },
-      ),
-    [cart, products],
-  );
-
-  async function submitOrder() {
-    setError(null);
-    setSuccess(null);
-    const validItems = cart
-      .filter((l) => l.productId && Number(l.quantity) > 0)
-      .map((l) => ({
-        productId: l.productId,
-        quantity: Math.max(1, Math.floor(Number(l.quantity) || 1)),
-        freeQuantity: Math.max(0, Math.floor(Number(l.freeQuantity) || 0)),
-        discountPercent: Math.min(100, Math.max(0, Number(l.discountPercent) || 0)),
-      }));
-
-    if (!dealerId) {
-      setError('Select a Dealer first.');
-      return;
-    }
-    if (validItems.length === 0) {
-      setError('Add at least one product with Qty > 0.');
-      return;
-    }
-
-    setSubmitting(true);
-    const clientRequestId = generateClientRequestId('ord');
-    const payload = {
-      dealerId,
-      orderSource,
-      status: 'SUBMITTED',
-      remarks: remarks.trim() || undefined,
-      clientRequestId,
-      items: validItems,
-    };
-
-    try {
-      const online = await isDeviceOnline();
-      if (online) {
-        try {
-          const res = await mobileApiFetch<{ orderNumber: string }>('/orders', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-          setSuccess(`Order ${res.orderNumber} submitted to cloud!`);
-        } catch (err) {
-          // Network/timeout fallback -> queue locally so field rep never loses data
-          await enqueueOfflineAction('CREATE_ORDER', payload, clientRequestId);
-          setSuccess(
-            `Saved to Offline Queue (${err instanceof Error ? err.message : 'Network slow'}). Will auto-sync when online.`,
-          );
-        }
-      } else {
-        await enqueueOfflineAction('CREATE_ORDER', payload, clientRequestId);
-        setSuccess('Device offline: Order saved locally in Sync Queue.');
-      }
-
-      setCart([{ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' }]);
-      setRemarks('');
-      await onQueueUpdated();
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   return (
-    <View style={commonStyles.screen}>
-      <View style={styles.subTabs}>
-        <TouchableOpacity
-          onPress={() => setSubTab('book')}
-          style={[styles.subTabBtn, subTab === 'book' && styles.subTabActive]}
-        >
-          <Text style={[styles.subTabText, subTab === 'book' && styles.subTabTextActive]}>
-            + Book Order
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={() => setSubTab('history')}
-          style={[styles.subTabBtn, subTab === 'history' && styles.subTabActive]}
-        >
-          <Text style={[styles.subTabText, subTab === 'history' && styles.subTabTextActive]}>
-            Recent Orders
-          </Text>
-        </TouchableOpacity>
-      </View>
+    <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: 'book', label: '+ Book Order' },
+          { key: 'list', label: `Orders Register (${orders.length})` },
+        ]}
+      />
 
-      {subTab === 'book' ? (
-        <ScrollView contentContainerStyle={commonStyles.content} keyboardShouldPersistTaps="handled">
-          {error ? (
-            <View style={commonStyles.errorBanner}>
-              <Text style={commonStyles.errorText}>{error}</Text>
-            </View>
-          ) : null}
-          {success ? (
-            <View style={commonStyles.successBanner}>
-              <Text style={commonStyles.successText}>{success}</Text>
-            </View>
-          ) : null}
+      {error ? (
+        <View style={commonStyles.errorBanner}>
+          <Text style={commonStyles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+      {success ? (
+        <View style={commonStyles.successBanner}>
+          <Text style={commonStyles.successText}>{success}</Text>
+        </View>
+      ) : null}
 
-          <View style={commonStyles.card}>
-            <Text style={commonStyles.label}>Dealer / Shop *</Text>
+      {tab === 'book' && (
+        <View style={commonStyles.card}>
+          <View style={styles.rowBetween}>
+            <Text style={commonStyles.cardTitle}>Book Sales Order</Text>
             <TouchableOpacity
-              onPress={() => setPickerMode({ type: 'dealer' })}
-              style={styles.pickerBtn}
+              onPress={() => void handleBarcodeScan()}
+              disabled={scanning}
+              style={styles.scanChip}
             >
-              <Text style={selectedDealer ? styles.pickerValue : styles.pickerPlaceholder}>
-                {selectedDealer
-                  ? `${selectedDealer.shopName} (Due ₹${selectedDealer.outstanding.toFixed(0)})`
-                  : 'Tap to search Dealer...'}
-              </Text>
+              <Text style={styles.scanTxt}>{scanning ? 'Scanning...' : 'Scan SKU'}</Text>
             </TouchableOpacity>
-
-            <Text style={[commonStyles.label, { marginTop: 12 }]}>Order Source</Text>
-            <View style={styles.sourceRow}>
-              {ORDER_SOURCES.map((src) => (
-                <TouchableOpacity
-                  key={src}
-                  onPress={() => setOrderSource(src)}
-                  style={[styles.chip, orderSource === src && styles.chipActive]}
-                >
-                  <Text style={[styles.chipText, orderSource === src && styles.chipTextActive]}>
-                    {src.replace('_', ' ')}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
           </View>
 
-          <View style={commonStyles.card}>
-            <View style={styles.rowBetween}>
-              <Text style={commonStyles.cardTitle}>Order Items</Text>
-              <TouchableOpacity
-                onPress={() =>
-                  setCart((prev) => [
-                    ...prev,
-                    { productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' },
-                  ])
-                }
-              >
-                <Text style={styles.addLink}>+ Add Item</Text>
-              </TouchableOpacity>
-            </View>
+          <Text style={commonStyles.label}>Dealer / Shop *</Text>
+          <TouchableOpacity
+            onPress={() => setDealerPickerOpen(true)}
+            style={[commonStyles.input, { marginBottom: 12 }]}
+          >
+            <Text style={{ color: selectedDealer ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
+              {selectedDealer
+                ? `${selectedDealer.shopName} (Due: ${formatInr(selectedDealer.outstanding)})`
+                : 'Select Dealer...'}
+            </Text>
+          </TouchableOpacity>
 
-            {cart.map((line, idx) => {
-              const prod = products.find((p) => p.id === line.productId);
-              return (
-                <View key={idx} style={styles.lineBox}>
-                  <View style={styles.rowBetween}>
+          <Text style={commonStyles.label}>Order Cart Items</Text>
+          {cart.map((row, idx) => {
+            const p = productMap.get(row.productId);
+            return (
+              <View key={idx} style={styles.lineBox}>
+                <View style={styles.rowBetween}>
+                  <TouchableOpacity
+                    onPress={() => setProductPickerIdx(idx)}
+                    style={[commonStyles.input, { flex: 1 }]}
+                  >
+                    <Text style={{ color: p ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
+                      {p ? `${p.name} (${formatInr(p.dealerPrice)})` : `Select Product #${idx + 1}...`}
+                    </Text>
+                  </TouchableOpacity>
+                  {cart.length > 1 && (
                     <TouchableOpacity
-                      onPress={() => setPickerMode({ type: 'product', rowIdx: idx })}
-                      style={[styles.pickerBtn, { flex: 1 }]}
+                      onPress={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
+                      style={styles.rmBtn}
                     >
-                      <Text style={prod ? styles.pickerValue : styles.pickerPlaceholder}>
-                        {prod
-                          ? `${prod.name} (₹${(prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice).toFixed(0)})`
-                          : `Select Product #${idx + 1}...`}
+                      <Text style={styles.rmTxt}>✕</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                <View style={styles.qtyRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Qty</Text>
+                    <TextInput
+                      value={row.quantity}
+                      onChangeText={(v) =>
+                        setCart((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: v } : r)))
+                      }
+                      keyboardType="numeric"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Free</Text>
+                    <TextInput
+                      value={row.freeQuantity}
+                      onChangeText={(v) =>
+                        setCart((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, freeQuantity: v } : r)),
+                        )
+                      }
+                      keyboardType="numeric"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Disc %</Text>
+                    <TextInput
+                      value={row.discountPercent}
+                      onChangeText={(v) =>
+                        setCart((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, discountPercent: v } : r)),
+                        )
+                      }
+                      keyboardType="numeric"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                </View>
+              </View>
+            );
+          })}
+
+          <TouchableOpacity
+            onPress={() =>
+              setCart((prev) => [
+                ...prev,
+                { productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' },
+              ])
+            }
+            style={[commonStyles.outlineBtn, { marginTop: 8 }]}
+          >
+            <Text style={commonStyles.outlineBtnText}>+ Add Another Item</Text>
+          </TouchableOpacity>
+
+          <Text style={[commonStyles.label, { marginTop: 12 }]}>Remarks (Optional)</Text>
+          <TextInput
+            value={remarks}
+            onChangeText={setRemarks}
+            placeholder="Delivery instruction / scheme note..."
+            style={commonStyles.input}
+          />
+
+          <View style={styles.totalBar}>
+            <Text style={styles.totalLbl}>Estimated Order Value (incl. GST)</Text>
+            <Text style={styles.totalVal}>{formatInr(estimate)}</Text>
+          </View>
+
+          <TouchableOpacity
+            onPress={() => void handleSubmitOrder()}
+            disabled={submitting}
+            style={[commonStyles.primaryBtn, { marginTop: 12 }]}
+          >
+            {submitting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={commonStyles.primaryBtnText}>
+                {online ? 'Submit Sales Order' : 'Save Order Offline'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {tab === 'list' && (
+        <View style={{ gap: 10 }}>
+          <IosSearchBar
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search order number or dealer..."
+          />
+          {filteredOrders.length === 0 ? (
+            <EmptyNotice title="No sales orders found" />
+          ) : (
+            filteredOrders.map((ord) => (
+              <View key={ord.id} style={commonStyles.card}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.ordNo}>{ord.orderNumber}</Text>
+                    <Text style={styles.shopName}>{ord.dealer.shopName}</Text>
+                    <Text style={styles.metaTxt}>
+                      {formatShortDate(ord.orderDate)} • {ord.totalQuantity} units
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <Text style={styles.amtTxt}>{formatInr(ord.totalAmount)}</Text>
+                    <StatusPill
+                      label={ord.status}
+                      tone={
+                        ord.status === 'APPROVED' || ord.status === 'BILLED'
+                          ? 'emerald'
+                          : ord.status === 'REJECTED'
+                            ? 'rose'
+                            : 'amber'
+                      }
+                    />
+                  </View>
+                </View>
+
+                {online && ord.status === 'PENDING' && (
+                  <View style={styles.actRow}>
+                    <TouchableOpacity
+                      onPress={() => void handleOrderStatus(ord.id, 'APPROVED')}
+                      style={[styles.actChip, { backgroundColor: COLORS.emeraldSoft }]}
+                    >
+                      <Text style={{ color: COLORS.emerald, fontWeight: '700', fontSize: 12 }}>
+                        Approve Order
                       </Text>
                     </TouchableOpacity>
-                    {cart.length > 1 ? (
-                      <TouchableOpacity
-                        onPress={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
-                        style={{ paddingHorizontal: 8 }}
-                      >
-                        <Text style={{ color: COLORS.rose, fontWeight: '700', fontSize: 16 }}>×</Text>
-                      </TouchableOpacity>
-                    ) : null}
+                    <TouchableOpacity
+                      onPress={() => void handleOrderStatus(ord.id, 'REJECTED')}
+                      style={[styles.actChip, { backgroundColor: COLORS.roseSoft }]}
+                    >
+                      <Text style={{ color: COLORS.rose, fontWeight: '700', fontSize: 12 }}>
+                        Reject
+                      </Text>
+                    </TouchableOpacity>
                   </View>
-
-                  <View style={styles.qtyRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={commonStyles.label}>Qty</Text>
-                      <TextInput
-                        keyboardType="numeric"
-                        value={line.quantity}
-                        onChangeText={(val) =>
-                          setCart((prev) => {
-                            const copy = [...prev];
-                            copy[idx] = { ...copy[idx], quantity: val };
-                            return copy;
-                          })
-                        }
-                        style={commonStyles.input}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={commonStyles.label}>Free</Text>
-                      <TextInput
-                        keyboardType="numeric"
-                        value={line.freeQuantity}
-                        onChangeText={(val) =>
-                          setCart((prev) => {
-                            const copy = [...prev];
-                            copy[idx] = { ...copy[idx], freeQuantity: val };
-                            return copy;
-                          })
-                        }
-                        style={commonStyles.input}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={commonStyles.label}>Disc %</Text>
-                      <TextInput
-                        keyboardType="numeric"
-                        value={line.discountPercent}
-                        onChangeText={(val) =>
-                          setCart((prev) => {
-                            const copy = [...prev];
-                            copy[idx] = { ...copy[idx], discountPercent: val };
-                            return copy;
-                          })
-                        }
-                        style={commonStyles.input}
-                      />
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
-
-            <Text style={[commonStyles.label, { marginTop: 10 }]}>Remarks</Text>
-            <TextInput
-              value={remarks}
-              onChangeText={setRemarks}
-              placeholder="Delivery instructions or scheme note..."
-              style={commonStyles.input}
-            />
-
-            <View style={styles.totalBar}>
-              <Text style={styles.totalSub}>GST: ₹{totals.tax.toFixed(2)}</Text>
-              <Text style={styles.totalMain}>Net Total: ₹{totals.net.toFixed(2)}</Text>
-            </View>
-
-            <TouchableOpacity
-              onPress={() => void submitOrder()}
-              disabled={submitting}
-              style={[commonStyles.primaryBtn, { marginTop: 12, opacity: submitting ? 0.6 : 1 }]}
-            >
-              {submitting ? (
-                <ActivityIndicator color="#ffffff" />
-              ) : (
-                <Text style={commonStyles.primaryBtnText}>Submit Order</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
-      ) : (
-        <ScrollView contentContainerStyle={commonStyles.content}>
-          {recentOrders.length === 0 ? (
-            <View style={commonStyles.card}>
-              <Text style={{ color: COLORS.muted, fontSize: 13 }}>
-                No online orders fetched yet (or device is offline).
-              </Text>
-            </View>
-          ) : (
-            recentOrders.map((o) => (
-              <View key={o.id} style={commonStyles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={{ fontWeight: '700', color: COLORS.text }}>{o.orderNumber}</Text>
-                  <Text style={styles.badge}>{o.status}</Text>
-                </View>
-                <Text style={{ fontSize: 13, color: COLORS.text, marginTop: 4 }}>
-                  {o.dealer.shopName}
-                </Text>
-                <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                  <Text style={{ fontSize: 11, color: COLORS.muted }}>
-                    {o.orderSource} • {new Date(o.orderDate).toLocaleDateString('en-IN')}
-                  </Text>
-                  <Text style={{ fontWeight: '800', color: COLORS.primary }}>
-                    ₹{o.totalAmount.toFixed(2)}
-                  </Text>
-                </View>
+                )}
               </View>
             ))
           )}
-        </ScrollView>
+        </View>
       )}
 
       <SearchPickerModal
-        visible={pickerMode !== null}
-        title={pickerMode?.type === 'dealer' ? 'Select Dealer' : 'Select Product'}
-        placeholder={
-          pickerMode?.type === 'dealer'
-            ? 'Search shop name, dealer, or mobile...'
-            : 'Search product name, SKU, or barcode...'
-        }
-        items={pickerMode?.type === 'dealer' ? dealerItems : productItems}
-        onClose={() => setPickerMode(null)}
+        visible={dealerPickerOpen}
+        title="Select Dealer"
+        placeholder="Search shop, owner or city..."
+        items={dealerItems}
+        onClose={() => setDealerPickerOpen(false)}
         onSelect={(item) => {
-          if (pickerMode?.type === 'dealer') {
-            setDealerId(item.id);
-          } else if (pickerMode?.type === 'product') {
-            const idx = pickerMode.rowIdx;
-            setCart((prev) => {
-              const copy = [...prev];
-              if (copy[idx]) copy[idx] = { ...copy[idx], productId: item.id };
-              return copy;
-            });
-          }
-          setPickerMode(null);
+          setDealerId(item.id);
+          setDealerPickerOpen(false);
         }}
       />
-    </View>
+
+      <SearchPickerModal
+        visible={productPickerIdx !== null}
+        title="Select Product"
+        placeholder="Search product, SKU or barcode..."
+        items={productItems}
+        onClose={() => setProductPickerIdx(null)}
+        onSelect={(item) => {
+          if (productPickerIdx !== null) {
+            setCart((prev) =>
+              prev.map((r, i) => (i === productPickerIdx ? { ...r, productId: item.id } : r)),
+            );
+          }
+          setProductPickerIdx(null);
+        }}
+      />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  subTabs: {
-    flexDirection: 'row',
-    backgroundColor: '#ffffff',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  scanChip: {
+    backgroundColor: COLORS.violetSoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-  subTabBtn: { flex: 1, paddingVertical: 11, alignItems: 'center' },
-  subTabActive: { borderBottomWidth: 2, borderBottomColor: COLORS.primary },
-  subTabText: { fontSize: 13, fontWeight: '600', color: COLORS.muted },
-  subTabTextActive: { color: COLORS.primary },
-  pickerBtn: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    backgroundColor: '#ffffff',
-  },
-  pickerValue: { fontSize: 13, fontWeight: '600', color: COLORS.text },
-  pickerPlaceholder: { fontSize: 13, color: COLORS.muted },
-  sourceRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  chip: {
+  scanTxt: { color: COLORS.violet, fontSize: 11, fontWeight: '800' },
+  lineBox: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.bg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: COLORS.bg,
-  },
-  chipActive: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
-  chipText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
-  chipTextActive: { color: COLORS.primary },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  addLink: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
-  lineBox: {
-    borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
-    paddingTop: 10,
-    marginTop: 8,
     gap: 8,
   },
+  rmBtn: {
+    width: 34,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: COLORS.roseSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rmTxt: { color: COLORS.rose, fontWeight: '800' },
   qtyRow: { flexDirection: 'row', gap: 8 },
+  miniLbl: { fontSize: 10, fontWeight: '700', color: COLORS.muted, marginBottom: 3 },
   totalBar: {
-    marginTop: 14,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.primarySoft,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  totalSub: { fontSize: 12, color: COLORS.muted },
-  totalMain: { fontSize: 16, fontWeight: '800', color: COLORS.text },
-  badge: {
-    backgroundColor: COLORS.primarySoft,
-    color: COLORS.primary,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: '700',
+  totalLbl: { fontSize: 12, fontWeight: '700', color: COLORS.primaryDark },
+  totalVal: { fontSize: 16, fontWeight: '800', color: COLORS.primary },
+  ordNo: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
+  shopName: { fontSize: 15, fontWeight: '700', color: COLORS.text, marginTop: 2 },
+  metaTxt: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  amtTxt: { fontSize: 15, fontWeight: '800', color: COLORS.text },
+  actRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  actChip: {
+    flex: 1,
+    borderRadius: RADIUS.md,
+    paddingVertical: 8,
+    alignItems: 'center',
   },
 });

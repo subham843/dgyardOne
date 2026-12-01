@@ -4,6 +4,7 @@ import type {
   CachedInvoice,
   CachedOrder,
   CachedProduct,
+  MobileBusinessProfile,
   MobileSessionUser,
   SyncActionType,
   SyncQueueRow,
@@ -568,4 +569,25 @@ export async function setLastSyncTimestamp(iso: string): Promise<void> {
     `INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('lastSyncAt', ?)`,
     [iso],
   );
+}
+
+export async function saveCachedBusinessProfile(profile: MobileBusinessProfile): Promise<void> {
+  const db = await getOfflineDb();
+  await db.runAsync(
+    `INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('businessProfile', ?)`,
+    [JSON.stringify(profile)],
+  );
+}
+
+export async function getCachedBusinessProfile(): Promise<MobileBusinessProfile | null> {
+  const db = await getOfflineDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    `SELECT value FROM sync_meta WHERE key = 'businessProfile'`,
+  );
+  if (!row?.value) return null;
+  try {
+    return JSON.parse(row.value) as MobileBusinessProfile;
+  } catch {
+    return null;
+  }
 }

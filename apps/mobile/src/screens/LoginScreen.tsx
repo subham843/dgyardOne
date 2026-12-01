@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,18 +12,16 @@ import {
 } from 'react-native';
 import {
   OFFLINE_MOBILE_TOKEN,
-  getApiBaseUrl,
   isMobileNetworkError,
   mobileApiFetch,
   saveStoredSession,
-  setApiBaseUrl,
 } from '../lib/api';
 import {
   saveOfflineAuthVerifier,
   verifyOfflineAuthVerifier,
 } from '../lib/offline-db';
 import { pullMastersToCache } from '../lib/sync-engine';
-import { COLORS, commonStyles } from '../lib/theme';
+import { COLORS, RADIUS, SHADOWS, commonStyles } from '../lib/theme';
 import type { MobileSessionUser } from '../lib/types';
 
 export function LoginScreen({
@@ -33,26 +31,18 @@ export function LoginScreen({
 }) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [apiUrl, setApiUrl] = useState('');
-  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    void getApiBaseUrl().then(setApiUrl);
-  }, []);
-
   async function handleLogin() {
     if (!identifier.trim() || !password) {
-      setError('Enter registered mobile/email and password.');
+      setError('Enter your registered mobile number or email and password.');
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      if (apiUrl.trim()) {
-        await setApiBaseUrl(apiUrl);
-      }
       const data = await mobileApiFetch<{
         accessToken: string;
         refreshToken: string;
@@ -63,7 +53,7 @@ export function LoginScreen({
           identifier: identifier.trim(),
           password,
           platform: 'ANDROID',
-          deviceName: `Android-${Platform.Version}`,
+          deviceName: `D.G.Yard One Mobile (Android ${Platform.Version})`,
         }),
       });
       await saveStoredSession(data.accessToken, data.refreshToken, data.user);
@@ -71,7 +61,7 @@ export function LoginScreen({
       try {
         await pullMastersToCache(false);
       } catch {
-        // Offline or non-master role can still proceed
+        // Offline or limited role continues smoothly
       }
       onLoggedIn(data.user);
     } catch (err) {
@@ -90,10 +80,10 @@ export function LoginScreen({
           return;
         }
         setError(
-          'Offline and no saved credentials found on this phone. Connect to internet once to sign in.',
+          'Offline mode: no cached login found on this device yet. Connect to internet once to sign in and download local data.',
         );
       } else {
-        setError(msg || 'Login failed. Check credentials or API URL.');
+        setError(msg || 'Unable to sign in. Please verify your credentials.');
       }
     } finally {
       setLoading(false);
@@ -105,16 +95,33 @@ export function LoginScreen({
       style={styles.wrap}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <View style={styles.orbTop} />
+      <View style={styles.orbBottom} />
+
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
-          <Text style={styles.brand}>D.G.Yard One • Intelligent Distribution</Text>
-          <Text style={styles.title}>D.G.Yard One Field App</Text>
+          <View style={styles.brandRow}>
+            <View style={styles.logoBadge}>
+              <Text style={styles.logoGlyph}>✦</Text>
+            </View>
+            <View>
+              <View style={styles.titleLine}>
+                <Text style={styles.brandName}>D.G.Yard</Text>
+                <View style={styles.onePill}>
+                  <Text style={styles.onePillText}>ONE</Text>
+                </View>
+              </View>
+              <Text style={styles.tagline}>Intelligent Distribution Suite</Text>
+            </View>
+          </View>
+
+          <Text style={styles.heading}>Sign in to your workspace</Text>
           <Text style={styles.subtitle}>
-            Sign in with your ERP mobile number or email to sync dealers, orders, attendance, and collections.
+            Enter your registered mobile number or email to access billing, stock, orders, and field sync.
           </Text>
 
           {error ? (
-            <View style={[commonStyles.errorBanner, { marginTop: 12 }]}>
+            <View style={[commonStyles.errorBanner, { marginTop: 14 }]}>
               <Text style={commonStyles.errorText}>{error}</Text>
             </View>
           ) : null}
@@ -126,58 +133,50 @@ export function LoginScreen({
               onChangeText={setIdentifier}
               autoCapitalize="none"
               keyboardType="default"
-              placeholder="e.g. 9876543214 or 8298955009"
+              placeholder="e.g. 8298955009"
+              placeholderTextColor={COLORS.mutedLight}
               style={commonStyles.input}
             />
           </View>
 
           <View style={styles.field}>
             <Text style={commonStyles.label}>Password</Text>
-            <TextInput
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              placeholder="Enter password"
-              style={commonStyles.input}
-            />
+            <View style={styles.passwordWrap}>
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPassword}
+                placeholder="••••••••••••"
+                placeholderTextColor={COLORS.mutedLight}
+                style={styles.passwordInput}
+              />
+              <TouchableOpacity
+                onPress={() => setShowPassword((v) => !v)}
+                style={styles.eyeBtn}
+              >
+                <Text style={styles.eyeText}>{showPassword ? 'Hide' : 'Show'}</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           <TouchableOpacity
-            onPress={() => setShowServerConfig((v) => !v)}
-            style={{ marginTop: 10 }}
-          >
-            <Text style={styles.link}>
-              {showServerConfig ? 'Hide API Server Settings ▲' : 'Configure API Server URL ▼'}
-            </Text>
-          </TouchableOpacity>
-
-          {showServerConfig ? (
-            <View style={styles.serverBox}>
-              <Text style={commonStyles.label}>Backend API Base URL</Text>
-              <TextInput
-                value={apiUrl}
-                onChangeText={setApiUrl}
-                autoCapitalize="none"
-                placeholder="http://10.0.2.2:4000/api/v1"
-                style={commonStyles.input}
-              />
-              <Text style={styles.hint}>
-                Android Emulator: http://10.0.2.2:4000/api/v1 • Real Phone (same Wi-Fi): http://YOUR_PC_IP:4000/api/v1
-              </Text>
-            </View>
-          ) : null}
-
-          <TouchableOpacity
+            activeOpacity={0.85}
             onPress={() => void handleLogin()}
             disabled={loading}
-            style={[commonStyles.primaryBtn, { marginTop: 18, opacity: loading ? 0.65 : 1 }]}
+            style={[commonStyles.primaryBtn, styles.signBtn, { opacity: loading ? 0.7 : 1 }]}
           >
             {loading ? (
-              <ActivityIndicator color="#ffffff" />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={commonStyles.primaryBtnText}>Sign In</Text>
+              <Text style={commonStyles.primaryBtnText}>Sign In  →</Text>
             )}
           </TouchableOpacity>
+
+          <View style={styles.footerInfo}>
+            <Text style={styles.footerText}>
+              Offline-ready SQLite local sync • Support: 8298955009
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -185,27 +184,88 @@ export function LoginScreen({
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: COLORS.bg },
+  wrap: { flex: 1, backgroundColor: '#EEF2FF' },
+  orbTop: {
+    position: 'absolute',
+    top: -90,
+    left: -70,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: 'rgba(99, 102, 241, 0.22)',
+  },
+  orbBottom: {
+    position: 'absolute',
+    bottom: -100,
+    right: -70,
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: 'rgba(217, 70, 239, 0.16)',
+  },
   scroll: { flexGrow: 1, justifyContent: 'center', padding: 20 },
   card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: 28,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 20,
+    borderColor: '#FFFFFF',
+    padding: 24,
+    ...SHADOWS.floating,
   },
-  brand: { fontSize: 11, fontWeight: '700', color: COLORS.primary, letterSpacing: 0.4 },
-  title: { marginTop: 6, fontSize: 21, fontWeight: '800', color: COLORS.text },
-  subtitle: { marginTop: 6, fontSize: 13, color: COLORS.muted, lineHeight: 18 },
-  field: { marginTop: 14 },
-  link: { color: COLORS.primary, fontSize: 12, fontWeight: '600' },
-  serverBox: {
-    marginTop: 8,
-    padding: 10,
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 20 },
+  logoBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...SHADOWS.card,
+  },
+  logoGlyph: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  brandName: { fontSize: 20, fontWeight: '800', color: COLORS.text, letterSpacing: -0.4 },
+  onePill: {
+    backgroundColor: COLORS.violet,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  onePillText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
+  tagline: { fontSize: 12, color: COLORS.muted, fontWeight: '500', marginTop: 1 },
+  heading: { fontSize: 24, fontWeight: '800', color: COLORS.text, letterSpacing: -0.5 },
+  subtitle: { fontSize: 13, color: COLORS.muted, marginTop: 4, lineHeight: 19 },
+  field: { marginTop: 16 },
+  passwordWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.inputBg,
+    paddingRight: 10,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: COLORS.text,
+  },
+  eyeBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: 8,
-    backgroundColor: COLORS.bg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.primarySoft,
   },
-  hint: { marginTop: 6, fontSize: 11, color: COLORS.muted, lineHeight: 15 },
+  eyeText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+  signBtn: { marginTop: 22, height: 48, borderRadius: 15 },
+  footerInfo: {
+    marginTop: 18,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    alignItems: 'center',
+  },
+  footerText: { fontSize: 11, color: COLORS.muted, textAlign: 'center' },
 });
