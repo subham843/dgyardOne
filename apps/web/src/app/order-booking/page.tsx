@@ -97,9 +97,9 @@ export default function OrderBookingPage() {
     () =>
       dealers.map((d) => ({
         value: d.id,
-        label: d.shopName,
-        sublabel: `${d.mobile} • Due ₹${d.outstanding.toFixed(0)}`,
-        keywords: `${d.name} ${d.gstin ?? ''}`,
+        label: d.shopName || d.name || 'Dealer',
+        sublabel: `${d.mobile || ''} • Due ₹${Number(d.outstanding ?? 0).toFixed(0)}`,
+        keywords: `${d.name || ''} ${d.gstin ?? ''}`,
       })),
     [dealers],
   );
@@ -109,8 +109,10 @@ export default function OrderBookingPage() {
       products.map((p) => ({
         value: p.id,
         label: p.name,
-        sublabel: `Stk: ${p.currentStock} • ₹${(p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice).toFixed(0)}`,
-        keywords: `${p.sku} ${p.barcode ?? ''} ${p.brand?.name ?? ''} ${p.company?.name ?? ''}`,
+        sublabel: `Stk: ${Number(p.currentStock ?? 0)} • ₹${Number(
+          Number(p.dealerPrice ?? 0) > 0 ? p.dealerPrice : p.sellingPrice ?? 0,
+        ).toFixed(0)}`,
+        keywords: `${p.sku || ''} ${p.barcode ?? ''} ${p.brand?.name ?? ''} ${p.company?.name ?? ''}`,
       })),
     [products],
   );
@@ -322,10 +324,10 @@ export default function OrderBookingPage() {
             {selectedDealer && (
               <div className="mt-1 flex gap-4 text-xs font-semibold">
                 <span className="text-amber-700">
-                  Due Balance: ₹{selectedDealer.outstanding.toFixed(2)}
+                  Due Balance: ₹{Number(selectedDealer.outstanding ?? 0).toFixed(2)}
                 </span>
                 <span className="text-slate-500">
-                  Credit Limit: ₹{selectedDealer.creditLimit.toFixed(2)}
+                  Credit Limit: ₹{Number(selectedDealer.creditLimit ?? 0).toFixed(2)}
                 </span>
               </div>
             )}

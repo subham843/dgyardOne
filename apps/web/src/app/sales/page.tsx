@@ -232,9 +232,9 @@ export default function SalesPage() {
     () =>
       dealers.map((d) => ({
         value: d.id,
-        label: d.shopName,
-        sublabel: `${d.mobile} • Due ₹${d.outstanding.toFixed(0)}`,
-        keywords: `${d.name} ${d.gstin ?? ''}`,
+        label: d.shopName || d.name || 'Dealer',
+        sublabel: `${d.mobile || ''} • Due ₹${Number(d.outstanding ?? 0).toFixed(0)}`,
+        keywords: `${d.name || ''} ${d.gstin ?? ''}`,
       })),
     [dealers],
   );
@@ -244,8 +244,10 @@ export default function SalesPage() {
       products.map((p) => ({
         value: p.id,
         label: p.name,
-        sublabel: `Stk: ${p.currentStock} • ₹${(p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice).toFixed(0)}`,
-        keywords: `${p.sku} ${p.hsnCode ?? ''}`,
+        sublabel: `Stk: ${Number(p.currentStock ?? 0)} • ₹${Number(
+          Number(p.dealerPrice ?? 0) > 0 ? p.dealerPrice : p.sellingPrice ?? 0,
+        ).toFixed(0)}`,
+        keywords: `${p.sku || ''} ${p.hsnCode ?? ''}`,
       })),
     [products],
   );
@@ -672,7 +674,7 @@ export default function SalesPage() {
               </div>
               {selectedDealer && (
                 <div className="mt-1 text-xs font-semibold text-amber-700">
-                  Due Balance: ₹{selectedDealer.outstanding.toFixed(2)}
+                  Due Balance: ₹{Number(selectedDealer.outstanding ?? 0).toFixed(2)}
                 </div>
               )}
             </div>
@@ -1002,25 +1004,25 @@ export default function SalesPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-900">{inv.dealer.shopName}</div>
-                    <div className="text-xs text-slate-500">{inv.dealer.mobile}</div>
+                    <div className="font-medium text-slate-900">{inv.dealer?.shopName ?? 'Customer'}</div>
+                    <div className="text-xs text-slate-500">{inv.dealer?.mobile ?? ''}</div>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600">
                     {new Date(inv.invoiceDate).toLocaleDateString('en-IN')}
                   </td>
                   <td className="px-4 py-3 text-right font-semibold">
-                    ₹{inv.totalAmount.toFixed(2)}
+                    ₹{Number(inv.totalAmount ?? 0).toFixed(2)}
                     {(inv.returnedAmount ?? 0) > 0 && (
                       <div className="text-[11px] font-medium text-rose-700">
-                        Ret: -₹{(inv.returnedAmount ?? 0).toFixed(2)}
+                        Ret: -₹{Number(inv.returnedAmount ?? 0).toFixed(2)}
                       </div>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right text-emerald-700">
-                    ₹{inv.paidAmount.toFixed(2)}
+                    ₹{Number(inv.paidAmount ?? 0).toFixed(2)}
                   </td>
                   <td className="px-4 py-3 text-right font-semibold text-amber-700">
-                    ₹{inv.balanceAmount.toFixed(2)}
+                    ₹{Number(inv.balanceAmount ?? 0).toFixed(2)}
                   </td>
                   <td className="px-4 py-3 text-xs font-medium">{inv.status}</td>
                   <td className="px-4 py-3 text-right space-x-2 text-xs whitespace-nowrap">

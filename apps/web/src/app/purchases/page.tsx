@@ -285,9 +285,9 @@ export default function PurchasesPage() {
     () =>
       suppliers.map((s) => ({
         value: s.id,
-        label: s.name,
-        sublabel: `Due ₹${s.outstanding.toFixed(0)}`,
-        keywords: `${s.mobile} ${s.gstin ?? ''}`,
+        label: s.name || 'Supplier',
+        sublabel: `Due ₹${Number(s.outstanding ?? 0).toFixed(0)}`,
+        keywords: `${s.mobile || ''} ${s.gstin ?? ''}`,
       })),
     [suppliers],
   );
@@ -297,8 +297,8 @@ export default function PurchasesPage() {
       products.map((p) => ({
         value: p.id,
         label: p.name,
-        sublabel: `₹${p.purchasePrice.toFixed(0)} • ${p.sku}`,
-        keywords: `${p.sku} ${p.hsnCode ?? ''}`,
+        sublabel: `₹${Number(p.purchasePrice ?? 0).toFixed(0)} • ${p.sku || ''}`,
+        keywords: `${p.sku || ''} ${p.hsnCode ?? ''}`,
       })),
     [products],
   );
@@ -1306,21 +1306,21 @@ export default function PurchasesPage() {
                 {bills.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 font-medium">{b.billNumber}</td>
-                    <td className="px-4 py-3">{b.supplier.name}</td>
+                    <td className="px-4 py-3">{b.supplier?.name ?? 'Supplier'}</td>
                     <td className="px-4 py-3 text-slate-600">{b.supplierInvoiceNumber}</td>
                     <td className="px-4 py-3 text-slate-600">
                       {new Date(b.purchaseDate).toLocaleDateString('en-IN')}
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">
-                      ₹{b.totalAmount.toFixed(2)}
+                      ₹{Number(b.totalAmount ?? 0).toFixed(2)}
                       {(b.returnedAmount ?? 0) > 0 && (
                         <div className="text-[11px] font-medium text-rose-700">
-                          Ret: -₹{(b.returnedAmount ?? 0).toFixed(2)}
+                          Ret: -₹{Number(b.returnedAmount ?? 0).toFixed(2)}
                         </div>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right text-emerald-700">
-                      ₹{b.paidAmount.toFixed(2)}
+                      ₹{Number(b.paidAmount ?? 0).toFixed(2)}
                     </td>
                     <td className="px-4 py-3 text-right text-xs font-medium">{b.status}</td>
                     <td className="px-4 py-3 text-right text-xs">

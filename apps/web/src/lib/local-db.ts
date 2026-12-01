@@ -458,7 +458,12 @@ export function queryLocalSnapshotGet<T>(path: string): T | null {
             .includes(search),
         );
       }
-      return list as unknown as T;
+      return list.map((d) => ({
+        ...d,
+        creditLimit: Number(d.creditLimit ?? 0),
+        openingBalance: Number(d.openingBalance ?? 0),
+        outstanding: Number(d.outstanding ?? d.openingBalance ?? 0),
+      })) as unknown as T;
     }
     case '/suppliers': {
       let list = snap.suppliers;
@@ -467,7 +472,11 @@ export function queryLocalSnapshotGet<T>(path: string): T | null {
           `${s.name || ''} ${s.mobile || ''} ${s.city || ''}`.toLowerCase().includes(search),
         );
       }
-      return list as unknown as T;
+      return list.map((s) => ({
+        ...s,
+        openingBalance: Number(s.openingBalance ?? 0),
+        outstanding: Number(s.outstanding ?? s.openingBalance ?? 0),
+      })) as unknown as T;
     }
     case '/masters/products': {
       let list = snap.products;
@@ -479,7 +488,15 @@ export function queryLocalSnapshotGet<T>(path: string): T | null {
           `${p.name || ''} ${p.sku || ''} ${p.barcode || ''}`.toLowerCase().includes(search),
         );
       }
-      return list as unknown as T;
+      return list.map((p) => ({
+        ...p,
+        purchasePrice: Number(p.purchasePrice ?? 0),
+        dealerPrice: Number(p.dealerPrice ?? 0),
+        sellingPrice: Number(p.sellingPrice ?? 0),
+        mrp: Number(p.mrp ?? 0),
+        taxPercent: Number(p.taxPercent ?? 0),
+        currentStock: Number(p.currentStock ?? 0),
+      })) as unknown as T;
     }
     case '/masters/brands':
       return snap.brands as unknown as T;
@@ -516,10 +533,58 @@ export function queryLocalSnapshotGet<T>(path: string): T | null {
       const list = dealerId
         ? snap.salesInvoices.filter((inv) => inv.dealerId === dealerId)
         : snap.salesInvoices;
-      return list as unknown as T;
+      return list.map((inv) => {
+        const d = snap.dealers.find((x) => x.id === inv.dealerId);
+        const total = Number(inv.totalAmount ?? 0);
+        const paid = Number(inv.paidAmount ?? 0);
+        return {
+          ...inv,
+          subtotal: Number((inv as Record<string, unknown>).subtotal ?? total),
+          discountAmount: Number((inv as Record<string, unknown>).discountAmount ?? 0),
+          taxAmount: Number((inv as Record<string, unknown>).taxAmount ?? 0),
+          totalAmount: total,
+          paidAmount: paid,
+          balanceAmount: Number(
+            (inv as Record<string, unknown>).balanceAmount ?? Math.max(0, total - paid),
+          ),
+          status: (inv as Record<string, unknown>).status ?? inv.paymentStatus ?? 'UNPAID',
+          salesOrder: (inv as Record<string, unknown>).salesOrder ?? null,
+          dealer: (inv as Record<string, unknown>).dealer ?? {
+            id: inv.dealerId,
+            name: d?.name ?? 'Customer',
+            shopName: d?.shopName ?? 'Customer',
+            mobile: d?.mobile ?? '',
+            gstin: d?.gstin ?? null,
+          },
+          items: Array.isArray((inv as Record<string, unknown>).items)
+            ? (inv as Record<string, unknown>).items
+            : [],
+        };
+      }) as unknown as T;
     }
     case '/purchases/bills':
-      return snap.purchaseBills as unknown as T;
+      return snap.purchaseBills.map((b) => {
+        const sup = snap.suppliers.find((x) => x.id === b.supplierId);
+        const total = Number(b.totalAmount ?? 0);
+        const paid = Number(b.paidAmount ?? 0);
+        return {
+          ...b,
+          totalAmount: total,
+          paidAmount: paid,
+          supplierInvoiceNumber:
+            (b as Record<string, unknown>).supplierInvoiceNumber ??
+            (b as Record<string, unknown>).supplierBillNumber ??
+            '',
+          status: (b as Record<string, unknown>).status ?? b.paymentStatus ?? 'UNPAID',
+          supplier: (b as Record<string, unknown>).supplier ?? {
+            id: b.supplierId,
+            name: sup?.name ?? 'Supplier',
+          },
+          items: Array.isArray((b as Record<string, unknown>).items)
+            ? (b as Record<string, unknown>).items
+            : [],
+        };
+      }) as unknown as T;
     case '/collections':
       return snap.payments as unknown as T;
     case '/inventory/stock': {

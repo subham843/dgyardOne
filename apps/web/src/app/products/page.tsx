@@ -946,17 +946,17 @@ export default function ProductsPage() {
                         <div className="text-xs text-slate-500">{p.brand?.name ?? '—'}</div>
                       </td>
                       <td className="px-4 py-3 text-slate-700">
-                        {p.hsnCode ?? '—'} ({p.taxPercent}%)
+                        {p.hsnCode ?? '—'} ({Number(p.taxPercent ?? 0)}%)
                       </td>
-                      <td className="px-4 py-3 text-right">₹{p.purchasePrice.toFixed(2)}</td>
-                      <td className="px-4 py-3 text-right">₹{p.dealerPrice.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right">₹{Number(p.purchasePrice ?? 0).toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right">₹{Number(p.dealerPrice ?? 0).toFixed(2)}</td>
                       <td className="px-4 py-3 text-right font-medium">
-                        ₹{p.sellingPrice.toFixed(2)}
+                        ₹{Number(p.sellingPrice ?? 0).toFixed(2)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <span
                           className={`font-semibold ${
-                            p.currentStock <= p.minStockLevel
+                            Number(p.currentStock ?? 0) <= Number(p.minStockLevel ?? 0)
                               ? 'text-amber-700'
                               : 'text-slate-900'
                           }`}

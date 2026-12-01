@@ -68,7 +68,8 @@ function getLocalFallbackForPath<T>(path: string): T | null {
  */
 export function readInstantCache<T>(path: string): T | null {
   if (typeof window === 'undefined') return null;
-  return getLocalFallbackForPath<T>(path);
+  // Prefer exact previously-fetched HTTP response shape first, falling back to normalized snapshot
+  return getCachedApiGet<T>(path) ?? queryLocalSnapshotGet<T>(path);
 }
 
 export async function apiFetch<T>(
