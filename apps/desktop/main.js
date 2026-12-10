@@ -91,7 +91,7 @@ function buildDesktopMenu() {
       submenu: [
         { label: 'Print Current Screen', accelerator: 'CmdOrCtrl+P', click: () => mainWindow?.webContents.print() },
         { type: 'separator' },
-        { role: 'quit', label: 'Exit CosmoTrack ERP' },
+        { role: 'quit', label: 'Exit D.G.Yard One' },
       ],
     },
     {
@@ -322,7 +322,7 @@ if (!gotLock) {
       height: 860,
       minWidth: 1024,
       minHeight: 680,
-      title: 'CosmoTrack ERP — Power By D.G.Yard',
+      title: 'D.G.Yard One — Universal Business ERP',
       icon: path.join(__dirname, 'icon.png'),
       backgroundColor: '#f8fafc',
       webPreferences: {

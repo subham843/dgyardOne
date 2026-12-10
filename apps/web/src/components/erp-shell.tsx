@@ -22,6 +22,8 @@ import {
   Compass,
   CreditCard,
   Factory,
+  FileCheck2,
+  FileText,
   KeyRound,
   Landmark,
   LayoutDashboard,
@@ -31,6 +33,7 @@ import {
   Plus,
   Receipt,
   RefreshCw,
+  ScanBarcode,
   Search,
   Settings,
   ShieldCheck,
@@ -53,6 +56,7 @@ import {
 } from '@/lib/api-client';
 import { getSnapshotCounts } from '@/lib/local-db';
 import { useAuth } from '@/lib/auth-context';
+import { useBusinessPreferences } from '@/lib/industry-prefs';
 import { LicenseGateOverlay, type LicenseStatusResponse } from '@/components/license-gate';
 import type { DesktopLicenseStatus } from '@/types/desktop';
 import {
@@ -70,11 +74,15 @@ import {
 
 const NAV_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
+  'pos-counter': ScanBarcode,
+  quotations: FileText,
+  'delivery-challans': FileCheck2,
   'order-management': ClipboardList,
   'order-booking': ShoppingBag,
   'sales-billing': Receipt,
   'purchase-management': ShoppingCart,
   inventory: Boxes,
+  manufacturing: Factory,
   'products-brands': Sparkles,
   dealers: Store,
   suppliers: Factory,
@@ -109,6 +117,7 @@ export function ErpShell({
   children: React.ReactNode;
 }) {
   const { user, loading, logout, updateSessionSubscription } = useAuth();
+  const { prefs: industryPrefs } = useBusinessPreferences();
   const pathname = usePathname();
   const router = useRouter();
   const [desktopLicense, setDesktopLicense] = useState<DesktopLicenseStatus | null>(null);
@@ -450,23 +459,27 @@ export function ErpShell({
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
         <img
           src="/cosmotrack-logo.png"
-          alt="CosmoTrack ERP"
+          alt="D.G.Yard One"
           className="h-14 w-14 rounded-2xl object-cover shadow-xl shadow-indigo-500/20 animate-pulse"
         />
         <div className="text-center">
           <div className="text-base font-extrabold tracking-tight text-slate-900">
-            CosmoTrack ERP
+            D.G.Yard One
           </div>
-          <div className="text-[11px] font-semibold text-indigo-600">Power By D.G.Yard</div>
+          <div className="text-[11px] font-semibold text-indigo-600">Universal Business ERP</div>
           <div className="mt-1 text-xs text-slate-500">Preparing your workspace...</div>
         </div>
       </div>
     );
   }
 
-  const visibleNavItems = WEB_SIDEBAR_ITEMS.filter((item) =>
-    hasAnyPermission(user.permissions, item.anyOfPermissions),
-  );
+  const visibleNavItems = WEB_SIDEBAR_ITEMS.filter((item) => {
+    if (!hasAnyPermission(user.permissions, item.anyOfPermissions)) return false;
+    if (item.featureFlag === 'enableBomProduction' && !industryPrefs.enableBomProduction) {
+      return false;
+    }
+    return true;
+  });
 
   const navContent = (
     <div className="flex h-full flex-col bg-white/85 backdrop-blur-2xl border-r border-slate-200/75">
@@ -474,15 +487,15 @@ export function ErpShell({
         <Link href="/dashboard" className="flex items-center gap-3 group">
           <img
             src="/cosmotrack-logo.png"
-            alt="CosmoTrack ERP"
+            alt="D.G.Yard One"
             className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-md shadow-indigo-500/15 transition-transform duration-200 group-hover:scale-105"
           />
           <div className="min-w-0">
             <div className="truncate text-sm font-extrabold tracking-tight text-slate-900">
-              CosmoTrack ERP
+              D.G.Yard One
             </div>
             <div className="text-[10px] font-semibold text-indigo-600">
-              Power By D.G.Yard
+              Universal Business ERP
             </div>
             <div className="truncate text-[10px] font-medium text-slate-500 max-w-[155px]">
               {user.business.name}
@@ -900,7 +913,7 @@ export function ErpShell({
                     ? 'Hardware Mismatch — Re-Activation Needed'
                     : user.subscription?.status === 'SUSPENDED'
                       ? 'Company Subscription Suspended'
-                      : 'CosmoTrack ERP License Expired';
+                      : 'D.G.Yard One License Expired';
               const reasonBody =
                 desktopLicense?.reason ||
                 (user.subscription?.status === 'SUSPENDED'

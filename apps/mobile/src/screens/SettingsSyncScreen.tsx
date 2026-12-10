@@ -342,7 +342,7 @@ export function SettingsSyncScreen({
               <StatusPill label={`v${getCurrentMobileVersion()}`} tone="indigo" />
             </View>
             <Text style={styles.sub}>
-              CosmoTrack ERP • Power By D.G.Yard
+              D.G.Yard One • Universal Business ERP
             </Text>
             <View style={[styles.rowGap, { marginTop: 12 }]}>
               <TouchableOpacity

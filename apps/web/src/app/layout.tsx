@@ -6,9 +6,9 @@ import { MotionRootProvider } from '@/components/motion-primitives';
 import { AuthProvider } from '@/lib/auth-context';
 
 export const metadata: Metadata = {
-  title: 'CosmoTrack ERP — Power By D.G.Yard',
+  title: 'D.G.Yard One — Universal Business ERP',
   description:
-    'CosmoTrack ERP (Power By D.G.Yard) — Unified Business Distribution, Billing, Inventory, Accounting & Field Operations',
+    'D.G.Yard One — Unified Business Billing, Inventory, Accounting, GST Compliance & Field Operations',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [

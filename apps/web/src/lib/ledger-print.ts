@@ -218,7 +218,7 @@ export function buildTallyLedgerPrintHtml(
     showTerms: true,
     copyLabel: '',
   });
-  const company = business?.name?.trim() || 'CosmoTrack ERP';
+  const company = business?.name?.trim() || 'D.G.Yard One';
   const addrParts = [business?.address, business?.city, business?.state, business?.pinCode]
     .filter((p) => Boolean(p && String(p).trim()))
     .join(', ');
@@ -288,7 +288,7 @@ export function buildTallyLedgerPrintHtml(
     <div class="th-row"><span>Total Credit:</span><span>₹${formatTallyAmount(totals.totalCredit)}</span></div>
     <div class="th-row" style="font-size:11.5px;margin-top:3px;"><strong>Closing Balance:</strong><strong>${escapeHtml(formatTallyBalance(ledger.closingBalance, ledger.normalSide))}</strong></div>
   </div>
-  <div class="foot">CosmoTrack ERP • Power By D.G.Yard</div>
+  <div class="foot">D.G.Yard One • Universal Business ERP</div>
 </body>
 </html>`;
   }
@@ -548,7 +548,7 @@ export function buildTallyLedgerPrintHtml(
     </table>
 
     <div class="footer-sign">
-      <div>Generated via CosmoTrack ERP • Power By D.G.Yard • E. &amp; O.E.</div>
+      <div>Generated via D.G.Yard One • E. &amp; O.E.</div>
       <div class="sign-line">Authorised Signatory</div>
     </div>
   </div>

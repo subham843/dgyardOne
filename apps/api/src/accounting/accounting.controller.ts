@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
 import { z } from 'zod';
 import { PERMISSIONS } from '@dgyard/shared';
@@ -35,6 +35,25 @@ const createBankAccountSchema = z.object({
   accountNumber: z.string().min(4).max(40),
   ifscCode: z.string().max(20).optional(),
   openingBalance: z.number().min(0).optional(),
+});
+
+const importBankTxnsSchema = z.object({
+  bankAccountId: z.string().uuid(),
+  transactions: z
+    .array(
+      z.object({
+        txnDate: z.string().min(8),
+        amount: z.number().positive(),
+        txnType: z.enum(['DEBIT', 'CREDIT']),
+        referenceNo: z.string().max(120).optional(),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+
+const reconcileTxnSchema = z.object({
+  isReconciled: z.boolean(),
 });
 
 @Controller('accounting')
@@ -161,5 +180,39 @@ export class AccountingController {
     body: z.infer<typeof createBankAccountSchema>,
   ) {
     return this.accountingService.createBankAccount(user, body);
+  }
+
+  @Get('bank-reconciliation/:bankAccountId')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_VIEW)
+  getBankReconciliation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('bankAccountId') bankAccountId: string,
+  ) {
+    return this.accountingService.getBankReconciliation(user.businessId, bankAccountId);
+  }
+
+  @Post('bank-reconciliation/import')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_MANAGE)
+  importBankTransactions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(importBankTxnsSchema))
+    body: z.infer<typeof importBankTxnsSchema>,
+  ) {
+    return this.accountingService.importBankTransactions(
+      user.businessId,
+      body.bankAccountId,
+      body.transactions,
+    );
+  }
+
+  @Patch('bank-transactions/:id/reconcile')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_MANAGE)
+  toggleReconcile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reconcileTxnSchema))
+    body: z.infer<typeof reconcileTxnSchema>,
+  ) {
+    return this.accountingService.toggleBankTxnReconcile(user.businessId, id, body.isReconciled);
   }
 }

@@ -110,7 +110,7 @@ export function LoginScreen({
           identifier: identifier.trim(),
           password,
           platform: 'ANDROID',
-          deviceName: `CosmoTrack ERP Mobile (Android ${Platform.Version})`,
+          deviceName: `D.G.Yard One Mobile (Android ${Platform.Version})`,
         }),
       });
       await saveStoredSession(data.accessToken, data.refreshToken, data.user);
@@ -180,9 +180,9 @@ export function LoginScreen({
               />
             </View>
           </View>
-          <Text style={styles.brandTitle}>CosmoTrack ERP</Text>
+          <Text style={styles.brandTitle}>D.G.Yard One</Text>
           <View style={styles.powerPill}>
-            <Text style={styles.powerTxt}>Power By D.G.Yard</Text>
+            <Text style={styles.powerTxt}>Universal Business ERP</Text>
           </View>
         </Animated.View>
 

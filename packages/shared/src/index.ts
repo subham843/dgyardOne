@@ -5,3 +5,4 @@ export * from './pricing';
 export * from './smart-scanner';
 export * from './attendance';
 export * from './licensing';
+export * from './industry';

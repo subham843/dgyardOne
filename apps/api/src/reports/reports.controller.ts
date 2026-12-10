@@ -73,4 +73,14 @@ export class ReportsController {
   ) {
     return this.reportsService.getGstReport(user.businessId, from, to);
   }
+
+  @Get('gst/gstr1-export')
+  @RequirePermissions(PERMISSIONS.REPORTS_FINANCIAL)
+  gstr1Export(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.reportsService.getGstr1Export(user.businessId, from, to);
+  }
 }

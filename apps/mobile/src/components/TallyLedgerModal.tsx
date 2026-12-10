@@ -120,7 +120,7 @@ function formatLedgerTextStatement(
   ledger: MobileTallyLedger,
   business?: MobileBusinessProfile | null,
 ): string {
-  const company = business?.name?.trim() || 'CosmoTrack ERP';
+  const company = business?.name?.trim() || 'D.G.Yard One';
   const totalDebit = ledger.entries.reduce((s, e) => s + Number(e.debit || 0), 0);
   const totalCredit = ledger.entries.reduce((s, e) => s + Number(e.credit || 0), 0);
 
@@ -152,7 +152,7 @@ function formatLedgerTextStatement(
   lines.push(`Total Debit: ₹${fmtAmt(totalDebit)}`);
   lines.push(`Total Credit: ₹${fmtAmt(totalCredit)}`);
   lines.push(`*Closing Balance: ${fmtBal(ledger.closingBalance, ledger.normalSide)}*`);
-  lines.push('Generated via CosmoTrack ERP • Power By D.G.Yard');
+  lines.push('Generated via D.G.Yard One • Universal Business ERP');
   return lines.join('\n');
 }
 
@@ -188,7 +188,7 @@ function buildMobileLedgerPrintHtml(
     marginCss = w < 120 ? '3mm' : '12mm';
   }
 
-  const company = business?.name?.trim() || 'CosmoTrack ERP';
+  const company = business?.name?.trim() || 'D.G.Yard One';
   const addrParts = [business?.address, business?.city, business?.state, business?.pinCode]
     .filter((p) => Boolean(p && String(p).trim()))
     .join(', ');
@@ -683,7 +683,7 @@ export function TallyLedgerModal({
                   />
                 ) : null}
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.bizName}>{business?.name || 'CosmoTrack ERP'}</Text>
+                  <Text style={styles.bizName}>{business?.name || 'D.G.Yard One'}</Text>
                   {business?.tagline ? <Text style={styles.metaTxt}>{business.tagline}</Text> : null}
                   {companyAddr ? <Text style={styles.metaTxt}>{companyAddr}</Text> : null}
                   {business?.gstin ? (
@@ -832,7 +832,7 @@ export function TallyLedgerModal({
               </ScrollView>
 
               <Text style={styles.sheetFooter}>
-                Swipe table sideways to view full Dr/Cr columns • CosmoTrack ERP
+                Swipe table sideways to view full Dr/Cr columns • D.G.Yard One
               </Text>
             </View>
 

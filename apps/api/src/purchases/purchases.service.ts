@@ -505,6 +505,8 @@ export class PurchasesService {
         purchaseRate: number;
         discountPercent?: number;
         taxPercent?: number;
+        serialNumbers?: string;
+        variantLabel?: string;
       }>;
     },
   ) {
@@ -564,6 +566,8 @@ export class PurchasesService {
           discountAmount: calc.discountAmount,
           taxAmount: calc.taxAmount,
           totalAmount: calc.netAmount,
+          serialNumbers: it.serialNumbers?.trim() || null,
+          variantLabel: it.variantLabel?.trim() || null,
         },
       };
     });

@@ -11,10 +11,12 @@ import { CommonModule } from './common/common.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { DealersModule } from './dealers/dealers.module';
 import { DeliveriesModule } from './deliveries/deliveries.module';
+import { DeliveryChallansModule } from './delivery-challans/delivery-challans.module';
 import { ExpensesModule } from './expenses/expenses.module';
 import { HealthController } from './health.controller';
 import { InventoryModule } from './inventory/inventory.module';
 import { LicensingModule } from './licensing/licensing.module';
+import { ManufacturingModule } from './manufacturing/manufacturing.module';
 import { MastersModule } from './masters/masters.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrdersModule } from './orders/orders.module';
@@ -22,6 +24,7 @@ import { PayrollModule } from './payroll/payroll.module';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PurchasesModule } from './purchases/purchases.module';
+import { QuotationsModule } from './quotations/quotations.module';
 import { ReportsModule } from './reports/reports.module';
 import { SalesModule } from './sales/sales.module';
 import { StaffModule } from './staff/staff.module';
@@ -55,13 +58,16 @@ import { VisitsModule } from './visits/visits.module';
     InventoryModule,
     DealersModule,
     OrdersModule,
+    QuotationsModule,
     SalesModule,
+    DeliveryChallansModule,
     CollectionsModule,
     AttendanceModule,
     PayrollModule,
     TrackingModule,
     VisitsModule,
     DeliveriesModule,
+    ManufacturingModule,
     AccountingModule,
     ExpensesModule,
     ReportsModule,

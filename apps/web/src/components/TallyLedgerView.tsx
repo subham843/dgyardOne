@@ -354,7 +354,7 @@ export function TallyLedgerView({
               )}
               <div className="min-w-0 flex-1">
                 <h2 className="text-base font-extrabold tracking-tight text-slate-900 uppercase">
-                  {business?.name || 'CosmoTrack ERP'}
+                  {business?.name || 'D.G.Yard One'}
                 </h2>
                 {business?.legalName && business.legalName !== business.name && (
                   <div className="text-[11px] font-medium text-slate-600">{business.legalName}</div>

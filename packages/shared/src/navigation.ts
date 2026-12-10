@@ -15,6 +15,7 @@ export interface SidebarNavItem {
   href: string;
   group: SidebarNavGroupKey;
   anyOfPermissions: PermissionCode[];
+  featureFlag?: 'enableBomProduction';
 }
 
 export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
@@ -26,11 +27,32 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
     anyOfPermissions: [PERMISSIONS.DASHBOARD_VIEW],
   },
   {
+    key: 'pos-counter',
+    label: 'POS Billing',
+    href: '/pos',
+    group: 'CORE',
+    anyOfPermissions: [PERMISSIONS.SALES_CREATE],
+  },
+  {
     key: 'sales-billing',
-    label: 'Sales & Billing',
+    label: 'Sales & Invoices',
     href: '/sales',
     group: 'CORE',
     anyOfPermissions: [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE],
+  },
+  {
+    key: 'quotations',
+    label: 'Quotations / Estimates',
+    href: '/quotations',
+    group: 'CORE',
+    anyOfPermissions: [PERMISSIONS.SALES_VIEW, PERMISSIONS.ORDERS_BOOK],
+  },
+  {
+    key: 'delivery-challans',
+    label: 'Delivery Challans',
+    href: '/delivery-challans',
+    group: 'CORE',
+    anyOfPermissions: [PERMISSIONS.SALES_CREATE, PERMISSIONS.DELIVERY_VIEW],
   },
   {
     key: 'order-booking',
@@ -59,6 +81,14 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
     href: '/inventory',
     group: 'SUPPLY',
     anyOfPermissions: [PERMISSIONS.INVENTORY_VIEW],
+  },
+  {
+    key: 'manufacturing',
+    label: 'Manufacturing & BOM',
+    href: '/manufacturing',
+    group: 'SUPPLY',
+    anyOfPermissions: [PERMISSIONS.INVENTORY_ADJUST, PERMISSIONS.PRODUCTS_MANAGE],
+    featureFlag: 'enableBomProduction',
   },
   {
     key: 'products-brands',

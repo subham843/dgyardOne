@@ -61,7 +61,7 @@ export function buildMobileInvoiceShareText(
   inv: MobileInvoiceDetail,
   business?: MobileBusinessProfile | null,
 ): string {
-  const company = business?.name?.trim() || 'CosmoTrack ERP';
+  const company = business?.name?.trim() || 'D.G.Yard One';
   const lines: string[] = [
     `*${company}*`,
     ...(business?.gstin ? [`GSTIN: ${business.gstin}`] : []),
@@ -247,7 +247,7 @@ export function InvoiceSheetModal({
                 />
               ) : null}
               <View style={{ flex: 1 }}>
-                <Text style={styles.bizName}>{business?.name || 'CosmoTrack ERP'}</Text>
+                <Text style={styles.bizName}>{business?.name || 'D.G.Yard One'}</Text>
                 {business?.tagline ? <Text style={styles.metaTxt}>{business.tagline}</Text> : null}
                 {sellerAddress ? <Text style={styles.metaTxt}>{sellerAddress}</Text> : null}
                 {business?.gstin ? (

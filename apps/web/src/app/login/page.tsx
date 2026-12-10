@@ -65,17 +65,17 @@ export default function LoginPage() {
             <div className="relative rounded-[22px] border border-white bg-white/90 p-1 shadow-[0_14px_30px_-8px_rgba(79,70,229,0.22)] backdrop-blur-xl">
               <img
                 src="/cosmotrack-logo.png"
-                alt="CosmoTrack ERP"
+                alt="D.G.Yard One"
                 className="h-16 w-16 rounded-[18px] object-cover"
               />
             </div>
           </div>
 
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            CosmoTrack ERP
+            D.G.Yard One
           </h1>
           <span className="mt-1.5 inline-flex items-center rounded-full border border-indigo-200/80 bg-white/80 px-3 py-0.5 text-[11px] font-semibold tracking-wide text-indigo-700 shadow-sm backdrop-blur-md">
-            Power By D.G.Yard
+            Universal Business ERP Suite
           </span>
         </motion.div>
 

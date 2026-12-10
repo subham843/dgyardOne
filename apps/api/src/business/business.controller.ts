@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
-import { PERMISSIONS } from '@dgyard/shared';
+import { INDUSTRY_PROFILES, PERMISSIONS } from '@dgyard/shared';
 import { AllowExpiredSubscription } from '../common/decorators/allow-expired-subscription.decorator';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
@@ -23,6 +23,8 @@ const updateBusinessSchema = z.object({
   logoDataUrl: z.string().max(750000).nullable().optional(),
   invoicePageSize: z.string().min(2).max(40).optional(),
   invoiceFooterNote: z.string().max(600).nullable().optional(),
+  industryType: z.enum(INDUSTRY_PROFILES).optional(),
+  applyIndustryPreset: z.boolean().optional(),
   allowNegativeStock: z.boolean().optional(),
   workingHoursStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   workingHoursEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
@@ -30,6 +32,14 @@ const updateBusinessSchema = z.object({
   enableBatchNumber: z.boolean().optional(),
   enableMfgDate: z.boolean().optional(),
   enableExpiryDate: z.boolean().optional(),
+  enableVariantMatrix: z.boolean().optional(),
+  enableSerialTracking: z.boolean().optional(),
+  enableMultiUom: z.boolean().optional(),
+  enableBomProduction: z.boolean().optional(),
+  upiId: z.string().max(120).nullable().optional(),
+  upiPayeeName: z.string().max(120).nullable().optional(),
+  defaultTdsPercent: z.number().min(0).max(30).optional(),
+  defaultTcsPercent: z.number().min(0).max(30).optional(),
 });
 
 const createBranchSchema = z.object({

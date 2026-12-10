@@ -398,4 +398,79 @@ export class AccountingService {
       },
     });
   }
+
+  async getBankReconciliation(businessId: string, bankAccountId: string) {
+    const account = await this.prisma.bankAccount.findFirst({
+      where: { id: bankAccountId, businessId },
+    });
+    if (!account) throw new NotFoundException('Bank account not found');
+
+    const txns = await this.prisma.bankTransaction.findMany({
+      where: { bankAccountId },
+      orderBy: [{ txnDate: 'desc' }, { createdAt: 'desc' }],
+      take: 250,
+    });
+
+    const reconciledCount = txns.filter((t) => t.isReconciled).length;
+    const unreconciledCount = txns.length - reconciledCount;
+    const statementBalance = txns.reduce(
+      (sum, t) =>
+        t.txnType === 'CREDIT' || t.txnType === 'CR'
+          ? sum + Number(t.amount)
+          : sum - Number(t.amount),
+      Number(account.openingBalance),
+    );
+
+    return {
+      account: { ...account, openingBalance: Number(account.openingBalance) },
+      summary: {
+        totalTransactions: txns.length,
+        reconciledCount,
+        unreconciledCount,
+        statementBalance: Number(statementBalance.toFixed(2)),
+      },
+      transactions: txns.map((t) => ({ ...t, amount: Number(t.amount) })),
+    };
+  }
+
+  async importBankTransactions(
+    businessId: string,
+    bankAccountId: string,
+    rows: Array<{ txnDate: string; amount: number; txnType: 'DEBIT' | 'CREDIT'; referenceNo?: string }>,
+  ) {
+    const account = await this.prisma.bankAccount.findFirst({
+      where: { id: bankAccountId, businessId },
+    });
+    if (!account) throw new NotFoundException('Bank account not found');
+
+    const created = await this.prisma.bankTransaction.createMany({
+      data: rows.map((r) => ({
+        bankAccountId: account.id,
+        txnDate: new Date(r.txnDate),
+        amount: Number(r.amount.toFixed(2)),
+        txnType: r.txnType,
+        referenceNo: r.referenceNo?.trim() || null,
+        isReconciled: false,
+      })),
+    });
+
+    return { importedCount: created.count };
+  }
+
+  async toggleBankTxnReconcile(
+    businessId: string,
+    txnId: string,
+    isReconciled: boolean,
+  ) {
+    const existing = await this.prisma.bankTransaction.findFirst({
+      where: { id: txnId, bankAccount: { businessId } },
+    });
+    if (!existing) throw new NotFoundException('Bank transaction not found');
+
+    const updated = await this.prisma.bankTransaction.update({
+      where: { id: txnId },
+      data: { isReconciled },
+    });
+    return { ...updated, amount: Number(updated.amount) };
+  }
 }

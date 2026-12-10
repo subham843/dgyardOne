@@ -279,7 +279,7 @@ export function HomeScreen({
             </Text>
             <Text style={styles.heroUser}>{user.fullName}</Text>
             <Text style={styles.heroRole}>
-              {user.roleName} • CosmoTrack ERP (Power By D.G.Yard)
+              {user.roleName} • D.G.Yard One
             </Text>
           </View>
           <StatusPill label={online ? 'Online' : 'Offline'} tone={online ? 'emerald' : 'amber'} />

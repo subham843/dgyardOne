@@ -24,6 +24,8 @@ interface BusinessPrefs {
   enableBatchNumber: boolean;
   enableMfgDate: boolean;
   enableExpiryDate: boolean;
+  enableVariantMatrix?: boolean;
+  enableSerialTracking?: boolean;
 }
 
 interface Godown {
@@ -142,6 +144,8 @@ interface BillRowLine {
   batchNumber: string;
   manufacturingDate: string;
   expiryDate: string;
+  variantLabel?: string;
+  serialNumbers?: string;
   quantity: string;
   purchaseRate: string;
   customRate?: boolean;
@@ -484,6 +488,8 @@ export default function PurchasesPage() {
             batchNumber: prefs.enableBatchNumber ? l.batchNumber || undefined : undefined,
             manufacturingDate: prefs.enableMfgDate ? l.manufacturingDate || undefined : undefined,
             expiryDate: prefs.enableExpiryDate ? l.expiryDate || undefined : undefined,
+            variantLabel: prefs.enableVariantMatrix ? l.variantLabel || undefined : undefined,
+            serialNumbers: prefs.enableSerialTracking ? l.serialNumbers || undefined : undefined,
             quantity: Number(l.quantity),
             purchaseRate: Number(l.purchaseRate),
             discountPercent: Number(l.discountPercent) || 0,
@@ -1149,6 +1155,8 @@ export default function PurchasesPage() {
                     {prefs.enableBatchNumber && <th className="px-2 py-2 w-28">Batch #</th>}
                     {prefs.enableMfgDate && <th className="px-2 py-2 w-32">Mfg Date</th>}
                     {prefs.enableExpiryDate && <th className="px-2 py-2 w-32">Exp Date</th>}
+                    {prefs.enableVariantMatrix && <th className="px-2 py-2 w-28">Size / Variant</th>}
+                    {prefs.enableSerialTracking && <th className="px-2 py-2 w-36">IMEI / Serial No.</th>}
                     <th className="px-2 py-2 w-20 text-right">Qty</th>
                     <th className="px-2 py-2 w-24 text-right">Rate ₹</th>
                     <th className="px-2 py-2 w-16 text-right">Disc%</th>
@@ -1268,6 +1276,28 @@ export default function PurchasesPage() {
                               value={line.expiryDate}
                               onChange={(e) => updateBillLine(idx, { expiryDate: e.target.value })}
                               className="w-full rounded border border-slate-300 px-1.5 py-1"
+                            />
+                          </td>
+                        )}
+                        {prefs.enableVariantMatrix && (
+                          <td className="px-2 py-1.5">
+                            <input
+                              data-tally-field="true"
+                              value={line.variantLabel ?? ''}
+                              onChange={(e) => updateBillLine(idx, { variantLabel: e.target.value })}
+                              placeholder="Size / Color"
+                              className="w-full rounded border border-slate-300 px-2 py-1"
+                            />
+                          </td>
+                        )}
+                        {prefs.enableSerialTracking && (
+                          <td className="px-2 py-1.5">
+                            <input
+                              data-tally-field="true"
+                              value={line.serialNumbers ?? ''}
+                              onChange={(e) => updateBillLine(idx, { serialNumbers: e.target.value })}
+                              placeholder="Serial / IMEI..."
+                              className="w-full rounded border border-slate-300 px-2 py-1"
                             />
                           </td>
                         )}

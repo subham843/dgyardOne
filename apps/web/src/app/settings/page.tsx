@@ -1,7 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { BILLING_CYCLE_LABELS, PERMISSIONS, PLAN_TIER_LABELS } from '@dgyard/shared';
+import {
+  BILLING_CYCLE_LABELS,
+  INDUSTRY_PRESETS,
+  INDUSTRY_PROFILES,
+  PERMISSIONS,
+  PLAN_TIER_LABELS,
+  type IndustryProfileCode,
+} from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { LicenseActivationPanel, type LicenseStatusResponse } from '@/components/license-gate';
 import { apiFetch } from '@/lib/api-client';
@@ -30,10 +37,19 @@ interface BusinessSettings {
   logoDataUrl: string | null;
   invoicePageSize: string;
   invoiceFooterNote: string | null;
+  industryType: IndustryProfileCode;
   allowNegativeStock: boolean;
   enableBatchNumber: boolean;
   enableMfgDate: boolean;
   enableExpiryDate: boolean;
+  enableVariantMatrix: boolean;
+  enableSerialTracking: boolean;
+  enableMultiUom: boolean;
+  enableBomProduction: boolean;
+  upiId: string | null;
+  upiPayeeName: string | null;
+  defaultTdsPercent: number;
+  defaultTcsPercent: number;
   workingHoursStart: string;
   workingHoursEnd: string;
   photoRetentionDays: number;
@@ -275,10 +291,19 @@ export default function SettingsPage() {
           logoDataUrl: settings.logoDataUrl ?? null,
           invoicePageSize: settings.invoicePageSize || 'A4',
           invoiceFooterNote: settings.invoiceFooterNote || null,
+          industryType: settings.industryType || 'GENERAL_TRADING',
           allowNegativeStock: settings.allowNegativeStock,
           enableBatchNumber: settings.enableBatchNumber,
           enableMfgDate: settings.enableMfgDate,
           enableExpiryDate: settings.enableExpiryDate,
+          enableVariantMatrix: Boolean(settings.enableVariantMatrix),
+          enableSerialTracking: Boolean(settings.enableSerialTracking),
+          enableMultiUom: Boolean(settings.enableMultiUom),
+          enableBomProduction: Boolean(settings.enableBomProduction),
+          upiId: settings.upiId?.trim() || null,
+          upiPayeeName: settings.upiPayeeName?.trim() || null,
+          defaultTdsPercent: Number(settings.defaultTdsPercent || 0),
+          defaultTcsPercent: Number(settings.defaultTcsPercent || 0),
           workingHoursStart: settings.workingHoursStart,
           workingHoursEnd: settings.workingHoursEnd,
           photoRetentionDays: settings.photoRetentionDays,
@@ -287,7 +312,7 @@ export default function SettingsPage() {
       const next = { ...settings, ...updated };
       setSettings(next);
       setCachedApiGet('/business/preferences', next);
-      setMessage('Business settings, logo & invoice page setup saved.');
+      setMessage('Business settings, industry profile & invoice setup saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update settings');
     } finally {
@@ -306,7 +331,7 @@ export default function SettingsPage() {
           return {
             version: '1.0',
             exportedAt: new Date().toISOString(),
-            business: settings ?? user?.business ?? { name: 'CosmoTrack ERP' },
+            business: settings ?? user?.business ?? { name: 'D.G.Yard One' },
             ...(localState.snapshot as Record<string, unknown>),
           };
         }
@@ -348,7 +373,7 @@ export default function SettingsPage() {
       const dc = typeof window !== 'undefined' ? window.dgyardDesktop?.dataCenter : undefined;
       if (dc) {
         const payload = await fetchFullBackupPayloadForExport();
-        const bizName = settings?.name || user?.business.name || 'CosmoTrack';
+        const bizName = settings?.name || user?.business.name || 'D.G.Yard One';
         const res = quickToDataFolder
           ? await dc.saveQuickBackup(payload, backupPassword || undefined, bizName)
           : await dc.saveEncryptedBackup(payload, backupPassword || undefined, bizName);
@@ -957,11 +982,49 @@ export default function SettingsPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
-              <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2.5">
-                <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Inventory Batch, Mfg Date &amp; Expiry Options (Turn ON to show in Purchase/Sales)
+              <div className="sm:col-span-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-indigo-900">
+                    Industry Profile &amp; Dynamic Fields (Tailored for Your Business Type)
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Select your business category so Products, Purchases, Sales &amp; Inventory show
+                    only relevant fields (e.g., Medicine shows Batch/Expiry &amp; hides Size/Color;
+                    Apparel shows Size/Color &amp; hides Batch/Expiry).
+                  </p>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Business Category / Industry Profile
+                    </label>
+                    <select
+                      value={settings.industryType || 'GENERAL_TRADING'}
+                      onChange={(e) => {
+                        const nextCode = e.target.value as IndustryProfileCode;
+                        const preset = INDUSTRY_PRESETS[nextCode].flags;
+                        setSettings({
+                          ...settings,
+                          industryType: nextCode,
+                          ...preset,
+                        });
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                    >
+                      {INDUSTRY_PROFILES.map((code) => (
+                        <option key={code} value={code}>
+                          {INDUSTRY_PRESETS[code].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-xs text-slate-600 flex items-center">
+                    {INDUSTRY_PRESETS[settings.industryType || 'GENERAL_TRADING'].description}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
                   <label className="flex items-center gap-2 text-sm text-slate-800">
                     <input
                       type="checkbox"
@@ -971,7 +1034,7 @@ export default function SettingsPage() {
                       }
                       className="h-4 w-4 rounded border-slate-300"
                     />
-                    <span>Enable Batch Number</span>
+                    <span>Batch / Lot Number (Pharma, FMCG, Cosmetics)</span>
                   </label>
                   <label className="flex items-center gap-2 text-sm text-slate-800">
                     <input
@@ -982,7 +1045,7 @@ export default function SettingsPage() {
                       }
                       className="h-4 w-4 rounded border-slate-300"
                     />
-                    <span>Enable Manufacturing (Mfg) Date</span>
+                    <span>Manufacturing (Mfg) Date</span>
                   </label>
                   <label className="flex items-center gap-2 text-sm text-slate-800">
                     <input
@@ -993,7 +1056,51 @@ export default function SettingsPage() {
                       }
                       className="h-4 w-4 rounded border-slate-300"
                     />
-                    <span>Enable Expiry Date (FEFO)</span>
+                    <span>Expiry Date &amp; FEFO Dispatch</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.enableVariantMatrix)}
+                      onChange={(e) =>
+                        setSettings({ ...settings, enableVariantMatrix: e.target.checked })
+                      }
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Size / Color / Style Variants (Apparel, Shoes)</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.enableSerialTracking)}
+                      onChange={(e) =>
+                        setSettings({ ...settings, enableSerialTracking: e.target.checked })
+                      }
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>IMEI / Serial No. &amp; Warranty (Electronics)</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.enableMultiUom)}
+                      onChange={(e) =>
+                        setSettings({ ...settings, enableMultiUom: e.target.checked })
+                      }
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Multi-Unit Conversion (e.g., 1 Box = 12 Pcs)</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.enableBomProduction)}
+                      onChange={(e) =>
+                        setSettings({ ...settings, enableBomProduction: e.target.checked })
+                      }
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Manufacturing &amp; Bill of Materials (BOM)</span>
                   </label>
                   <label className="flex items-center gap-2 text-sm text-slate-800">
                     <input
@@ -1007,6 +1114,63 @@ export default function SettingsPage() {
                     />
                     <span>Allow Negative Stock Dispatch</span>
                   </label>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 border-t border-indigo-200/70 pt-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Merchant UPI ID (for Invoice QR)
+                    </label>
+                    <input
+                      value={settings.upiId ?? ''}
+                      onChange={(e) => setSettings({ ...settings, upiId: e.target.value })}
+                      placeholder="merchant@okicici"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      UPI Payee Display Name
+                    </label>
+                    <input
+                      value={settings.upiPayeeName ?? ''}
+                      onChange={(e) => setSettings({ ...settings, upiPayeeName: e.target.value })}
+                      placeholder={settings.name}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Default TDS %
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={30}
+                      value={settings.defaultTdsPercent ?? 0}
+                      onChange={(e) =>
+                        setSettings({ ...settings, defaultTdsPercent: Number(e.target.value) || 0 })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Default TCS %
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={30}
+                      value={settings.defaultTcsPercent ?? 0}
+                      onChange={(e) =>
+                        setSettings({ ...settings, defaultTcsPercent: Number(e.target.value) || 0 })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                  </div>
                 </div>
               </div>
               <div className="sm:col-span-2 flex justify-end">

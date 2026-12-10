@@ -13,9 +13,14 @@ const createExpenseSchema = z.object({
   branchId: z.string().uuid().optional(),
   expenseDate: z.string().min(8),
   category: z.string().min(2).max(100),
+  vendorName: z.string().max(120).optional(),
+  billNumber: z.string().max(60).optional(),
+  taxPercent: z.number().min(0).max(50).optional(),
+  taxAmount: z.number().min(0).optional(),
   amount: z.number().positive(),
   paymentMode: z.enum(PAYMENT_MODES),
   remarks: z.string().max(300).optional(),
+  receiptUrl: z.string().max(500).optional(),
 });
 
 const createStaffExpenseSchema = z.object({

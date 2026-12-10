@@ -73,6 +73,13 @@ const createProductSchema = z.object({
   mrp: z.number().min(0).optional(),
   minStockLevel: z.number().int().min(0).optional(),
   trackBatches: z.boolean().optional(),
+  secondaryUnitName: z.string().max(40).optional().nullable(),
+  unitConversionRate: z.number().positive().max(100000).optional(),
+  variantSize: z.string().max(40).optional().nullable(),
+  variantColor: z.string().max(40).optional().nullable(),
+  variantStyle: z.string().max(60).optional().nullable(),
+  warrantyMonths: z.number().int().min(0).max(120).optional(),
+  saltComposition: z.string().max(180).optional().nullable(),
 });
 
 const updateProductSchema = z.object({
@@ -92,6 +99,13 @@ const updateProductSchema = z.object({
   mrp: z.number().min(0).optional(),
   minStockLevel: z.number().int().min(0).optional(),
   trackBatches: z.boolean().optional(),
+  secondaryUnitName: z.string().max(40).nullable().optional(),
+  unitConversionRate: z.number().positive().max(100000).optional(),
+  variantSize: z.string().max(40).nullable().optional(),
+  variantColor: z.string().max(40).nullable().optional(),
+  variantStyle: z.string().max(60).nullable().optional(),
+  warrantyMonths: z.number().int().min(0).max(120).optional(),
+  saltComposition: z.string().max(180).nullable().optional(),
   isActive: z.boolean().optional(),
 });
 

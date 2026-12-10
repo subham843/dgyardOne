@@ -47,6 +47,49 @@ export default function ReportsPage() {
   const [payload, setPayload] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [downloadingJson, setDownloadingJson] = useState(false);
+
+  async function downloadGstComplianceJson(mode: 'gstr1' | 'eway') {
+    setDownloadingJson(true);
+    setError(null);
+    try {
+      const qs = new URLSearchParams();
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      const data = await apiFetch<Record<string, unknown>>(
+        `/reports/gst/gstr1-export${qs.toString() ? `?${qs.toString()}` : ''}`,
+      );
+      const exportPayload =
+        mode === 'eway'
+          ? {
+              gstin: data.gstin,
+              legalName: data.legalName,
+              fp: data.fp,
+              ewayEligibleInvoices: data.ewayEligible ?? [],
+            }
+          : {
+              gstin: data.gstin,
+              legal_name: data.legalName,
+              fp: data.fp,
+              b2b: data.b2b ?? [],
+              b2cs: data.b2cs ?? [],
+              hsn: data.hsn ?? [],
+            };
+      const blob = new Blob([JSON.stringify(exportPayload, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${mode}-${from || 'all'}-to-${to || 'today'}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate compliance JSON');
+    } finally {
+      setDownloadingJson(false);
+    }
+  }
 
   const loadReport = useCallback(async () => {
     setLoading(true);
@@ -274,6 +317,34 @@ export default function ReportsPage() {
 
       {!loading && payload && tab === 'gst' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-3">
+            <div>
+              <div className="text-xs font-bold text-indigo-950">
+                GST Portal &amp; E-Way Compliance Export
+              </div>
+              <div className="text-[11px] text-indigo-700">
+                Export GSTR-1 JSON (B2B, B2CS &amp; HSN summary) or E-Way Bill eligible invoices (₹50,000+).
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={downloadingJson}
+                onClick={() => void downloadGstComplianceJson('gstr1')}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {downloadingJson ? 'Preparing...' : 'Download GSTR-1 JSON'}
+              </button>
+              <button
+                type="button"
+                disabled={downloadingJson}
+                onClick={() => void downloadGstComplianceJson('eway')}
+                className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+              >
+                Download E-Way Bill JSON
+              </button>
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Kpi label="Output GST (Net)" value={`₹${(payload.summary?.outputGst ?? 0).toFixed(2)}`} />
             <Kpi label="Input GST (Net)" value={`₹${(payload.summary?.inputGst ?? 0).toFixed(2)}`} />

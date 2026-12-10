@@ -272,8 +272,8 @@ export function AppsLauncherScreen({
         <Text style={styles.logoutText}>Sign Out of Workspace</Text>
       </TouchableOpacity>
       <View style={styles.footerBrand}>
-        <Text style={styles.footerBrandTitle}>CosmoTrack ERP</Text>
-        <Text style={styles.footerBrandSub}>Power By D.G.Yard</Text>
+        <Text style={styles.footerBrandTitle}>D.G.Yard One</Text>
+        <Text style={styles.footerBrandSub}>Universal Business ERP</Text>
       </View>
     </ScrollView>
   );

@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { INDUSTRY_PRESETS, type IndustryProfileCode } from '@dgyard/shared';
 import type { AccountType, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -39,17 +40,30 @@ export class BusinessService {
         logoDataUrl: true,
         invoicePageSize: true,
         invoiceFooterNote: true,
+        industryType: true,
         allowNegativeStock: true,
         enableBatchNumber: true,
         enableMfgDate: true,
         enableExpiryDate: true,
+        enableVariantMatrix: true,
+        enableSerialTracking: true,
+        enableMultiUom: true,
+        enableBomProduction: true,
+        upiId: true,
+        upiPayeeName: true,
+        defaultTdsPercent: true,
+        defaultTcsPercent: true,
         workingHoursStart: true,
         workingHoursEnd: true,
         photoRetentionDays: true,
       },
     });
     if (!business) throw new NotFoundException('Business not found');
-    return business;
+    return {
+      ...business,
+      defaultTdsPercent: Number(business.defaultTdsPercent),
+      defaultTcsPercent: Number(business.defaultTcsPercent),
+    };
   }
 
   async getSettings(businessId: string) {
@@ -84,6 +98,8 @@ export class BusinessService {
       logoDataUrl?: string | null;
       invoicePageSize?: string;
       invoiceFooterNote?: string | null;
+      industryType?: IndustryProfileCode;
+      applyIndustryPreset?: boolean;
       allowNegativeStock?: boolean;
       workingHoursStart?: string;
       workingHoursEnd?: string;
@@ -91,14 +107,31 @@ export class BusinessService {
       enableBatchNumber?: boolean;
       enableMfgDate?: boolean;
       enableExpiryDate?: boolean;
+      enableVariantMatrix?: boolean;
+      enableSerialTracking?: boolean;
+      enableMultiUom?: boolean;
+      enableBomProduction?: boolean;
+      upiId?: string | null;
+      upiPayeeName?: string | null;
+      defaultTdsPercent?: number;
+      defaultTcsPercent?: number;
     },
   ) {
     const existing = await this.prisma.business.findUnique({ where: { id: businessId } });
     if (!existing) throw new NotFoundException('Business not found');
 
+    const { applyIndustryPreset, ...rest } = data;
+    const presetFlags =
+      applyIndustryPreset && data.industryType && INDUSTRY_PRESETS[data.industryType]
+        ? INDUSTRY_PRESETS[data.industryType].flags
+        : {};
+
     const cleanedData = {
-      ...data,
-      email: data.email === '' ? null : data.email,
+      ...presetFlags,
+      ...rest,
+      email: rest.email === '' ? null : rest.email,
+      upiId: rest.upiId === '' ? null : rest.upiId?.trim(),
+      upiPayeeName: rest.upiPayeeName === '' ? null : rest.upiPayeeName?.trim(),
     };
 
     const updated = await this.prisma.business.update({

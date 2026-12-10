@@ -153,6 +153,10 @@ export default function SalesPage() {
   const { user } = useAuth();
   const [tab, setTab] = useState<SalesTab>('create');
   const [enableBatchNumber, setEnableBatchNumber] = useState(false);
+  const [enableVariantMatrix, setEnableVariantMatrix] = useState(false);
+  const [enableSerialTracking, setEnableSerialTracking] = useState(false);
+  const [tdsAmount, setTdsAmount] = useState('');
+  const [tcsAmount, setTcsAmount] = useState('');
   const [businessProfile, setBusinessProfile] = useState<InvoiceBusinessProfile | null>(null);
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
   const [returnsList, setReturnsList] = useState<SalesReturnRow[]>([]);
@@ -208,6 +212,8 @@ export default function SalesPage() {
       discountPercent: number;
       unitPrice?: number;
       customRate?: boolean;
+      variantLabel?: string;
+      serialNumbers?: string;
     }>
   >([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
   const [lastDealerRates, setLastDealerRates] = useState<
@@ -247,7 +253,13 @@ export default function SalesPage() {
           apiFetch<Product[]>('/masters/products?activeOnly=true'),
           apiFetch<Godown[]>('/inventory/godowns'),
           apiFetch<{ orders: ApprovedOrder[] }>('/orders?status=APPROVED'),
-          apiFetch<InvoiceBusinessProfile & { enableBatchNumber: boolean }>('/business/preferences'),
+          apiFetch<
+            InvoiceBusinessProfile & {
+              enableBatchNumber?: boolean;
+              enableVariantMatrix?: boolean;
+              enableSerialTracking?: boolean;
+            }
+          >('/business/preferences'),
           canViewStaff
             ? apiFetch<
                 Array<{ id: string; roleCode?: string; profile: { fullName: string; mobile?: string } }>
@@ -261,6 +273,8 @@ export default function SalesPage() {
       setGodowns(gdnRows);
       setStaffList(Array.isArray(stRows) ? stRows : []);
       setEnableBatchNumber(Boolean(prefs?.enableBatchNumber));
+      setEnableVariantMatrix(Boolean(prefs?.enableVariantMatrix));
+      setEnableSerialTracking(Boolean(prefs?.enableSerialTracking));
       if (prefs) setBusinessProfile(prefs);
       if (!godownId && gdnRows[0]) setGodownId(gdnRows[0].id);
       if (!retGodownId && gdnRows[0]) setRetGodownId(gdnRows[0].id);
@@ -472,6 +486,8 @@ export default function SalesPage() {
           freeQuantity: l.freeQuantity,
           discountPercent: l.discountPercent,
           unitPrice,
+          variantLabel: enableVariantMatrix ? l.variantLabel || undefined : undefined,
+          serialNumbers: enableSerialTracking ? l.serialNumbers || undefined : undefined,
         };
       });
     if (!dealerId || validLines.length === 0) {
@@ -494,6 +510,8 @@ export default function SalesPage() {
           isPartialDispatch: selectedOrderId ? isPartial : false,
           isGstInvoice: isGst,
           invoiceDate,
+          tdsAmount: Number(tdsAmount || 0) > 0 ? Number(tdsAmount) : undefined,
+          tcsAmount: Number(tcsAmount || 0) > 0 ? Number(tcsAmount) : undefined,
           items: validLines,
         },
         `Sales Invoice (${partyName})`,
@@ -524,6 +542,8 @@ export default function SalesPage() {
       setSelectedOrderId('');
       setCollectNow(false);
       setCollectAmount('');
+      setTdsAmount('');
+      setTcsAmount('');
       setLines([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
       if (res.queuedOffline) {
         setSuccess('Saved offline — invoice will sync automatically when online.');
@@ -910,6 +930,8 @@ export default function SalesPage() {
                 <tr>
                   <th className="px-2 py-2 w-8">#</th>
                   <th className="px-2 py-2 min-w-[260px]">Product Item</th>
+                  {enableVariantMatrix && <th className="px-2 py-2 w-28">Size / Variant</th>}
+                  {enableSerialTracking && <th className="px-2 py-2 w-36">IMEI / Serial No.</th>}
                   <th className="px-2 py-2 w-20 text-right">Qty</th>
                   <th className="px-2 py-2 w-16 text-right">Free</th>
                   <th className="px-2 py-2 w-24 text-right">Rate ₹</th>
@@ -987,6 +1009,36 @@ export default function SalesPage() {
                           }}
                         />
                       </td>
+                      {enableVariantMatrix && (
+                        <td className="px-2 py-1.5">
+                          <input
+                            data-tally-field="true"
+                            value={line.variantLabel ?? ''}
+                            onChange={(e) => {
+                              const copy = [...lines];
+                              copy[idx] = { ...copy[idx], variantLabel: e.target.value };
+                              setLines(copy);
+                            }}
+                            placeholder="Size / Color"
+                            className="w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                          />
+                        </td>
+                      )}
+                      {enableSerialTracking && (
+                        <td className="px-2 py-1.5">
+                          <input
+                            data-tally-field="true"
+                            value={line.serialNumbers ?? ''}
+                            onChange={(e) => {
+                              const copy = [...lines];
+                              copy[idx] = { ...copy[idx], serialNumbers: e.target.value };
+                              setLines(copy);
+                            }}
+                            placeholder="Serial / IMEI..."
+                            className="w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                          />
+                        </td>
+                      )}
                       <td className="px-2 py-1.5">
                         <input
                           type="number"
@@ -1147,14 +1199,38 @@ export default function SalesPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-5 text-xs">
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-500">TDS ₹</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={tdsAmount}
+                  onChange={(e) => setTdsAmount(e.target.value)}
+                  placeholder="0"
+                  className="w-16 rounded border border-slate-300 bg-white px-1.5 py-1 text-right text-xs"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-500">TCS ₹</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={tcsAmount}
+                  onChange={(e) => setTcsAmount(e.target.value)}
+                  placeholder="0"
+                  className="w-16 rounded border border-slate-300 bg-white px-1.5 py-1 text-right text-xs"
+                />
+              </div>
               <span>Qty: <strong>{voucherTotals.qty}</strong></span>
               <span>
                 Taxable: <strong>₹{(voucherTotals.gross - voucherTotals.discount).toFixed(2)}</strong>
               </span>
               <span>GST: <strong>₹{voucherTotals.tax.toFixed(2)}</strong></span>
               <span className="text-base font-bold text-slate-900">
-                Total: ₹{voucherTotals.net.toFixed(2)}
+                Total: ₹{Math.max(0, voucherTotals.net - (Number(tdsAmount) || 0) + (Number(tcsAmount) || 0)).toFixed(2)}
               </span>
               <button
                 type="submit"
@@ -1253,7 +1329,7 @@ export default function SalesPage() {
           invoice={printInvoice}
           business={
             businessProfile ?? {
-              name: user?.business.name ?? 'CosmoTrack ERP',
+              name: user?.business.name ?? 'D.G.Yard One',
               tagline: user?.business.tagline ?? null,
             }
           }

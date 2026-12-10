@@ -10,6 +10,7 @@ import {
   Settings2,
   Share2,
 } from 'lucide-react';
+import { UpiQrBadge } from '@/components/upi-qr';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   amountToIndianWords,
@@ -471,6 +472,18 @@ export function InvoicePrintView({
               </div>
             </div>
 
+            {business.upiId && invoice.balanceAmount > 0 && (
+              <div className="flex justify-center border-b border-dashed border-slate-400 py-2">
+                <UpiQrBadge
+                  upiId={business.upiId}
+                  payeeName={business.upiPayeeName || business.name || 'D.G.Yard One'}
+                  amount={invoice.balanceAmount}
+                  reference={invoice.invoiceNumber}
+                  size={84}
+                />
+              </div>
+            )}
+
             {setup.showTerms && (
               <div className="pt-2 text-center text-[9px] text-slate-600">
                 {business.invoiceFooterNote && (
@@ -506,7 +519,7 @@ export function InvoicePrintView({
                 )}
                 <div className="min-w-0 flex-1">
                   <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
-                    {business.name || 'CosmoTrack ERP'}
+                    {business.name || 'D.G.Yard One'}
                   </h2>
                   {business.legalName && business.legalName !== business.name && (
                     <div className="text-[11px] font-medium text-slate-600">
@@ -627,7 +640,11 @@ export function InvoicePrintView({
                     </td>
                     <td className="border-b border-r border-slate-200 px-2.5 py-2">
                       <div className="font-semibold text-slate-900">{it.product.name}</div>
-                      <div className="text-[10px] text-slate-500">SKU: {it.product.sku}</div>
+                      <div className="text-[10px] text-slate-500">
+                        SKU: {it.product.sku}
+                        {it.variantLabel ? ` • ${it.variantLabel}` : ''}
+                        {it.serialNumbers ? ` • S/N: ${it.serialNumbers}` : ''}
+                      </div>
                     </td>
                     {setup.showHsn && (
                       <td className="border-b border-r border-slate-200 px-2 py-2 text-center text-slate-600">
@@ -709,6 +726,18 @@ export function InvoicePrintView({
                       <span className="tabular-nums">₹{invoice.taxAmount.toFixed(2)}</span>
                     </div>
                   ))}
+                {(invoice.tdsAmount ?? 0) > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Less: TDS Deducted</span>
+                    <span className="tabular-nums">-₹{(invoice.tdsAmount ?? 0).toFixed(2)}</span>
+                  </div>
+                )}
+                {(invoice.tcsAmount ?? 0) > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Add: TCS Collected</span>
+                    <span className="tabular-nums">+₹{(invoice.tcsAmount ?? 0).toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-slate-300 pt-1.5 text-sm font-extrabold text-slate-900">
                   <span>Grand Total</span>
                   <span className="tabular-nums">₹{invoice.totalAmount.toFixed(2)}</span>
@@ -728,21 +757,34 @@ export function InvoicePrintView({
               </div>
             </div>
 
-            {/* Terms & Signatory */}
+            {/* Terms, UPI QR & Signatory */}
             <div className="grid grid-cols-1 border-x border-b border-slate-300 text-xs sm:grid-cols-12">
-              <div className="border-b border-slate-300 p-4 sm:col-span-7 sm:border-b-0 sm:border-r">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Declaration &amp; Terms
+              <div className="flex items-start justify-between gap-3 border-b border-slate-300 p-4 sm:col-span-7 sm:border-b-0 sm:border-r">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Declaration &amp; Terms
+                  </div>
+                  <div className="mt-1 whitespace-pre-line text-[11px] text-slate-600">
+                    {setup.showTerms && business.invoiceFooterNote?.trim()
+                      ? business.invoiceFooterNote.trim()
+                      : '1. Goods once sold will not be taken back without prior approval.\n2. We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.'}
+                  </div>
                 </div>
-                <div className="mt-1 whitespace-pre-line text-[11px] text-slate-600">
-                  {setup.showTerms && business.invoiceFooterNote?.trim()
-                    ? business.invoiceFooterNote.trim()
-                    : '1. Goods once sold will not be taken back without prior approval.\n2. We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.'}
-                </div>
+                {business.upiId && invoice.balanceAmount > 0 && (
+                  <div className="shrink-0">
+                    <UpiQrBadge
+                      upiId={business.upiId}
+                      payeeName={business.upiPayeeName || business.name || 'D.G.Yard One'}
+                      amount={invoice.balanceAmount}
+                      reference={invoice.invoiceNumber}
+                      size={88}
+                    />
+                  </div>
+                )}
               </div>
               <div className="flex flex-col justify-between p-4 text-right sm:col-span-5">
                 <div className="text-[11px] font-bold text-slate-800">
-                  For {business.name || 'CosmoTrack ERP'}
+                  For {business.name || 'D.G.Yard One'}
                 </div>
                 <div className="mt-10 border-t border-dashed border-slate-300 pt-1 text-[10px] text-slate-500">
                   Authorised Signatory

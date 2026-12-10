@@ -466,4 +466,123 @@ export class ReportsService {
       })),
     };
   }
+
+  async getGstr1Export(businessId: string, from?: string, to?: string) {
+    const [business, invoices] = await Promise.all([
+      this.prisma.business.findUnique({
+        where: { id: businessId },
+        select: { gstin: true, legalName: true, name: true, state: true },
+      }),
+      this.prisma.salesInvoice.findMany({
+        where: {
+          businessId,
+          isGstInvoice: true,
+          invoiceDate:
+            from || to
+              ? {
+                  gte: from ? new Date(`${from}T00:00:00.000`) : undefined,
+                  lte: to ? new Date(`${to}T23:59:59.999`) : undefined,
+                }
+              : undefined,
+        },
+        include: {
+          dealer: { select: { shopName: true, gstin: true, addresses: { where: { isPrimary: true }, take: 1 } } },
+          items: { include: { product: { select: { hsnCode: true, name: true, taxPercent: true } } } },
+        },
+        orderBy: { invoiceDate: 'asc' },
+      }),
+    ]);
+
+    const b2bMap = new Map<string, { ctin: string; partyName: string; inv: unknown[] }>();
+    const b2csMap = new Map<number, { rt: number; txval: number; camt: number; samt: number }>();
+    const hsnMap = new Map<
+      string,
+      { hsn_sc: string; desc: string; qty: number; val: number; txval: number; tax: number; rt: number }
+    >();
+
+    for (const inv of invoices) {
+      const taxable = Number((Number(inv.subtotal) - Number(inv.discountAmount)).toFixed(2));
+      const gst = Number(inv.taxAmount);
+      const val = Number(inv.totalAmount);
+      const gstin = inv.dealer.gstin?.trim().toUpperCase() || '';
+
+      for (const it of inv.items) {
+        const hsn = it.product.hsnCode?.trim() || '9999';
+        const rt = Number(it.product.taxPercent);
+        const lineTaxable = Number((Number(it.totalAmount) - Number(it.taxAmount)).toFixed(2));
+        const prevHsn = hsnMap.get(`${hsn}:${rt}`) ?? {
+          hsn_sc: hsn,
+          desc: it.product.name,
+          qty: 0,
+          val: 0,
+          txval: 0,
+          tax: 0,
+          rt,
+        };
+        prevHsn.qty += it.quantity;
+        prevHsn.val = Number((prevHsn.val + Number(it.totalAmount)).toFixed(2));
+        prevHsn.txval = Number((prevHsn.txval + lineTaxable).toFixed(2));
+        prevHsn.tax = Number((prevHsn.tax + Number(it.taxAmount)).toFixed(2));
+        hsnMap.set(`${hsn}:${rt}`, prevHsn);
+      }
+
+      if (gstin.length === 15) {
+        const bucket = b2bMap.get(gstin) ?? {
+          ctin: gstin,
+          partyName: inv.dealer.shopName,
+          inv: [],
+        };
+        bucket.inv.push({
+          inum: inv.invoiceNumber,
+          idt: new Date(inv.invoiceDate).toISOString().slice(0, 10),
+          val,
+          txval: taxable,
+          gst,
+          pos: gstin.slice(0, 2),
+        });
+        b2bMap.set(gstin, bucket);
+      } else {
+        const dominantRt = inv.items[0] ? Number(inv.items[0].product.taxPercent) : 18;
+        const prev = b2csMap.get(dominantRt) ?? { rt: dominantRt, txval: 0, camt: 0, samt: 0 };
+        prev.txval = Number((prev.txval + taxable).toFixed(2));
+        prev.camt = Number((prev.camt + gst / 2).toFixed(2));
+        prev.samt = Number((prev.samt + gst / 2).toFixed(2));
+        b2csMap.set(dominantRt, prev);
+      }
+    }
+
+    const ewayEligible = invoices
+      .filter((inv) => Number(inv.totalAmount) >= 50000)
+      .map((inv) => ({
+        docNo: inv.invoiceNumber,
+        docDate: new Date(inv.invoiceDate).toLocaleDateString('en-GB'),
+        fromGstin: business?.gstin || '',
+        fromTrdName: business?.legalName || business?.name || '',
+        toGstin: inv.dealer.gstin || 'URP',
+        toTrdName: inv.dealer.shopName,
+        toPlace: inv.dealer.addresses?.[0]?.city || '',
+        totalValue: Number((Number(inv.subtotal) - Number(inv.discountAmount)).toFixed(2)),
+        cgstValue: Number((Number(inv.taxAmount) / 2).toFixed(2)),
+        sgstValue: Number((Number(inv.taxAmount) / 2).toFixed(2)),
+        totInvValue: Number(inv.totalAmount),
+        itemList: inv.items.map((it) => ({
+          productName: it.product.name,
+          hsnCode: Number(it.product.hsnCode || 9999),
+          quantity: it.quantity,
+          taxableAmount: Number((Number(it.totalAmount) - Number(it.taxAmount)).toFixed(2)),
+          cgstRate: Number((Number(it.product.taxPercent) / 2).toFixed(2)),
+          sgstRate: Number((Number(it.product.taxPercent) / 2).toFixed(2)),
+        })),
+      }));
+
+    return {
+      gstin: business?.gstin || '',
+      legalName: business?.legalName || business?.name || '',
+      fp: new Date().toISOString().slice(0, 7),
+      b2b: Array.from(b2bMap.values()),
+      b2cs: Array.from(b2csMap.values()),
+      hsn: { data: Array.from(hsnMap.values()) },
+      ewayEligible,
+    };
+  }
 }

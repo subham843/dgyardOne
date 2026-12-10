@@ -2,7 +2,7 @@
   "name": "@dgyard/desktop",
   "version": "0.3.0",
   "private": true,
-  "description": "CosmoTrack ERP (Power By D.G.Yard) - Offline-First Windows Desktop Application",
+  "description": "D.G.Yard One - Offline-First Universal Business ERP Desktop Application",
   "author": "D.G.Yard",
   "main": "main.js",
   "scripts": {
@@ -16,7 +16,7 @@
   },
   "build": {
     "appId": "com.dgyard.cosmotrack.desktop",
-    "productName": "CosmoTrack ERP",
+    "productName": "D.G.Yard One",
     "electronVersion": "33.4.11",
     "electronDist": "../../node_modules/electron/dist",
     "npmRebuild": false,
@@ -54,11 +54,11 @@
       "license": "LICENSE.txt",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "CosmoTrack ERP",
-      "uninstallDisplayName": "CosmoTrack ERP",
+      "shortcutName": "D.G.Yard One",
+      "uninstallDisplayName": "D.G.Yard One",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "CosmoTrack-ERP-Setup-${version}.exe",
+      "artifactName": "D.G.Yard-One-Setup-${version}.exe",
       "installerIcon": "icon.ico",
       "uninstallerIcon": "icon.ico",
       "installerHeaderIcon": "icon.ico"

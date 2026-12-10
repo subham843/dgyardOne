@@ -30,6 +30,8 @@ export interface InvoiceBusinessProfile {
   logoDataUrl?: string | null;
   invoicePageSize?: string | null;
   invoiceFooterNote?: string | null;
+  upiId?: string | null;
+  upiPayeeName?: string | null;
 }
 
 export interface PrintableInvoiceItem {
@@ -41,6 +43,8 @@ export interface PrintableInvoiceItem {
   discountAmount: number;
   taxAmount: number;
   totalAmount: number;
+  serialNumbers?: string | null;
+  variantLabel?: string | null;
   product: { name: string; sku: string; hsnCode: string | null };
 }
 
@@ -52,6 +56,8 @@ export interface PrintableInvoice {
   subtotal: number;
   discountAmount: number;
   taxAmount: number;
+  tdsAmount?: number;
+  tcsAmount?: number;
   totalAmount: number;
   paidAmount: number;
   returnedAmount?: number;
@@ -246,7 +252,7 @@ export function formatInvoiceShareMessage(
   inv: PrintableInvoice,
   business?: InvoiceBusinessProfile | null,
 ): string {
-  const company = business?.name?.trim() || 'CosmoTrack ERP';
+  const company = business?.name?.trim() || 'D.G.Yard One';
   const dateStr = new Date(inv.invoiceDate).toLocaleDateString('en-IN');
   const lines: string[] = [
     `*${company}*`,

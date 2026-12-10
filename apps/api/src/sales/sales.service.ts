@@ -138,12 +138,16 @@ export class SalesService {
       isPartialDispatch?: boolean;
       isGstInvoice?: boolean;
       invoiceDate?: string;
+      tdsAmount?: number;
+      tcsAmount?: number;
       items: Array<{
         productId: string;
         quantity: number;
         freeQuantity?: number;
         unitPrice?: number;
         discountPercent?: number;
+        serialNumbers?: string;
+        variantLabel?: string;
       }>;
     },
   ) {
@@ -218,6 +222,8 @@ export class SalesService {
         discountAmount: calc.discountAmount,
         taxAmount: calc.taxAmount,
         totalAmount: calc.netAmount,
+        serialNumbers: it.serialNumbers?.trim() || null,
+        variantLabel: it.variantLabel?.trim() || null,
       };
     });
 
@@ -228,7 +234,9 @@ export class SalesService {
     subtotal = Number(subtotal.toFixed(2));
     discountAmount = Number(discountAmount.toFixed(2));
     taxAmount = Number(taxAmount.toFixed(2));
-    totalAmount = Number(totalAmount.toFixed(2));
+    const tdsAmount = Number((input.tdsAmount ?? 0).toFixed(2));
+    const tcsAmount = Number((input.tcsAmount ?? 0).toFixed(2));
+    totalAmount = Number((totalAmount + tcsAmount - tdsAmount).toFixed(2));
 
     const invoice = await this.prisma.$transaction(async (tx) => {
       const invoiceNumber = await this.sequenceService.nextNumber(
@@ -252,6 +260,8 @@ export class SalesService {
           subtotal,
           discountAmount,
           taxAmount,
+          tdsAmount,
+          tcsAmount,
           totalAmount,
           items: { create: invoiceItems },
         },

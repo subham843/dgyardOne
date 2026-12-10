@@ -16,6 +16,8 @@ const createInvoiceSchema = z.object({
   isPartialDispatch: z.boolean().optional(),
   isGstInvoice: z.boolean().optional(),
   invoiceDate: z.string().optional(),
+  tdsAmount: z.number().min(0).optional(),
+  tcsAmount: z.number().min(0).optional(),
   items: z
     .array(
       z.object({
@@ -24,6 +26,8 @@ const createInvoiceSchema = z.object({
         freeQuantity: z.number().int().min(0).optional(),
         unitPrice: z.number().nonnegative().optional(),
         discountPercent: z.number().min(0).max(100).optional(),
+        serialNumbers: z.string().max(1500).optional(),
+        variantLabel: z.string().max(120).optional(),
       }),
     )
     .min(1),

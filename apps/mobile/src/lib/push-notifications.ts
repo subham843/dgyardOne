@@ -87,7 +87,7 @@ export async function ensureAndroidNotificationChannel() {
   configureForegroundNotifications();
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('dgyard_alerts', {
-      name: 'CosmoTrack ERP Alerts',
+      name: 'D.G.Yard One Alerts',
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#4F46E5',

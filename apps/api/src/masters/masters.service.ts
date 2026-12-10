@@ -417,6 +417,7 @@ export class MastersService {
         dealerPrice: Number(p.dealerPrice),
         mrp: Number(p.mrp),
         taxPercent: Number(p.taxPercent),
+        unitConversionRate: Number(p.unitConversionRate ?? 1),
         currentStock,
         inventoryBalances: undefined,
       };
@@ -443,6 +444,13 @@ export class MastersService {
       mrp?: number;
       minStockLevel?: number;
       trackBatches?: boolean;
+      secondaryUnitName?: string | null;
+      unitConversionRate?: number;
+      variantSize?: string | null;
+      variantColor?: string | null;
+      variantStyle?: string | null;
+      warrantyMonths?: number;
+      saltComposition?: string | null;
     },
   ) {
     const sku = input.sku.trim().toUpperCase();
@@ -481,6 +489,13 @@ export class MastersService {
         mrp: input.mrp ?? input.sellingPrice,
         minStockLevel: input.minStockLevel ?? 0,
         trackBatches: input.trackBatches ?? true,
+        secondaryUnitName: input.secondaryUnitName?.trim() || null,
+        unitConversionRate: input.unitConversionRate ?? 1,
+        variantSize: input.variantSize?.trim() || null,
+        variantColor: input.variantColor?.trim() || null,
+        variantStyle: input.variantStyle?.trim() || null,
+        warrantyMonths: input.warrantyMonths ?? 0,
+        saltComposition: input.saltComposition?.trim() || null,
       },
       include: {
         company: { select: { id: true, name: true } },
@@ -523,6 +538,13 @@ export class MastersService {
       mrp?: number;
       minStockLevel?: number;
       trackBatches?: boolean;
+      secondaryUnitName?: string | null;
+      unitConversionRate?: number;
+      variantSize?: string | null;
+      variantColor?: string | null;
+      variantStyle?: string | null;
+      warrantyMonths?: number;
+      saltComposition?: string | null;
       isActive?: boolean;
     },
   ) {

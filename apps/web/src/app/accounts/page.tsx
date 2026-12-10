@@ -102,7 +102,25 @@ interface BankAccRow {
   openingBalance: number;
 }
 
-type AccTab = 'pnl' | 'balance' | 'trial' | 'cashbank' | 'ledger' | 'journals' | 'coa';
+interface BankReconRes {
+  account: BankAccRow;
+  summary: {
+    totalTransactions: number;
+    reconciledCount: number;
+    unreconciledCount: number;
+    statementBalance: number;
+  };
+  transactions: Array<{
+    id: string;
+    txnDate: string;
+    amount: number;
+    txnType: string;
+    referenceNo: string | null;
+    isReconciled: boolean;
+  }>;
+}
+
+type AccTab = 'pnl' | 'balance' | 'trial' | 'cashbank' | 'reconcile' | 'ledger' | 'journals' | 'coa';
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
 export default function AccountsPage() {
@@ -146,6 +164,12 @@ export default function AccountsPage() {
   const [bankAccNo, setBankAccNo] = useState('');
   const [bankIfsc, setBankIfsc] = useState('');
 
+  // Bank Reconciliation state
+  const [reconBankId, setReconBankId] = useState('');
+  const [reconData, setReconData] = useState<BankReconRes | null>(null);
+  const [reconCsvText, setReconCsvText] = useState('');
+  const [reconLoading, setReconLoading] = useState(false);
+
   const loadAll = useCallback(async () => {
     setError(null);
     try {
@@ -173,6 +197,7 @@ export default function AccountsPage() {
       setJournals(jvs);
       setBanks(bks);
       if (!selectedAccountId && accs[0]) setSelectedAccountId(accs[0].id);
+      if (!reconBankId && bks[0]) setReconBankId(bks[0].id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load accounting books');
     }
@@ -307,6 +332,94 @@ export default function AccountsPage() {
 
   const activeBook = bookChoice === 'cash' ? cashBook : bankBook;
 
+  const loadReconciliation = useCallback(async (bankId: string) => {
+    if (!bankId) return;
+    setReconLoading(true);
+    try {
+      const res = await apiFetch<BankReconRes>(`/accounting/bank-reconciliation/${bankId}`);
+      setReconData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load bank statement');
+    } finally {
+      setReconLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'reconcile' && reconBankId) {
+      void loadReconciliation(reconBankId);
+    }
+  }, [tab, reconBankId, loadReconciliation]);
+
+  async function handleImportStatementCsv(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reconBankId) return;
+    setError(null);
+    setSuccess(null);
+    const lines = reconCsvText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const transactions: Array<{
+      txnDate: string;
+      amount: number;
+      txnType: 'DEBIT' | 'CREDIT';
+      referenceNo?: string;
+    }> = [];
+    for (const raw of lines) {
+      if (raw.toLowerCase().startsWith('date')) continue;
+      const parts = raw.split(',').map((s) => s.trim());
+      if (parts.length < 3) continue;
+      const [dateStr, typeOrDesc, amtOrType, maybeRef] = parts;
+      const maybeAmt = Number(amtOrType);
+      let txnType: 'DEBIT' | 'CREDIT' = 'CREDIT';
+      let amount = 0;
+      let referenceNo: string | undefined;
+      if (Number.isFinite(maybeAmt) && maybeAmt > 0) {
+        amount = maybeAmt;
+        txnType = typeOrDesc.toUpperCase().startsWith('D') ? 'DEBIT' : 'CREDIT';
+        referenceNo = maybeRef || undefined;
+      } else {
+        const altAmt = Number(typeOrDesc);
+        if (!Number.isFinite(altAmt) || altAmt <= 0) continue;
+        amount = altAmt;
+        txnType = amtOrType.toUpperCase().startsWith('D') ? 'DEBIT' : 'CREDIT';
+        referenceNo = maybeRef || undefined;
+      }
+      if (!Number.isNaN(Date.parse(dateStr))) {
+        transactions.push({ txnDate: dateStr, amount, txnType, referenceNo });
+      }
+    }
+    if (transactions.length === 0) {
+      setError('Paste valid rows: YYYY-MM-DD, CREDIT|DEBIT, Amount, Reference (optional)');
+      return;
+    }
+    try {
+      const res = await apiFetch<{ importedCount: number }>('/accounting/bank-reconciliation/import', {
+        method: 'POST',
+        body: JSON.stringify({ bankAccountId: reconBankId, transactions }),
+      });
+      setReconCsvText('');
+      setSuccess(`Imported ${res.importedCount} statement rows.`);
+      await loadReconciliation(reconBankId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to import bank statement');
+    }
+  }
+
+  async function toggleReconStatus(id: string, isReconciled: boolean) {
+    setError(null);
+    try {
+      await apiFetch(`/accounting/bank-transactions/${id}/reconcile`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isReconciled }),
+      });
+      if (reconBankId) await loadReconciliation(reconBankId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to toggle reconciliation');
+    }
+  }
+
   return (
     <ErpShell
       title="Accounting & Financial Books"
@@ -319,6 +432,7 @@ export default function AccountsPage() {
             { key: 'balance' as const, label: 'Balance Sheet' },
             { key: 'trial' as const, label: 'Trial Balance' },
             { key: 'cashbank' as const, label: 'Cash & Bank Book' },
+            { key: 'reconcile' as const, label: 'Bank Reconciliation' },
             { key: 'ledger' as const, label: 'Account Ledger' },
             { key: 'journals' as const, label: `Journal Book (${journals.length})` },
             { key: 'coa' as const, label: `Chart of Accounts (${accounts.length})` },
@@ -982,6 +1096,141 @@ export default function AccountsPage() {
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'reconcile' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+            <div className="flex items-center gap-3">
+              <label className="text-xs font-semibold text-slate-700">Select Bank Account:</label>
+              <select
+                value={reconBankId}
+                onChange={(e) => setReconBankId(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              >
+                {banks.length === 0 && <option value="">No bank accounts added yet</option>}
+                {banks.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.bankName} (••••{b.accountNumber.slice(-4)})
+                  </option>
+                ))}
+              </select>
+            </div>
+            {reconData && (
+              <div className="flex flex-wrap gap-4 text-xs">
+                <span>
+                  Total Txns: <strong>{reconData.summary.totalTransactions}</strong>
+                </span>
+                <span className="text-emerald-700">
+                  Reconciled: <strong>{reconData.summary.reconciledCount}</strong>
+                </span>
+                <span className="text-amber-700">
+                  Pending: <strong>{reconData.summary.unreconciledCount}</strong>
+                </span>
+                <span className="text-slate-900">
+                  Statement Bal: <strong>₹{reconData.summary.statementBalance.toFixed(2)}</strong>
+                </span>
+              </div>
+            )}
+          </div>
+
+          {canManage && reconBankId && (
+            <form
+              onSubmit={handleImportStatementCsv}
+              className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Import Bank Statement Rows (CSV)</h3>
+                  <p className="text-xs text-slate-500">
+                    Format per line: <code>YYYY-MM-DD, CREDIT|DEBIT, Amount, Reference/UTR</code>
+                  </p>
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Import Statement Rows
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                value={reconCsvText}
+                onChange={(e) => setReconCsvText(e.target.value)}
+                placeholder={'2026-12-01, CREDIT, 12500.00, UTR882194\n2026-12-02, DEBIT, 3200.00, NEFT-RENT'}
+                className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-xs"
+              />
+            </form>
+          )}
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Reference / UTR</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Reconcile</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {reconLoading && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-xs text-slate-500">
+                      Loading statement...
+                    </td>
+                  </tr>
+                )}
+                {!reconLoading && (!reconData || reconData.transactions.length === 0) && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-xs text-slate-500">
+                      No bank statement rows imported for this account yet.
+                    </td>
+                  </tr>
+                )}
+                {!reconLoading &&
+                  reconData?.transactions.map((tx) => (
+                    <tr key={tx.id}>
+                      <td className="px-4 py-2.5 text-xs text-slate-600">
+                        {new Date(tx.txnDate).toLocaleDateString('en-IN')}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-semibold">{tx.txnType}</td>
+                      <td className="px-4 py-2.5 text-xs text-slate-600">
+                        {tx.referenceNo || '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
+                        ₹{tx.amount.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${
+                            tx.isReconciled
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          {tx.isReconciled ? 'Reconciled' : 'Pending'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {canManage && (
+                          <button
+                            type="button"
+                            onClick={() => void toggleReconStatus(tx.id, !tx.isReconciled)}
+                            className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            {tx.isReconciled ? 'Unmark' : 'Mark Reconciled'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>

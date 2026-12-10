@@ -103,9 +103,15 @@ export class ExpensesService {
       take: 250,
     });
 
-    const mapped = rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+    const mapped = rows.map((r) => ({
+      ...r,
+      amount: Number(r.amount),
+      taxPercent: Number(r.taxPercent),
+      taxAmount: Number(r.taxAmount),
+    }));
     const totalAmount = Number(mapped.reduce((s, r) => s + r.amount, 0).toFixed(2));
-    return { totalAmount, expenses: mapped };
+    const totalTaxAmount = Number(mapped.reduce((s, r) => s + r.taxAmount, 0).toFixed(2));
+    return { totalAmount, totalTaxAmount, expenses: mapped };
   }
 
   async createExpense(
@@ -114,13 +120,25 @@ export class ExpensesService {
       branchId?: string;
       expenseDate: string;
       category: string;
+      vendorName?: string;
+      billNumber?: string;
+      taxPercent?: number;
+      taxAmount?: number;
       amount: number;
       paymentMode: PaymentMode;
       remarks?: string;
+      receiptUrl?: string;
     },
   ) {
     const branchId = await this.resolveBranchId(user.businessId, input.branchId ?? user.branchId);
     const expenseDate = new Date(input.expenseDate);
+    const taxPct = Number(input.taxPercent ?? 0);
+    const computedTax =
+      typeof input.taxAmount === 'number'
+        ? Number(input.taxAmount.toFixed(2))
+        : taxPct > 0
+          ? Number(((input.amount * taxPct) / (100 + taxPct)).toFixed(2))
+          : 0;
 
     const created = await this.prisma.$transaction(
       async (tx) => {
@@ -130,9 +148,14 @@ export class ExpensesService {
             branchId,
             expenseDate,
             category: input.category.trim(),
+            vendorName: input.vendorName?.trim() || null,
+            billNumber: input.billNumber?.trim() || null,
+            taxPercent: taxPct,
+            taxAmount: computedTax,
             amount: Number(input.amount.toFixed(2)),
             paymentMode: input.paymentMode,
             remarks: input.remarks?.trim() || null,
+            receiptUrl: input.receiptUrl?.trim() || null,
           },
           include: { branch: { select: { id: true, name: true } } },
         });
@@ -171,7 +194,12 @@ export class ExpensesService {
       targetScreen: 'notifications',
     });
 
-    return { ...created, amount: Number(created.amount) };
+    return {
+      ...created,
+      amount: Number(created.amount),
+      taxPercent: Number(created.taxPercent),
+      taxAmount: Number(created.taxAmount),
+    };
   }
 
   async listStaffExpenses(user: AuthenticatedUser) {
@@ -224,7 +252,10 @@ export class ExpensesService {
       targetScreen: 'notifications',
     });
 
-    return { ...created, amount: Number(created.amount) };
+    return {
+      ...created,
+      amount: Number(created.amount),
+    };
   }
 
   async updateStaffExpenseStatus(

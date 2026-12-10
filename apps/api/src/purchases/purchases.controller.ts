@@ -64,6 +64,8 @@ const createBillSchema = z.object({
         purchaseRate: z.number().nonnegative(),
         discountPercent: z.number().min(0).max(100).optional(),
         taxPercent: z.number().min(0).max(100).optional(),
+        serialNumbers: z.string().max(1500).optional(),
+        variantLabel: z.string().max(120).optional(),
       }),
     )
     .min(1),

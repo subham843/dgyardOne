@@ -159,13 +159,22 @@ model Business {
   state                  String?
   pinCode                String?  @map("pin_code")
   logoDataUrl            String?  @map("logo_data_url")
-  invoicePageSize        String   @default("A4") @map("invoice_page_size")
-  invoiceFooterNote      String?  @map("invoice_footer_note")
-  allowNegativeStock     Boolean  @default(false) @map("allow_negative_stock")
-  enableBatchNumber      Boolean  @default(false) @map("enable_batch_number")
-  enableMfgDate          Boolean  @default(false) @map("enable_mfg_date")
-  enableExpiryDate       Boolean  @default(false) @map("enable_expiry_date")
-  workingHoursStart      String   @default("09:00") @map("working_hours_start")
+  invoicePageSize        String               @default("A4") @map("invoice_page_size")
+  invoiceFooterNote      String?              @map("invoice_footer_note")
+  industryType           String               @default("GENERAL_TRADING") @map("industry_type")
+  allowNegativeStock     Boolean              @default(false) @map("allow_negative_stock")
+  enableBatchNumber      Boolean              @default(false) @map("enable_batch_number")
+  enableMfgDate          Boolean              @default(false) @map("enable_mfg_date")
+  enableExpiryDate       Boolean              @default(false) @map("enable_expiry_date")
+  enableVariantMatrix    Boolean              @default(false) @map("enable_variant_matrix")
+  enableSerialTracking   Boolean              @default(false) @map("enable_serial_tracking")
+  enableMultiUom         Boolean              @default(true) @map("enable_multi_uom")
+  enableBomProduction    Boolean              @default(false) @map("enable_bom_production")
+  upiId                  String?              @map("upi_id")
+  upiPayeeName           String?              @map("upi_payee_name")
+  defaultTdsPercent      Decimal              @default(0) @map("default_tds_percent") @db.Decimal(5, 2)
+  defaultTcsPercent      Decimal              @default(0) @map("default_tcs_percent") @db.Decimal(5, 2)
+  workingHoursStart      String               @default("09:00") @map("working_hours_start")
   workingHoursEnd        String   @default("20:00") @map("working_hours_end")
   photoRetentionDays     Int                  @default(45) @map("photo_retention_days")
   planTier               LicensePlanTier      @default(CLOUD) @map("plan_tier")
@@ -234,6 +243,10 @@ model Business {
   licenseKeys          LicenseKey[]
   deviceActivations    LicenseDeviceActivation[]
   cloudBackupSnapshots CloudBackupSnapshot[]
+  quotations           Quotation[]
+  deliveryChallans     DeliveryChallan[]
+  bomRecipes           BomRecipe[]
+  productionOrders     ProductionOrder[]
 
   @@map("businesses")
 }
@@ -262,6 +275,8 @@ model Branch {
   salesInvoices   SalesInvoice[]
   payments        Payment[]
   expenses        Expense[]
+  quotations      Quotation[]
+  deliveryChallans DeliveryChallan[]
 
   @@unique([businessId, code])
   @@map("branches")
@@ -291,6 +306,8 @@ model Godown {
   salesInvoices       SalesInvoice[]
   salesReturnItems    SalesReturnItem[]
   purchaseReturnItems PurchaseReturnItem[]
+  deliveryChallans    DeliveryChallan[]
+  productionOrders    ProductionOrder[]
 
   @@unique([businessId, code])
   @@map("godowns")
@@ -560,9 +577,16 @@ model Product {
   sellingPrice  Decimal  @default(0) @map("selling_price") @db.Decimal(12, 2)
   dealerPrice   Decimal  @default(0) @map("dealer_price") @db.Decimal(12, 2)
   mrp           Decimal  @default(0) @db.Decimal(12, 2)
-  minStockLevel Int      @default(0) @map("min_stock_level")
-  trackBatches  Boolean  @default(true) @map("track_batches")
-  imageKey      String?  @map("image_key")
+  minStockLevel      Int      @default(0) @map("min_stock_level")
+  trackBatches       Boolean  @default(true) @map("track_batches")
+  secondaryUnitName  String?  @map("secondary_unit_name")
+  unitConversionRate Decimal  @default(1) @map("unit_conversion_rate") @db.Decimal(12, 4)
+  variantSize        String?  @map("variant_size")
+  variantColor       String?  @map("variant_color")
+  variantStyle       String?  @map("variant_style")
+  warrantyMonths     Int      @default(0) @map("warranty_months")
+  saltComposition    String?  @map("salt_composition")
+  imageKey           String?  @map("image_key")
   isActive      Boolean  @default(true) @map("is_active")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -581,9 +605,13 @@ model Product {
   goodsReceiptItems   GoodsReceiptItem[]
   purchaseBillItems   PurchaseBillItem[]
   purchaseReturnItems PurchaseReturnItem[]
-  salesOrderItems     SalesOrderItem[]
-  salesInvoiceItems  SalesInvoiceItem[]
-  salesReturnItems   SalesReturnItem[]
+  salesOrderItems      SalesOrderItem[]
+  salesInvoiceItems    SalesInvoiceItem[]
+  salesReturnItems     SalesReturnItem[]
+  quotationItems       QuotationItem[]
+  deliveryChallanItems DeliveryChallanItem[]
+  bomAsFinished        BomRecipe[]         @relation("BomFinishedProduct")
+  bomAsIngredient      BomItem[]           @relation("BomRawProduct")
 
   @@unique([businessId, sku])
   @@index([businessId, barcode])
@@ -721,6 +749,8 @@ model PurchaseBillItem {
   discountAmount Decimal   @default(0) @map("discount_amount") @db.Decimal(12, 2)
   taxAmount      Decimal   @default(0) @map("tax_amount") @db.Decimal(12, 2)
   totalAmount    Decimal   @map("total_amount") @db.Decimal(14, 2)
+  serialNumbers  String?   @map("serial_numbers")
+  variantLabel   String?   @map("variant_label")
 
   purchaseBill PurchaseBill @relation(fields: [purchaseBillId], references: [id], onDelete: Cascade)
   product      Product      @relation(fields: [productId], references: [id])
@@ -919,6 +949,8 @@ model Dealer {
   creditNotes         CreditNote[]
   payments            Payment[]
   visits              DealerVisit[]
+  quotations          Quotation[]
+  deliveryChallans    DeliveryChallan[]
 
   @@index([businessId, mobile])
   @@index([businessId, shopName])
@@ -1019,6 +1051,8 @@ model SalesInvoice {
   subtotal        Decimal       @db.Decimal(14, 2)
   discountAmount  Decimal       @default(0) @map("discount_amount") @db.Decimal(14, 2)
   taxAmount       Decimal       @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  tdsAmount       Decimal       @default(0) @map("tds_amount") @db.Decimal(14, 2)
+  tcsAmount       Decimal       @default(0) @map("tcs_amount") @db.Decimal(14, 2)
   totalAmount     Decimal       @map("total_amount") @db.Decimal(14, 2)
   paidAmount      Decimal       @default(0) @map("paid_amount") @db.Decimal(14, 2)
   status          InvoiceStatus @default(POSTED)
@@ -1051,6 +1085,8 @@ model SalesInvoiceItem {
   discountAmount Decimal @default(0) @map("discount_amount") @db.Decimal(12, 2)
   taxAmount      Decimal @default(0) @map("tax_amount") @db.Decimal(12, 2)
   totalAmount    Decimal @map("total_amount") @db.Decimal(14, 2)
+  serialNumbers  String? @map("serial_numbers")
+  variantLabel   String? @map("variant_label")
 
   salesInvoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id], onDelete: Cascade)
   product      Product      @relation(fields: [productId], references: [id])
@@ -1461,9 +1497,14 @@ model Expense {
   branchId    String      @map("branch_id") @db.Uuid
   expenseDate DateTime    @map("expense_date")
   category    String
+  vendorName  String?     @map("vendor_name")
+  billNumber  String?     @map("bill_number")
+  taxPercent  Decimal     @default(0) @map("tax_percent") @db.Decimal(5, 2)
+  taxAmount   Decimal     @default(0) @map("tax_amount") @db.Decimal(14, 2)
   amount      Decimal     @db.Decimal(14, 2)
   paymentMode PaymentMode @map("payment_mode")
   remarks     String?
+  receiptUrl  String?     @map("receipt_url")
   createdAt   DateTime    @default(now()) @map("created_at")
 
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
@@ -1773,4 +1814,153 @@ model CloudBackupSnapshot {
 
   @@index([businessId, createdAt])
   @@map("cloud_backup_snapshots")
+}
+
+// ============================================================================
+// 12. QUOTATIONS, DELIVERY CHALLANS & MANUFACTURING (BOM)
+// ============================================================================
+
+model Quotation {
+  id               String    @id @default(uuid()) @db.Uuid
+  businessId       String    @map("business_id") @db.Uuid
+  branchId         String    @map("branch_id") @db.Uuid
+  dealerId         String    @map("dealer_id") @db.Uuid
+  quotationNumber  String    @map("quotation_number")
+  quotationDate    DateTime  @default(now()) @map("quotation_date")
+  validUntil       DateTime? @map("valid_until")
+  status           String    @default("SENT")
+  subtotal         Decimal   @default(0) @db.Decimal(14, 2)
+  discountAmount   Decimal   @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  taxAmount        Decimal   @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  totalAmount      Decimal   @default(0) @map("total_amount") @db.Decimal(14, 2)
+  termsAndNotes    String?   @map("terms_and_notes")
+  convertedOrderId String?   @map("converted_order_id") @db.Uuid
+  convertedInvId   String?   @map("converted_invoice_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  business Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branch   Branch          @relation(fields: [branchId], references: [id])
+  dealer   Dealer          @relation(fields: [dealerId], references: [id])
+  items    QuotationItem[]
+
+  @@unique([businessId, quotationNumber])
+  @@index([businessId, quotationDate])
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id              String  @id @default(uuid()) @db.Uuid
+  quotationId     String  @map("quotation_id") @db.Uuid
+  productId       String  @map("product_id") @db.Uuid
+  quantity        Int
+  unitPrice       Decimal @map("unit_price") @db.Decimal(12, 2)
+  discountPercent Decimal @default(0) @map("discount_percent") @db.Decimal(5, 2)
+  taxPercent      Decimal @default(0) @map("tax_percent") @db.Decimal(5, 2)
+  totalAmount     Decimal @map("total_amount") @db.Decimal(14, 2)
+  variantLabel    String? @map("variant_label")
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  product   Product   @relation(fields: [productId], references: [id])
+
+  @@map("quotation_items")
+}
+
+model DeliveryChallan {
+  id                 String   @id @default(uuid()) @db.Uuid
+  businessId         String   @map("business_id") @db.Uuid
+  branchId           String   @map("branch_id") @db.Uuid
+  godownId           String   @map("godown_id") @db.Uuid
+  dealerId           String   @map("dealer_id") @db.Uuid
+  challanNumber      String   @map("challan_number")
+  challanDate        DateTime @default(now()) @map("challan_date")
+  challanType        String   @default("DISPATCH") @map("challan_type")
+  transporterName    String?  @map("transporter_name")
+  vehicleNumber      String?  @map("vehicle_number")
+  lrNumber           String?  @map("lr_number")
+  ewayBillNumber     String?  @map("eway_bill_number")
+  status             String   @default("DISPATCHED")
+  totalValue         Decimal  @default(0) @map("total_value") @db.Decimal(14, 2)
+  remarks            String?
+  convertedInvoiceId String?  @map("converted_invoice_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  business Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branch   Branch                @relation(fields: [branchId], references: [id])
+  godown   Godown                @relation(fields: [godownId], references: [id])
+  dealer   Dealer                @relation(fields: [dealerId], references: [id])
+  items    DeliveryChallanItem[]
+
+  @@unique([businessId, challanNumber])
+  @@index([businessId, challanDate])
+  @@map("delivery_challans")
+}
+
+model DeliveryChallanItem {
+  id            String  @id @default(uuid()) @db.Uuid
+  challanId     String  @map("challan_id") @db.Uuid
+  productId     String  @map("product_id") @db.Uuid
+  quantity      Int
+  unitPrice     Decimal @map("unit_price") @db.Decimal(12, 2)
+  totalAmount   Decimal @map("total_amount") @db.Decimal(14, 2)
+  batchNumber   String? @map("batch_number")
+  serialNumbers String? @map("serial_numbers")
+  variantLabel  String? @map("variant_label")
+
+  challan DeliveryChallan @relation(fields: [challanId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id])
+
+  @@map("delivery_challan_items")
+}
+
+model BomRecipe {
+  id                String   @id @default(uuid()) @db.Uuid
+  businessId        String   @map("business_id") @db.Uuid
+  finishedProductId String   @map("finished_product_id") @db.Uuid
+  name              String
+  yieldQuantity     Int      @default(1) @map("yield_quantity")
+  notes             String?
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  business        Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  finishedProduct Product           @relation("BomFinishedProduct", fields: [finishedProductId], references: [id], onDelete: Cascade)
+  items           BomItem[]
+  productions     ProductionOrder[]
+
+  @@unique([businessId, finishedProductId, name])
+  @@map("bom_recipes")
+}
+
+model BomItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  bomId        String  @map("bom_id") @db.Uuid
+  rawProductId String  @map("raw_product_id") @db.Uuid
+  quantityReq  Decimal @map("quantity_required") @db.Decimal(12, 3)
+
+  bom        BomRecipe @relation(fields: [bomId], references: [id], onDelete: Cascade)
+  rawProduct Product   @relation("BomRawProduct", fields: [rawProductId], references: [id])
+
+  @@map("bom_items")
+}
+
+model ProductionOrder {
+  id             String   @id @default(uuid()) @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  godownId       String   @map("godown_id") @db.Uuid
+  bomId          String   @map("bom_id") @db.Uuid
+  batchCount     Int      @default(1) @map("batch_count")
+  producedQty    Int      @map("produced_qty")
+  batchNumber    String?  @map("batch_number")
+  productionDate DateTime @default(now()) @map("production_date")
+  remarks        String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  godown   Godown    @relation(fields: [godownId], references: [id])
+  bom      BomRecipe @relation(fields: [bomId], references: [id])
+
+  @@index([businessId, productionDate])
+  @@map("production_orders")
 }

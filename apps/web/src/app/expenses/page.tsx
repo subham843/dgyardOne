@@ -13,6 +13,10 @@ interface BusinessExpense {
   id: string;
   expenseDate: string;
   category: string;
+  vendorName?: string | null;
+  billNumber?: string | null;
+  taxPercent?: number;
+  taxAmount?: number;
   amount: number;
   paymentMode: PaymentMode;
   remarks: string | null;
@@ -53,6 +57,7 @@ export default function ExpensesPage() {
   const [to, setTo] = useState(todayStr());
   const [expenses, setExpenses] = useState<BusinessExpense[]>([]);
   const [totalAmount, setTotalAmount] = useState(0);
+  const [totalTaxAmount, setTotalTaxAmount] = useState(0);
   const [staffClaims, setStaffClaims] = useState<StaffExpenseRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -62,6 +67,9 @@ export default function ExpensesPage() {
   const [expCategory, setExpCategory] = useState('Fuel & Conveyance');
   const [expMode, setExpMode] = useState<PaymentMode>('CASH');
   const [expAmount, setExpAmount] = useState('');
+  const [expVendorName, setExpVendorName] = useState('');
+  const [expBillNumber, setExpBillNumber] = useState('');
+  const [expTaxPercent, setExpTaxPercent] = useState('0');
   const [expRemarks, setExpRemarks] = useState('');
 
   // Staff claim form
@@ -78,10 +86,11 @@ export default function ExpensesPage() {
       if (to) qs.set('to', to);
       const qStr = qs.toString() ? `?${qs.toString()}` : '';
       const [busRes, stRows] = await Promise.all([
-        apiFetch<{ totalAmount: number; expenses: BusinessExpense[] }>(`/expenses${qStr}`),
+        apiFetch<{ totalAmount: number; totalTaxAmount?: number; expenses: BusinessExpense[] }>(`/expenses${qStr}`),
         apiFetch<StaffExpenseRow[]>('/expenses/staff'),
       ]);
       setTotalAmount(busRes.totalAmount);
+      setTotalTaxAmount(busRes.totalTaxAmount ?? 0);
       setExpenses(busRes.expenses);
       setStaffClaims(stRows);
     } catch (err) {
@@ -109,17 +118,23 @@ export default function ExpensesPage() {
           category: expCategory.trim(),
           amount: amt,
           paymentMode: expMode,
+          vendorName: expVendorName.trim() || undefined,
+          billNumber: expBillNumber.trim() || undefined,
+          taxPercent: Number(expTaxPercent) > 0 ? Number(expTaxPercent) : 0,
           remarks: expRemarks.trim() || undefined,
         }),
       });
       setExpAmount('');
+      setExpVendorName('');
+      setExpBillNumber('');
+      setExpTaxPercent('0');
       setExpRemarks('');
       setSuccess('Business expense recorded & posted to Operating Expenses ledger.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record expense');
     }
-  }, [expAmount, expCategory, expDate, expMode, expRemarks, loadAll]);
+  }, [expAmount, expBillNumber, expCategory, expDate, expMode, expRemarks, expTaxPercent, expVendorName, loadAll]);
 
   useEffect(() => {
     if (tab !== 'business' || !canManage) return;
@@ -211,15 +226,24 @@ export default function ExpensesPage() {
             className="rounded-lg border border-slate-300 px-2 py-1"
           />
           <span className="ml-2 font-bold text-rose-700">Total: ₹{totalAmount.toFixed(2)}</span>
+          {totalTaxAmount > 0 && (
+            <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
+              GST ITC: ₹{totalTaxAmount.toFixed(2)}
+            </span>
+          )}
           <button
             type="button"
             onClick={() =>
               downloadCsv(
                 'business-expenses',
-                ['Date', 'Category', 'Mode', 'Branch', 'Amount', 'Remarks'],
+                ['Date', 'Category', 'Vendor', 'Bill No', 'GST %', 'GST ITC', 'Mode', 'Branch', 'Amount', 'Remarks'],
                 expenses.map((x) => [
                   new Date(x.expenseDate).toLocaleDateString('en-IN'),
                   x.category,
+                  x.vendorName ?? '',
+                  x.billNumber ?? '',
+                  x.taxPercent ?? 0,
+                  x.taxAmount ?? 0,
                   x.paymentMode,
                   x.branch.name,
                   x.amount,
@@ -292,10 +316,37 @@ export default function ExpensesPage() {
                 data-tally-field="true"
                 value={expAmount}
                 onChange={(e) => setExpAmount(e.target.value)}
-                placeholder="Amount ₹ *"
+                placeholder="Total Amount ₹ *"
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
               />
-              <div className="flex gap-2">
+              <input
+                data-tally-field="true"
+                value={expVendorName}
+                onChange={(e) => setExpVendorName(e.target.value)}
+                placeholder="Vendor / Payee"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              />
+              <input
+                data-tally-field="true"
+                value={expBillNumber}
+                onChange={(e) => setExpBillNumber(e.target.value)}
+                placeholder="Vendor Bill #"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              />
+              <select
+                data-tally-field="true"
+                value={expTaxPercent}
+                onChange={(e) => setExpTaxPercent(e.target.value)}
+                title="GST Input Tax Rate"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              >
+                <option value="0">GST 0% (Exempt)</option>
+                <option value="5">GST 5% ITC</option>
+                <option value="12">GST 12% ITC</option>
+                <option value="18">GST 18% ITC</option>
+                <option value="28">GST 28% ITC</option>
+              </select>
+              <div className="sm:col-span-3 flex gap-2">
                 <input
                   data-tally-field="true"
                   value={expRemarks}
@@ -305,9 +356,9 @@ export default function ExpensesPage() {
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white"
+                  className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white"
                 >
-                  Save
+                  Save Expense
                 </button>
               </div>
             </form>
@@ -319,9 +370,11 @@ export default function ExpensesPage() {
                 <tr>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3">Vendor / Bill #</th>
                   <th className="px-4 py-3">Mode</th>
                   <th className="px-4 py-3">Branch</th>
                   <th className="px-4 py-3">Remarks</th>
+                  <th className="px-4 py-3 text-right">GST ITC</th>
                   <th className="px-4 py-3 text-right">Amount</th>
                 </tr>
               </thead>
@@ -332,9 +385,22 @@ export default function ExpensesPage() {
                       {new Date(ex.expenseDate).toLocaleDateString('en-IN')}
                     </td>
                     <td className="px-4 py-2.5 font-medium">{ex.category}</td>
+                    <td className="px-4 py-2.5 text-xs text-slate-600">
+                      {ex.vendorName ? (
+                        <div>
+                          <div className="font-medium text-slate-800">{ex.vendorName}</div>
+                          {ex.billNumber && <div className="text-[11px] text-slate-500">Bill: {ex.billNumber}</div>}
+                        </div>
+                      ) : (
+                        ex.billNumber ?? '—'
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-xs">{ex.paymentMode}</td>
                     <td className="px-4 py-2.5 text-xs">{ex.branch.name}</td>
                     <td className="px-4 py-2.5 text-xs text-slate-600">{ex.remarks ?? '—'}</td>
+                    <td className="px-4 py-2.5 text-right text-xs text-emerald-700">
+                      {(ex.taxAmount ?? 0) > 0 ? `₹${(ex.taxAmount ?? 0).toFixed(2)}` : '—'}
+                    </td>
                     <td className="px-4 py-2.5 text-right font-semibold text-rose-700">
                       ₹{ex.amount.toFixed(2)}
                     </td>
@@ -342,7 +408,7 @@ export default function ExpensesPage() {
                 ))}
                 {expenses.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
                       No expenses recorded for this period.
                     </td>
                   </tr>

@@ -2,10 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
+import { BarcodeSvg } from '@/components/barcode-label';
 import { ProductScanControls } from '@/components/camera-capture-modal';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch, readInstantCache } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { useBusinessPreferences } from '@/lib/industry-prefs';
 import {
   runBulkDeleteRequest,
   toggleSelectAllIds,
@@ -57,6 +59,13 @@ interface Product {
   minStockLevel: number;
   currentStock: number;
   isActive: boolean;
+  secondaryUnitName?: string | null;
+  unitConversionRate?: number | null;
+  variantSize?: string | null;
+  variantColor?: string | null;
+  variantStyle?: string | null;
+  warrantyMonths?: number | null;
+  saltComposition?: string | null;
   company: { id: string; name: string } | null;
   brand: { id: string; name: string } | null;
   category: { id: string; name: string } | null;
@@ -106,6 +115,16 @@ export default function ProductsPage() {
   const [pMrp, setPMrp] = useState('0');
   const [pTax, setPTax] = useState('18');
   const [pMinStock, setPMinStock] = useState('10');
+  const { prefs } = useBusinessPreferences();
+  const [pSecondaryUnit, setPSecondaryUnit] = useState('');
+  const [pConversionRate, setPConversionRate] = useState('1');
+  const [pSize, setPSize] = useState('');
+  const [pColor, setPColor] = useState('');
+  const [pStyle, setPStyle] = useState('');
+  const [pWarrantyMonths, setPWarrantyMonths] = useState('0');
+  const [pSaltComposition, setPSaltComposition] = useState('');
+  const [barcodePrintProduct, setBarcodePrintProduct] = useState<Product | null>(null);
+  const [barcodePrintCount, setBarcodePrintCount] = useState('4');
 
   // Masters quick-add & inline edit state
   const [companyName, setCompanyName] = useState('');
@@ -262,6 +281,13 @@ export default function ProductsPage() {
     setPMrp('0');
     setPTax('18');
     setPMinStock('10');
+    setPSecondaryUnit('');
+    setPConversionRate('1');
+    setPSize('');
+    setPColor('');
+    setPStyle('');
+    setPWarrantyMonths('0');
+    setPSaltComposition('');
   }
 
   function startEditProduct(p: Product) {
@@ -283,6 +309,13 @@ export default function ProductsPage() {
     setPMrp(String(p.mrp));
     setPTax(String(p.taxPercent));
     setPMinStock(String(p.minStockLevel));
+    setPSecondaryUnit(p.secondaryUnitName ?? '');
+    setPConversionRate(String(p.unitConversionRate ?? 1));
+    setPSize(p.variantSize ?? '');
+    setPColor(p.variantColor ?? '');
+    setPStyle(p.variantStyle ?? '');
+    setPWarrantyMonths(String(p.warrantyMonths ?? 0));
+    setPSaltComposition(p.saltComposition ?? '');
     setShowProductForm(true);
   }
 
@@ -344,6 +377,13 @@ export default function ProductsPage() {
             mrp: Number(pMrp),
             taxPercent: Number(pTax),
             minStockLevel: Number(pMinStock),
+            secondaryUnitName: pSecondaryUnit.trim() || null,
+            unitConversionRate: pSecondaryUnit.trim() ? Number(pConversionRate) || 1 : null,
+            variantSize: pSize.trim() || null,
+            variantColor: pColor.trim() || null,
+            variantStyle: pStyle.trim() || null,
+            warrantyMonths: Number(pWarrantyMonths) > 0 ? Number(pWarrantyMonths) : null,
+            saltComposition: pSaltComposition.trim() || null,
           }),
         });
         setScanNotice(`Product "${pName}" updated.`);
@@ -366,7 +406,14 @@ export default function ProductsPage() {
             mrp: Number(pMrp),
             taxPercent: Number(pTax),
             minStockLevel: Number(pMinStock),
-            trackBatches: true,
+            trackBatches: prefs.enableBatchNumber,
+            secondaryUnitName: pSecondaryUnit.trim() || undefined,
+            unitConversionRate: pSecondaryUnit.trim() ? Number(pConversionRate) || 1 : undefined,
+            variantSize: pSize.trim() || undefined,
+            variantColor: pColor.trim() || undefined,
+            variantStyle: pStyle.trim() || undefined,
+            warrantyMonths: Number(pWarrantyMonths) > 0 ? Number(pWarrantyMonths) : undefined,
+            saltComposition: pSaltComposition.trim() || undefined,
           }),
         });
         setScanNotice(`Product "${pName}" added.`);
@@ -844,6 +891,97 @@ export default function ProductsPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
               </div>
+
+              {prefs.enableVariantMatrix && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Size / Variant</label>
+                    <input
+                      value={pSize}
+                      onChange={(e) => setPSize(e.target.value)}
+                      placeholder="e.g. M, L, XL, 42"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Color / Shade</label>
+                    <input
+                      value={pColor}
+                      onChange={(e) => setPColor(e.target.value)}
+                      placeholder="e.g. Navy Blue"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Style / Fit</label>
+                    <input
+                      value={pStyle}
+                      onChange={(e) => setPStyle(e.target.value)}
+                      placeholder="e.g. Slim Fit"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                </>
+              )}
+
+              {prefs.enableSerialTracking && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Warranty (Months)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={pWarrantyMonths}
+                    onChange={(e) => setPWarrantyMonths(e.target.value)}
+                    placeholder="e.g. 12"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+              )}
+
+              {prefs.industryType === 'PHARMA_COSMETIC' && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Composition / Active Formula
+                  </label>
+                  <input
+                    value={pSaltComposition}
+                    onChange={(e) => setPSaltComposition(e.target.value)}
+                    placeholder="e.g. Paracetamol 500mg / Vitamin C Serum"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+              )}
+
+              {prefs.enableMultiUom && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Secondary Pack Unit
+                    </label>
+                    <input
+                      value={pSecondaryUnit}
+                      onChange={(e) => setPSecondaryUnit(e.target.value)}
+                      placeholder="e.g. Box / Carton / Strip"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Base Units per Pack
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      value={pConversionRate}
+                      onChange={(e) => setPConversionRate(e.target.value)}
+                      placeholder="e.g. 10 or 24"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                </>
+              )}
+
               <div className="sm:col-span-4 flex justify-end gap-2">
                 <button
                   type="button"
@@ -1016,6 +1154,16 @@ export default function ProductsPage() {
                       </td>
                       {canManage && (
                         <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBarcodePrintProduct(p);
+                              setBarcodePrintCount('4');
+                            }}
+                            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                          >
+                            Barcode
+                          </button>
                           <button
                             type="button"
                             onClick={() => startEditProduct(p)}
@@ -1616,6 +1764,77 @@ export default function ProductsPage() {
                 </li>
               ))}
             </ul>
+          </div>
+        </div>
+      )}
+
+      {barcodePrintProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 print:static print:bg-white print:p-0">
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl print:border-0 print:shadow-none">
+            <div className="mb-4 flex items-center justify-between print:hidden">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Thermal Barcode Labels — {barcodePrintProduct.name}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Print offline barcode stickers directly from your thermal or laser printer.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-medium text-slate-600">Labels:</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={40}
+                  value={barcodePrintCount}
+                  onChange={(e) => setBarcodePrintCount(e.target.value)}
+                  className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  Print Labels
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBarcodePrintProduct(null)}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 print:grid-cols-3">
+              {Array.from({
+                length: Math.min(40, Math.max(1, Number(barcodePrintCount) || 4)),
+              }).map((_, i) => (
+                <div
+                  key={i}
+                  className="flex flex-col items-center justify-between rounded-lg border border-dashed border-slate-300 p-2 text-center"
+                >
+                  <div className="text-[11px] font-bold text-slate-900 line-clamp-1">
+                    {barcodePrintProduct.name}
+                  </div>
+                  {(barcodePrintProduct.variantSize || barcodePrintProduct.variantColor) && (
+                    <div className="text-[10px] text-slate-600">
+                      {[barcodePrintProduct.variantSize, barcodePrintProduct.variantColor]
+                        .filter(Boolean)
+                        .join(' / ')}
+                    </div>
+                  )}
+                  <BarcodeSvg
+                    value={barcodePrintProduct.barcode || barcodePrintProduct.sku}
+                    height={36}
+                  />
+                  <div className="mt-1 flex w-full justify-between text-[10px] font-semibold text-slate-800">
+                    <span>MRP ₹{barcodePrintProduct.mrp}</span>
+                    <span>Sale ₹{barcodePrintProduct.sellingPrice}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

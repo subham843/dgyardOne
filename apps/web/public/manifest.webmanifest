@@ -1,7 +1,7 @@
 {
-  "name": "CosmoTrack ERP",
-  "short_name": "CosmoTrack",
-  "description": "CosmoTrack ERP — Power By D.G.Yard | Universal Business Distribution, Billing, Inventory & Field Operations",
+  "name": "D.G.Yard One",
+  "short_name": "D.G.Yard One",
+  "description": "D.G.Yard One | Universal Business Billing, Inventory, Accounting & Field Operations",
   "start_url": "/dashboard/",
   "display": "standalone",
   "background_color": "#f5f7fb",
