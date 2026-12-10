@@ -3,7 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
-import type { PermissionCode, UserRoleCode } from '@dgyard/shared';
+import {
+  computeSubscriptionHealth,
+  type PermissionCode,
+  type UserRoleCode,
+} from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -118,6 +122,20 @@ export class AuthService {
       (rp) => rp.permission.code as PermissionCode,
     );
 
+    const envPlatformAdmins = (process.env.PLATFORM_ADMIN_MOBILES || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const isPlatformAdmin =
+      Boolean(profile.isPlatformAdmin) || envPlatformAdmins.includes(profile.mobile);
+
+    const subscription = computeSubscriptionHealth({
+      planTier: membership.business.planTier,
+      billingCycle: membership.business.billingCycle,
+      status: membership.business.subscriptionStatus,
+      expiresAt: membership.business.subscriptionExpiresAt,
+    });
+
     return {
       ...tokens,
       user: {
@@ -126,6 +144,7 @@ export class AuthService {
         fullName: profile.fullName,
         mobile: profile.mobile,
         email: profile.email,
+        isPlatformAdmin,
         roleCode: membership.role.code as UserRoleCode,
         roleName: membership.role.name,
         business: {
@@ -133,6 +152,7 @@ export class AuthService {
           name: membership.business.name,
           tagline: membership.business.tagline,
         },
+        subscription,
         branch: membership.branch
           ? { id: membership.branch.id, name: membership.branch.name, code: membership.branch.code }
           : null,

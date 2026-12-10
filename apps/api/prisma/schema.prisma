@@ -112,6 +112,36 @@ enum AccountType {
   EXPENSE
 }
 
+enum LicensePlanTier {
+  OFFLINE
+  CLOUD
+  HYBRID
+}
+
+enum LicenseBillingCycle {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  CUSTOM
+  PERPETUAL
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  GRACE
+  EXPIRED
+  SUSPENDED
+}
+
+enum LicenseKeyStatus {
+  ISSUED
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
 // ============================================================================
 // 1. BUSINESS, BRANCHES, GODOWNS & RBAC
 // ============================================================================
@@ -137,8 +167,16 @@ model Business {
   enableExpiryDate       Boolean  @default(false) @map("enable_expiry_date")
   workingHoursStart      String   @default("09:00") @map("working_hours_start")
   workingHoursEnd        String   @default("20:00") @map("working_hours_end")
-  photoRetentionDays     Int      @default(45) @map("photo_retention_days")
-  isActive               Boolean  @default(true) @map("is_active")
+  photoRetentionDays     Int                  @default(45) @map("photo_retention_days")
+  planTier               LicensePlanTier      @default(CLOUD) @map("plan_tier")
+  billingCycle           LicenseBillingCycle  @default(PERPETUAL) @map("billing_cycle")
+  subscriptionStatus     SubscriptionStatus   @default(ACTIVE) @map("subscription_status")
+  subscriptionStartsAt   DateTime?            @map("subscription_starts_at")
+  subscriptionExpiresAt  DateTime?            @map("subscription_expires_at")
+  maxUsers               Int                  @default(25) @map("max_users")
+  maxDevices             Int                  @default(5) @map("max_devices")
+  cloudBackupEnabled     Boolean              @default(true) @map("cloud_backup_enabled")
+  isActive               Boolean              @default(true) @map("is_active")
   createdAt              DateTime @default(now()) @map("created_at")
   updatedAt              DateTime @updatedAt @map("updated_at")
 
@@ -193,6 +231,8 @@ model Business {
   companyHolidays    CompanyHoliday[]
   payrollRuns        PayrollRun[]
   payslips           StaffPayslip[]
+  licenseKeys        LicenseKey[]
+  deviceActivations  LicenseDeviceActivation[]
 
   @@map("businesses")
 }
@@ -261,8 +301,9 @@ model Profile {
   mobile       String   @unique
   email        String?  @unique
   passwordHash String   @map("password_hash")
-  avatarUrl    String?  @map("avatar_url")
-  isActive     Boolean  @default(true) @map("is_active")
+  avatarUrl       String?  @map("avatar_url")
+  isPlatformAdmin Boolean  @default(false) @map("is_platform_admin")
+  isActive        Boolean  @default(true) @map("is_active")
   lastLoginAt  DateTime? @map("last_login_at")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
@@ -1655,4 +1696,63 @@ model StaffPayslip {
 
   @@unique([payrollRunId, memberId])
   @@map("staff_payslips")
+}
+
+// ============================================================================
+// 11. PLATFORM LICENSING, SUBSCRIPTIONS & HARDWARE ACTIVATION
+// ============================================================================
+
+model PlatformKeyPair {
+  id            String   @id
+  publicKeyPem  String   @map("public_key_pem")
+  privateKeyPem String   @map("private_key_pem")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_key_pairs")
+}
+
+model LicenseKey {
+  id                 String              @id @default(uuid()) @db.Uuid
+  businessId         String              @map("business_id") @db.Uuid
+  licenseKey         String              @unique @map("license_key")
+  signedToken        String              @map("signed_token")
+  planTier           LicensePlanTier     @default(CLOUD) @map("plan_tier")
+  billingCycle       LicenseBillingCycle @default(YEARLY) @map("billing_cycle")
+  durationDays       Int                 @default(365) @map("duration_days")
+  maxUsers           Int                 @default(10) @map("max_users")
+  maxDevices         Int                 @default(3) @map("max_devices")
+  boundFingerprint   String?             @map("bound_fingerprint")
+  status             LicenseKeyStatus    @default(ISSUED)
+  activatedAt        DateTime?           @map("activated_at")
+  expiresAt          DateTime?           @map("expires_at")
+  notes              String?
+  createdByProfileId String?             @map("created_by_profile_id") @db.Uuid
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  business          Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  deviceActivations LicenseDeviceActivation[]
+
+  @@index([businessId, status])
+  @@map("license_keys")
+}
+
+model LicenseDeviceActivation {
+  id                 String   @id @default(uuid()) @db.Uuid
+  licenseKeyId       String   @map("license_key_id") @db.Uuid
+  businessId         String   @map("business_id") @db.Uuid
+  machineFingerprint String   @map("machine_fingerprint")
+  deviceName         String?  @map("device_name")
+  platform           String?
+  isActive           Boolean  @default(true) @map("is_active")
+  activatedAt        DateTime @default(now()) @map("activated_at")
+  lastVerifiedAt     DateTime @default(now()) @map("last_verified_at")
+
+  licenseKey LicenseKey @relation(fields: [licenseKeyId], references: [id], onDelete: Cascade)
+  business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([licenseKeyId, machineFingerprint])
+  @@index([businessId, isActive])
+  @@map("license_device_activations")
 }

@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { app, BrowserWindow, Menu, session, shell, ipcMain } = require('electron');
 const { DesktopLocalStore } = require('./local-store');
+const { DesktopLicenseStore } = require('./license-store');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -136,6 +137,7 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     const localStore = new DesktopLocalStore(app.getPath('userData'));
+    const licenseStore = new DesktopLicenseStore(app.getPath('userData'));
 
     ipcMain.handle('dgyard:db:getState', () => localStore.getState());
     ipcMain.handle('dgyard:db:saveSnapshot', (_event, snapshot) =>
@@ -152,6 +154,16 @@ if (!gotLock) {
     ipcMain.handle('dgyard:db:verifyOfflineLogin', (_event, payload) =>
       localStore.verifyOfflineLogin(payload?.identifier, payload?.password),
     );
+
+    ipcMain.handle('dgyard:license:getStatus', () => licenseStore.getStatus());
+    ipcMain.handle('dgyard:license:getHardwareCode', () => licenseStore.hardwareCode);
+    ipcMain.handle('dgyard:license:syncPublicKey', (_event, publicKeyPem) =>
+      licenseStore.syncPublicKey(publicKeyPem),
+    );
+    ipcMain.handle('dgyard:license:activateOffline', (_event, payload) =>
+      licenseStore.activateOffline(payload?.signedToken, payload?.publicKeyPem),
+    );
+    ipcMain.handle('dgyard:license:clear', () => licenseStore.clearLicense());
 
     const webRoot = resolveWebRoot();
     const started = await startStaticServer(webRoot);

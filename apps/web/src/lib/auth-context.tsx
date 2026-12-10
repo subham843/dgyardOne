@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { PermissionCode, UserRoleCode } from '@dgyard/shared';
+import type { PermissionCode, SubscriptionHealth, UserRoleCode } from '@dgyard/shared';
 import {
   OFFLINE_SESSION_TOKEN,
   apiFetch,
@@ -26,6 +26,7 @@ export interface SessionUser {
   fullName: string;
   mobile: string;
   email: string | null;
+  isPlatformAdmin?: boolean;
   roleCode: UserRoleCode;
   roleName: string;
   business: {
@@ -33,6 +34,7 @@ export interface SessionUser {
     name: string;
     tagline: string | null;
   };
+  subscription?: SubscriptionHealth;
   branch: { id: string; name: string; code: string } | null;
   godown: { id: string; name: string; code: string } | null;
   permissions: PermissionCode[];
@@ -43,6 +45,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (identifier: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  updateSessionSubscription: (subscription: SubscriptionHealth) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -149,8 +152,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.replace('/login');
   }, [router]);
 
+  const updateSessionSubscription = useCallback((subscription: SubscriptionHealth) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, subscription };
+      const { accessToken, refreshToken } = getStoredTokens();
+      if (accessToken && refreshToken) {
+        setStoredSession(accessToken, refreshToken, next);
+      }
+      return next;
+    });
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, logout, updateSessionSubscription }}
+    >
       {children}
     </AuthContext.Provider>
   );

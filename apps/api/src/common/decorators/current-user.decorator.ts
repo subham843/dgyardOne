@@ -1,5 +1,5 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import type { PermissionCode, UserRoleCode } from '@dgyard/shared';
+import type { PermissionCode, SubscriptionHealth, UserRoleCode } from '@dgyard/shared';
 
 export interface AuthenticatedUser {
   profileId: string;
@@ -10,6 +10,8 @@ export interface AuthenticatedUser {
   roleCode: UserRoleCode;
   fullName: string;
   mobile: string;
+  isPlatformAdmin?: boolean;
+  subscription?: SubscriptionHealth;
   permissions: PermissionCode[];
 }
 

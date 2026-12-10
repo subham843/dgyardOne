@@ -1,0 +1,74 @@
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { z } from 'zod';
+import { PERMISSIONS } from '@dgyard/shared';
+import { AllowExpiredSubscription } from '../common/decorators/allow-expired-subscription.decorator';
+import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { LicensingService } from './licensing.service';
+
+const activateLicenseSchema = z.object({
+  licenseKey: z.string().min(8).max(4000),
+  machineFingerprint: z.string().max(120).optional().nullable(),
+  deviceName: z.string().max(120).optional().nullable(),
+  platform: z.string().max(40).optional().nullable(),
+});
+
+const heartbeatSchema = z.object({
+  machineFingerprint: z.string().max(120).optional().nullable(),
+  deviceName: z.string().max(120).optional().nullable(),
+  platform: z.string().max(40).optional().nullable(),
+});
+
+@Controller('licensing')
+@AllowExpiredSubscription()
+export class LicensingController {
+  constructor(private readonly licensingService: LicensingService) {}
+
+  @Get('public-key')
+  async getPublicKey() {
+    const publicKeyPem = await this.licensingService.getPublicKeyPem();
+    return { publicKeyPem };
+  }
+
+  @Get('status')
+  @UseGuards(JwtAuthGuard)
+  getStatus(@CurrentUser() user: AuthenticatedUser) {
+    return this.licensingService.getBusinessLicenseStatus(user.businessId);
+  }
+
+  @Post('activate')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  activate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(activateLicenseSchema))
+    body: z.infer<typeof activateLicenseSchema>,
+  ) {
+    return this.licensingService.activateLicense({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      licenseInput: body.licenseKey,
+      machineFingerprint: body.machineFingerprint,
+      deviceName: body.deviceName,
+      platform: body.platform,
+    });
+  }
+
+  @Post('heartbeat')
+  @UseGuards(JwtAuthGuard)
+  heartbeat(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(heartbeatSchema))
+    body: z.infer<typeof heartbeatSchema>,
+  ) {
+    return this.licensingService.heartbeat({
+      businessId: user.businessId,
+      machineFingerprint: body.machineFingerprint,
+      deviceName: body.deviceName,
+      platform: body.platform,
+    });
+  }
+}

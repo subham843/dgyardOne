@@ -2,7 +2,11 @@ import { Injectable, ServiceUnavailableException, UnauthorizedException } from '
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import type { PermissionCode, UserRoleCode } from '@dgyard/shared';
+import {
+  computeSubscriptionHealth,
+  type PermissionCode,
+  type UserRoleCode,
+} from '@dgyard/shared';
 import { isDbConnectivityError, PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
@@ -50,6 +54,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         where: { id: payload.memberId },
         include: {
           profile: true,
+          business: true,
           role: {
             include: {
               rolePermissions: {
@@ -72,6 +77,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       !member ||
       !member.isActive ||
       !member.profile.isActive ||
+      !member.business.isActive ||
       member.businessId !== payload.businessId
     ) {
       throw new UnauthorizedException('Account is inactive or access revoked');
@@ -80,6 +86,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const permissions = member.role.rolePermissions.map(
       (rp) => rp.permission.code as PermissionCode,
     );
+
+    const envPlatformAdmins = (process.env.PLATFORM_ADMIN_MOBILES || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const isPlatformAdmin =
+      Boolean(member.profile.isPlatformAdmin) || envPlatformAdmins.includes(member.profile.mobile);
+
+    const subscription = computeSubscriptionHealth({
+      planTier: member.business.planTier,
+      billingCycle: member.business.billingCycle,
+      status: member.business.subscriptionStatus,
+      expiresAt: member.business.subscriptionExpiresAt,
+    });
 
     return {
       profileId: member.profileId,
@@ -90,6 +110,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       roleCode: member.role.code as UserRoleCode,
       fullName: member.profile.fullName,
       mobile: member.profile.mobile,
+      isPlatformAdmin,
+      subscription,
       permissions,
     };
   }

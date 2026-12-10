@@ -22,6 +22,7 @@ import {
   Compass,
   CreditCard,
   Factory,
+  KeyRound,
   Landmark,
   LayoutDashboard,
   LogOut,
@@ -52,6 +53,8 @@ import {
 } from '@/lib/api-client';
 import { getSnapshotCounts } from '@/lib/local-db';
 import { useAuth } from '@/lib/auth-context';
+import { LicenseGateOverlay, type LicenseStatusResponse } from '@/components/license-gate';
+import type { DesktopLicenseStatus } from '@/types/desktop';
 import {
   SYNC_CHANGE_EVENT,
   getAutoSyncEnabled,
@@ -105,9 +108,10 @@ export function ErpShell({
   subtitle?: string;
   children: React.ReactNode;
 }) {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, updateSessionSubscription } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const [desktopLicense, setDesktopLicense] = useState<DesktopLicenseStatus | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [syncQueue, setSyncQueue] = useState<WebSyncQueueItem[]>([]);
@@ -372,6 +376,42 @@ export function ErpShell({
 
   useEffect(() => {
     if (!user) return;
+    let cancelled = false;
+    async function syncLicenseState() {
+      const desktopLic = typeof window !== 'undefined' ? window.dgyardDesktop?.license : undefined;
+      if (desktopLic) {
+        const localStatus = await desktopLic.getStatus().catch(() => null);
+        if (!cancelled && localStatus) setDesktopLicense(localStatus);
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine && !isOfflineSessionToken()) {
+        try {
+          const live = await apiFetch<LicenseStatusResponse>('/licensing/status');
+          if (cancelled) return;
+          updateSessionSubscription(live.subscription);
+          if (desktopLic && live.publicKeyPem) {
+            await desktopLic.syncPublicKey(live.publicKeyPem).catch(() => {});
+            if (live.activeLicense?.signedToken) {
+              const activated = await desktopLic
+                .activateOffline(live.activeLicense.signedToken, live.publicKeyPem)
+                .catch(() => null);
+              if (!cancelled && activated?.ok && activated.status) {
+                setDesktopLicense(activated.status);
+              }
+            }
+          }
+        } catch {
+          // ignore transient offline/network error
+        }
+      }
+    }
+    void syncLicenseState();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.business.id, updateSessionSubscription]);
+
+  useEffect(() => {
+    if (!user) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -460,6 +500,30 @@ export function ErpShell({
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        {user.isPlatformAdmin && (
+          <div>
+            <div className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-indigo-600">
+              Vendor Platform
+            </div>
+            <Link
+              href="/platform"
+              onClick={() => setMobileOpen(false)}
+              className={`group relative flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-semibold transition-colors duration-150 ${
+                pathname === '/platform' || pathname === '/platform/'
+                  ? 'bg-gradient-to-r from-slate-900 to-indigo-900 text-white shadow-md'
+                  : 'border border-indigo-200/80 bg-indigo-50/70 text-indigo-900 hover:bg-indigo-100/80'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/80 text-indigo-700 shadow-sm">
+                  <KeyRound className="h-3.5 w-3.5" />
+                </span>
+                <span className="truncate">Companies &amp; Licenses</span>
+              </span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" />
+            </Link>
+          </div>
+        )}
         {WEB_SIDEBAR_GROUPS.map((grp) => {
           const items = visibleNavItems.filter((i) => i.group === grp.key);
           if (items.length === 0) return null;
@@ -817,7 +881,73 @@ export function ErpShell({
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           className="erp-content flex-1 p-4 sm:p-6 lg:p-7 print:p-0"
         >
-          {children}
+          {(() => {
+            const isPlatformRoute = pathname === '/platform' || pathname === '/platform/';
+            const desktopBlocked =
+              desktopLicense &&
+              ['EXPIRED', 'CLOCK_TAMPERED', 'HARDWARE_MISMATCH', 'TAMPERED'].includes(
+                desktopLicense.status,
+              );
+            const cloudBlocked = Boolean(user.subscription?.isBlocked);
+            const shouldLock =
+              (cloudBlocked || desktopBlocked) && !(user.isPlatformAdmin && isPlatformRoute);
+
+            if (shouldLock) {
+              const reasonTitle =
+                desktopLicense?.status === 'CLOCK_TAMPERED'
+                  ? 'System Clock Tampering Detected'
+                  : desktopLicense?.status === 'HARDWARE_MISMATCH'
+                    ? 'Hardware Mismatch — Re-Activation Needed'
+                    : user.subscription?.status === 'SUSPENDED'
+                      ? 'Company Subscription Suspended'
+                      : 'CosmoTrack ERP License Expired';
+              const reasonBody =
+                desktopLicense?.reason ||
+                (user.subscription?.status === 'SUSPENDED'
+                  ? 'Access has been temporarily paused by D.G.Yard support. Contact support or activate an updated key.'
+                  : 'Your software validity period has ended. Enter a renewal License Key or signed .cosmolicense token below without losing any existing company data.');
+
+              return (
+                <LicenseGateOverlay
+                  businessName={user.business.name}
+                  reasonTitle={reasonTitle}
+                  reasonBody={reasonBody}
+                  onActivated={(live, desktop) => {
+                    if (live) updateSessionSubscription(live.subscription);
+                    if (desktop) setDesktopLicense(desktop);
+                  }}
+                  onSignOut={() => void logout()}
+                />
+              );
+            }
+
+            return (
+              <>
+                {user.subscription?.isExpiringSoon &&
+                  user.subscription.daysRemaining !== null && (
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 print:hidden">
+                      <div>
+                        <span className="font-bold">License Notice:</span>{' '}
+                        {user.business.name}&apos;s{' '}
+                        <span className="font-semibold">{user.subscription.billingCycle}</span>{' '}
+                        subscription expires in{' '}
+                        <span className="font-bold">
+                          {Math.max(0, user.subscription.daysRemaining)} day(s)
+                        </span>
+                        .
+                      </div>
+                      <Link
+                        href="/settings"
+                        className="rounded-lg bg-amber-600 px-3 py-1 font-semibold text-white hover:bg-amber-700"
+                      >
+                        Renew License
+                      </Link>
+                    </div>
+                  )}
+                {children}
+              </>
+            );
+          })()}
         </motion.main>
       </div>
 

@@ -14,10 +14,12 @@ import { DeliveriesModule } from './deliveries/deliveries.module';
 import { ExpensesModule } from './expenses/expenses.module';
 import { HealthController } from './health.controller';
 import { InventoryModule } from './inventory/inventory.module';
+import { LicensingModule } from './licensing/licensing.module';
 import { MastersModule } from './masters/masters.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrdersModule } from './orders/orders.module';
 import { PayrollModule } from './payroll/payroll.module';
+import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PurchasesModule } from './purchases/purchases.module';
 import { ReportsModule } from './reports/reports.module';
@@ -40,6 +42,8 @@ import { VisitsModule } from './visits/visits.module';
     CommonModule,
     AuditModule,
     StorageModule,
+    LicensingModule,
+    PlatformModule,
     NotificationsModule,
     AuthModule,
     BusinessModule,

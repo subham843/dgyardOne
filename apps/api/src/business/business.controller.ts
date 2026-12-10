@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Patch, Post, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { PERMISSIONS } from '@dgyard/shared';
+import { AllowExpiredSubscription } from '../common/decorators/allow-expired-subscription.decorator';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -109,6 +110,7 @@ export class BusinessController {
   }
 
   @Get('backup')
+  @AllowExpiredSubscription()
   @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
   exportBackup(@CurrentUser() user: AuthenticatedUser) {
     return this.businessService.exportBackup(user.businessId, user.memberId);

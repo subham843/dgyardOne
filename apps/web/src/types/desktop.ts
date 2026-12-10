@@ -18,6 +18,29 @@ export interface DesktopOfflineAuthResult {
   savedAt?: string;
 }
 
+export interface DesktopLicenseStatus {
+  activated: boolean;
+  valid: boolean;
+  status:
+    | 'ACTIVE'
+    | 'EXPIRED'
+    | 'UNLICENSED'
+    | 'HARDWARE_MISMATCH'
+    | 'CLOCK_TAMPERED'
+    | 'TAMPERED';
+  hardwareCode: string;
+  reason?: string;
+  licenseKey?: string;
+  businessId?: string;
+  businessName?: string;
+  planTier?: string;
+  billingCycle?: string;
+  maxUsers?: number;
+  maxDevices?: number;
+  expiresAt?: string | null;
+  daysRemaining?: number | null;
+}
+
 export interface DgyardDesktopBridge {
   isDesktop: boolean;
   platform: string;
@@ -38,6 +61,16 @@ export interface DgyardDesktopBridge {
       identifier: string,
       password: string,
     ) => Promise<DesktopOfflineAuthResult>;
+  };
+  license?: {
+    getStatus: () => Promise<DesktopLicenseStatus>;
+    getHardwareCode: () => Promise<string>;
+    syncPublicKey: (publicKeyPem: string) => Promise<{ ok: boolean }>;
+    activateOffline: (
+      signedToken: string,
+      publicKeyPem?: string,
+    ) => Promise<{ ok: boolean; error?: string; status?: DesktopLicenseStatus }>;
+    clear: () => Promise<{ ok: boolean }>;
   };
 }
 

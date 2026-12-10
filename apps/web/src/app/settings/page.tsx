@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { PERMISSIONS } from '@dgyard/shared';
+import { BILLING_CYCLE_LABELS, PERMISSIONS, PLAN_TIER_LABELS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
+import { LicenseActivationPanel, type LicenseStatusResponse } from '@/components/license-gate';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -75,7 +76,7 @@ interface RestorePreview {
   restored?: Record<string, number>;
 }
 
-type SettingsTab = 'general' | 'app_update' | 'backup' | 'audit';
+type SettingsTab = 'general' | 'license' | 'app_update' | 'backup' | 'audit';
 
 interface MobileAppReleaseState {
   latestVersion: string;
@@ -88,11 +89,12 @@ interface MobileAppReleaseState {
 }
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, updateSessionSubscription } = useAuth();
   const canViewAudit = user?.permissions.includes(PERMISSIONS.AUDIT_LOGS_VIEW) ?? false;
   const canManage = user?.permissions.includes(PERMISSIONS.SETTINGS_MANAGE) ?? false;
 
   const [tab, setTab] = useState<SettingsTab>('general');
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatusResponse | null>(null);
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [appRelease, setAppRelease] = useState<MobileAppReleaseState>({
     latestVersion: '0.1.0',
@@ -158,6 +160,16 @@ export default function SettingsPage() {
     }
   }, [canViewAudit, auditFilter]);
 
+  const loadLicenseStatus = useCallback(async () => {
+    try {
+      const lic = await apiFetch<LicenseStatusResponse>('/licensing/status');
+      setLicenseStatus(lic);
+      updateSessionSubscription(lic.subscription);
+    } catch {
+      // ignore if offline
+    }
+  }, [updateSessionSubscription]);
+
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
@@ -165,8 +177,10 @@ export default function SettingsPage() {
   useEffect(() => {
     if (tab === 'audit') {
       void loadAuditLogs();
+    } else if (tab === 'license') {
+      void loadLicenseStatus();
     }
-  }, [tab, loadAuditLogs]);
+  }, [tab, loadAuditLogs, loadLicenseStatus]);
 
   async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -332,6 +346,15 @@ export default function SettingsPage() {
           }`}
         >
           General &amp; Inventory
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('license')}
+          className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+            tab === 'license' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          License &amp; Plan
         </button>
         {canManage && (
           <button
@@ -988,6 +1011,148 @@ export default function SettingsPage() {
               inside <code className="font-mono">apps/mobile</code> to push instant over-the-air
               updates automatically when staff open the app.
             </p>
+          </div>
+        </div>
+      )}
+
+      {tab === 'license' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Subscription &amp; Software License
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {licenseStatus?.businessName || user?.business.name}
+                </p>
+              </div>
+              {(() => {
+                const sub = licenseStatus?.subscription ?? user?.subscription;
+                if (!sub) return null;
+                return (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      sub.isBlocked
+                        ? 'bg-rose-100 text-rose-700'
+                        : sub.isExpiringSoon
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-emerald-100 text-emerald-700'
+                    }`}
+                  >
+                    {sub.status}
+                  </span>
+                );
+              })()}
+            </div>
+
+            {(() => {
+              const sub = licenseStatus?.subscription ?? user?.subscription;
+              if (!sub) {
+                return <div className="text-xs text-slate-500">Loading subscription details...</div>;
+              }
+              return (
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
+                  <div>
+                    <div className="text-slate-500">Plan Edition</div>
+                    <div className="mt-0.5 font-bold text-slate-900">
+                      {PLAN_TIER_LABELS[sub.planTier]}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Billing Cycle</div>
+                    <div className="mt-0.5 font-bold text-slate-900">
+                      {BILLING_CYCLE_LABELS[sub.billingCycle]}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Validity / Expiry</div>
+                    <div className="mt-0.5 font-bold text-slate-900">
+                      {sub.expiresAt
+                        ? `${new Date(sub.expiresAt).toLocaleDateString('en-IN')} (${Math.max(0, sub.daysRemaining ?? 0)}d left)`
+                        : 'Lifetime / Perpetual'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Cloud Sync &amp; Mobile</div>
+                    <div className="mt-0.5 font-bold text-slate-900">
+                      {sub.cloudAllowed ? 'Enabled' : 'Disabled (Offline Plan)'}
+                    </div>
+                  </div>
+                  {licenseStatus && (
+                    <>
+                      <div>
+                        <div className="text-slate-500">Staff Seats</div>
+                        <div className="mt-0.5 font-bold text-slate-900">
+                          {licenseStatus.limits.activeUsers} / {licenseStatus.limits.maxUsers} Users
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Hardware Activations</div>
+                        <div className="mt-0.5 font-bold text-slate-900">
+                          {licenseStatus.limits.activeDevices} / {licenseStatus.limits.maxDevices}{' '}
+                          Devices
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+            {licenseStatus?.activeLicense && (
+              <div className="rounded-xl border border-slate-200 p-3 text-xs">
+                <div className="text-slate-500">Active License Key</div>
+                <div className="mt-1 font-mono font-bold text-slate-900">
+                  {licenseStatus.activeLicense.licenseKey}
+                </div>
+              </div>
+            )}
+
+            {licenseStatus && licenseStatus.devices.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-slate-700">Activated Devices</div>
+                {licenseStatus.devices.map((d) => (
+                  <div
+                    key={d.id}
+                    className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-[11px]"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-900">
+                        {d.deviceName || d.platform || 'Workstation'}
+                      </div>
+                      <div className="font-mono text-slate-500">{d.machineFingerprint}</div>
+                    </div>
+                    <div className="text-slate-400">
+                      Verified {new Date(d.lastVerifiedAt).toLocaleDateString('en-IN')}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-3">
+            <h2 className="text-base font-bold text-slate-900">Activate or Renew License</h2>
+            <p className="text-xs text-slate-600">
+              Enter your D.G.Yard License Key (`CTRK-...`) or load an offline `.cosmolicense`
+              file to activate or extend validity without affecting existing data.
+            </p>
+            {canManage ? (
+              <LicenseActivationPanel
+                businessName={settings?.name || user?.business.name || 'Company'}
+                onActivated={(live) => {
+                  if (live) {
+                    setLicenseStatus(live);
+                    updateSessionSubscription(live.subscription);
+                  }
+                }}
+              />
+            ) : (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                Only company Owner/Admin with Settings permission can activate or change licenses.
+              </div>
+            )}
           </div>
         </div>
       )}

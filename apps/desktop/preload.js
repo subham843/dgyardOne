@@ -14,4 +14,13 @@ contextBridge.exposeInMainWorld('dgyardDesktop', {
     verifyOfflineLogin: (identifier, password) =>
       ipcRenderer.invoke('dgyard:db:verifyOfflineLogin', { identifier, password }),
   },
+  license: {
+    getStatus: () => ipcRenderer.invoke('dgyard:license:getStatus'),
+    getHardwareCode: () => ipcRenderer.invoke('dgyard:license:getHardwareCode'),
+    syncPublicKey: (publicKeyPem) =>
+      ipcRenderer.invoke('dgyard:license:syncPublicKey', publicKeyPem),
+    activateOffline: (signedToken, publicKeyPem) =>
+      ipcRenderer.invoke('dgyard:license:activateOffline', { signedToken, publicKeyPem }),
+    clear: () => ipcRenderer.invoke('dgyard:license:clear'),
+  },
 });
