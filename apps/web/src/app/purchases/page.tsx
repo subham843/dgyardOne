@@ -144,6 +144,7 @@ interface BillRowLine {
   expiryDate: string;
   quantity: string;
   purchaseRate: string;
+  customRate?: boolean;
   discountPercent: string;
   taxPercent: string;
 }
@@ -206,6 +207,14 @@ export default function PurchasesPage() {
   const [poProductId, setPoProductId] = useState('');
   const [poQty, setPoQty] = useState('10');
   const [poRate, setPoRate] = useState('0');
+  const [poCustomRate, setPoCustomRate] = useState(false);
+
+  const [lastSupplierRates, setLastSupplierRates] = useState<
+    Record<string, { rate: number; docNumber: string; date: string; source: 'BILL' | 'PO' }>
+  >({});
+  const [lastPoSupplierRates, setLastPoSupplierRates] = useState<
+    Record<string, { rate: number; docNumber: string; date: string; source: 'BILL' | 'PO' }>
+  >({});
 
   // GRN form state
   const [grnSupplierId, setGrnSupplierId] = useState('');
@@ -281,6 +290,67 @@ export default function PurchasesPage() {
     void loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    if (!billSupplierId) {
+      setLastSupplierRates({});
+      return;
+    }
+    let active = true;
+    void apiFetch<{
+      rates: Record<
+        string,
+        { rate: number; docNumber: string; date: string; source: 'BILL' | 'PO' }
+      >;
+    }>(`/purchases/last-rates?supplierId=${encodeURIComponent(billSupplierId)}`)
+      .then((res) => {
+        if (!active) return;
+        const nextRates = res?.rates ?? {};
+        setLastSupplierRates(nextRates);
+        setBillLines((prev) =>
+          prev.map((l) => {
+            if (!l.productId || l.customRate) return l;
+            const hit = nextRates[l.productId];
+            if (!hit) return l;
+            return { ...l, purchaseRate: String(hit.rate) };
+          }),
+        );
+      })
+      .catch(() => {
+        if (active) setLastSupplierRates({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [billSupplierId]);
+
+  useEffect(() => {
+    if (!poSupplierId) {
+      setLastPoSupplierRates({});
+      return;
+    }
+    let active = true;
+    void apiFetch<{
+      rates: Record<
+        string,
+        { rate: number; docNumber: string; date: string; source: 'BILL' | 'PO' }
+      >;
+    }>(`/purchases/last-rates?supplierId=${encodeURIComponent(poSupplierId)}`)
+      .then((res) => {
+        if (!active) return;
+        const nextRates = res?.rates ?? {};
+        setLastPoSupplierRates(nextRates);
+        if (poProductId && !poCustomRate && nextRates[poProductId]) {
+          setPoRate(String(nextRates[poProductId].rate));
+        }
+      })
+      .catch(() => {
+        if (active) setLastPoSupplierRates({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [poSupplierId, poProductId, poCustomRate]);
+
   const supplierOptions: TallyOption[] = useMemo(
     () =>
       suppliers.map((s) => ({
@@ -318,13 +388,16 @@ export default function PurchasesPage() {
 
   function selectBillProduct(idx: number, productId: string) {
     const prod = products.find((p) => p.id === productId);
+    const lastHit = productId ? lastSupplierRates[productId] : undefined;
+    const resolvedRate = lastHit ? lastHit.rate : (prod?.purchasePrice ?? 0);
     setBillLines((prev) => {
       const copy = [...prev];
       copy[idx] = {
         ...copy[idx],
         productId,
         scannedName: undefined,
-        purchaseRate: prod ? String(prod.purchasePrice) : '0',
+        purchaseRate: productId ? String(resolvedRate) : '0',
+        customRate: false,
         taxPercent: prod ? String(prod.taxPercent) : '18',
       };
       if (productId && idx === copy.length - 1) {
@@ -337,6 +410,8 @@ export default function PurchasesPage() {
   function quickAddBillProduct(productId: string) {
     if (!productId) return;
     const prod = products.find((p) => p.id === productId);
+    const lastHit = lastSupplierRates[productId];
+    const resolvedRate = lastHit ? lastHit.rate : (prod?.purchasePrice ?? 0);
     setBillLines((prev) => {
       const existingIdx = prev.findIndex((l) => l.productId === productId);
       if (existingIdx >= 0) {
@@ -348,7 +423,8 @@ export default function PurchasesPage() {
         ...emptyBillLine(),
         productId,
         quantity: '1',
-        purchaseRate: prod ? String(prod.purchasePrice) : '0',
+        purchaseRate: String(resolvedRate),
+        customRate: false,
         taxPercent: prod ? String(prod.taxPercent) : '18',
       };
       const emptyIdx = prev.findIndex((l) => !l.productId && !l.scannedName);
@@ -1211,9 +1287,16 @@ export default function PurchasesPage() {
                             step="0.01"
                             data-tally-field="true"
                             value={line.purchaseRate}
-                            onChange={(e) => updateBillLine(idx, { purchaseRate: e.target.value })}
+                            onChange={(e) =>
+                              updateBillLine(idx, { purchaseRate: e.target.value, customRate: true })
+                            }
                             className="w-full rounded border border-slate-300 px-2 py-1 text-right"
                           />
+                          {line.productId && lastSupplierRates[line.productId] && (
+                            <div className="mt-0.5 text-right text-[10px] font-semibold text-indigo-600">
+                              Last: ₹{lastSupplierRates[line.productId].rate.toFixed(2)} ({lastSupplierRates[line.productId].docNumber})
+                            </div>
+                          )}
                         </td>
                         <td className="px-2 py-1.5">
                           <input
@@ -1495,7 +1578,15 @@ export default function PurchasesPage() {
               required
               options={productOptions}
               value={poProductId}
-              onChange={setPoProductId}
+              onChange={(val) => {
+                setPoProductId(val);
+                setPoCustomRate(false);
+                if (val) {
+                  const hit = lastPoSupplierRates[val];
+                  const prod = products.find((p) => p.id === val);
+                  setPoRate(String(hit ? hit.rate : (prod?.purchasePrice ?? 0)));
+                }
+              }}
               placeholder="Type Product..."
               onQuickCreate={(q) => setProductModal({ rowIdx: -1, initial: { name: q } })}
             />
@@ -1509,16 +1600,26 @@ export default function PurchasesPage() {
               placeholder="Qty"
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
             />
-            <input
-              type="number"
-              step="0.01"
-              required
-              data-tally-field="true"
-              value={poRate}
-              onChange={(e) => setPoRate(e.target.value)}
-              placeholder="Rate ₹"
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-            />
+            <div>
+              <input
+                type="number"
+                step="0.01"
+                required
+                data-tally-field="true"
+                value={poRate}
+                onChange={(e) => {
+                  setPoCustomRate(true);
+                  setPoRate(e.target.value);
+                }}
+                placeholder="Rate ₹"
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+              />
+              {poProductId && lastPoSupplierRates[poProductId] && (
+                <div className="mt-0.5 text-[10px] font-semibold text-indigo-600">
+                  Last: ₹{lastPoSupplierRates[poProductId].rate.toFixed(2)} ({lastPoSupplierRates[poProductId].docNumber})
+                </div>
+              )}
+            </div>
             <button
               type="submit"
               className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white"

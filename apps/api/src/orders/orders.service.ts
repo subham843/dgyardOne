@@ -46,6 +46,7 @@ export class OrdersService {
       productId: string;
       quantity: number;
       freeQuantity?: number;
+      unitPrice?: number;
       discountPercent?: number;
     }>,
   ) {
@@ -65,8 +66,12 @@ export class OrdersService {
       const prod = productMap.get(item.productId);
       if (!prod) throw new NotFoundException(`Active product ${item.productId} not found`);
 
-      const unitPrice =
+      const defaultPrice =
         Number(prod.dealerPrice) > 0 ? Number(prod.dealerPrice) : Number(prod.sellingPrice);
+      const unitPrice =
+        typeof item.unitPrice === 'number' && Number.isFinite(item.unitPrice) && item.unitPrice >= 0
+          ? Number(item.unitPrice.toFixed(2))
+          : defaultPrice;
       const discountPct = item.discountPercent ?? 0;
       if (discountPct > 0) hasDiscount = true;
       const taxPct = Number(prod.taxPercent);

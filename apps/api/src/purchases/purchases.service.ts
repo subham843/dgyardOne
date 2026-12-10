@@ -1287,4 +1287,96 @@ export class PurchasesService {
       items: resolvedItems,
     };
   }
+
+  /**
+   * Returns each product's last purchase rate for the selected Supplier
+   * from their most recent non-cancelled Purchase Bill (with PO fallback).
+   */
+  async getSupplierLastPurchaseRates(
+    businessId: string,
+    supplierId?: string,
+    productId?: string,
+  ) {
+    if (!supplierId) {
+      return { supplierId: null, rates: {} };
+    }
+
+    const [billItems, poItems] = await Promise.all([
+      this.prisma.purchaseBillItem.findMany({
+        where: {
+          ...(productId ? { productId } : {}),
+          purchaseBill: {
+            businessId,
+            supplierId,
+            status: { not: 'CANCELLED' },
+          },
+        },
+        orderBy: [
+          { purchaseBill: { purchaseDate: 'desc' } },
+          { purchaseBill: { createdAt: 'desc' } },
+        ],
+        take: productId ? 1 : 400,
+        select: {
+          productId: true,
+          purchaseRate: true,
+          purchaseBill: {
+            select: { billNumber: true, purchaseDate: true },
+          },
+        },
+      }),
+      this.prisma.purchaseOrderItem.findMany({
+        where: {
+          ...(productId ? { productId } : {}),
+          purchaseOrder: {
+            businessId,
+            supplierId,
+          },
+        },
+        orderBy: [
+          { purchaseOrder: { orderDate: 'desc' } },
+          { purchaseOrder: { createdAt: 'desc' } },
+        ],
+        take: productId ? 1 : 250,
+        select: {
+          productId: true,
+          rate: true,
+          purchaseOrder: {
+            select: { poNumber: true, orderDate: true },
+          },
+        },
+      }),
+    ]);
+
+    const rates: Record<
+      string,
+      {
+        rate: number;
+        docNumber: string;
+        date: string;
+        source: 'BILL' | 'PO';
+      }
+    > = {};
+
+    for (const row of billItems) {
+      if (rates[row.productId]) continue;
+      rates[row.productId] = {
+        rate: Number(row.purchaseRate),
+        docNumber: row.purchaseBill.billNumber,
+        date: row.purchaseBill.purchaseDate.toISOString(),
+        source: 'BILL',
+      };
+    }
+
+    for (const row of poItems) {
+      if (rates[row.productId]) continue;
+      rates[row.productId] = {
+        rate: Number(row.rate),
+        docNumber: row.purchaseOrder.poNumber,
+        date: row.purchaseOrder.orderDate.toISOString(),
+        source: 'PO',
+      };
+    }
+
+    return { supplierId, rates };
+  }
 }

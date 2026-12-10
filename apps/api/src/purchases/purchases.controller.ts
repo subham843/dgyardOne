@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
-import { PAYMENT_MODES, PERMISSIONS } from '@dgyard/shared';
+import { hasAnyPermission, PAYMENT_MODES, PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -115,6 +115,27 @@ const scanBillSchema = z
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class PurchasesController {
   constructor(private readonly purchasesService: PurchasesService) {}
+
+  @Get('last-rates')
+  getLastSupplierRates(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('supplierId') supplierId?: string,
+    @Query('productId') productId?: string,
+  ) {
+    if (
+      !hasAnyPermission(user.permissions, [
+        PERMISSIONS.PURCHASE_VIEW,
+        PERMISSIONS.PURCHASE_MANAGE,
+      ])
+    ) {
+      throw new ForbiddenException('Insufficient permissions to view purchase rates');
+    }
+    return this.purchasesService.getSupplierLastPurchaseRates(
+      user.businessId,
+      supplierId,
+      productId,
+    );
+  }
 
   @Get('orders')
   @RequirePermissions(PERMISSIONS.PURCHASE_VIEW)

@@ -142,6 +142,7 @@ export class SalesService {
         productId: string;
         quantity: number;
         freeQuantity?: number;
+        unitPrice?: number;
         discountPercent?: number;
       }>;
     },
@@ -187,8 +188,12 @@ export class SalesService {
       const prod = productMap.get(it.productId);
       if (!prod) throw new NotFoundException(`Active product ${it.productId} not found`);
 
-      const unitPrice =
+      const defaultPrice =
         Number(prod.dealerPrice) > 0 ? Number(prod.dealerPrice) : Number(prod.sellingPrice);
+      const unitPrice =
+        typeof it.unitPrice === 'number' && Number.isFinite(it.unitPrice) && it.unitPrice >= 0
+          ? Number(it.unitPrice.toFixed(2))
+          : defaultPrice;
       const discPct = it.discountPercent ?? 0;
       if (discPct > 0) hasDiscount = true;
 
@@ -843,5 +848,70 @@ export class SalesService {
     });
 
     return result;
+  }
+
+  /**
+   * Returns each product's last billed sale rate for the selected Dealer / Customer
+   * from their latest non-cancelled Sales Invoice.
+   */
+  async getDealerLastSaleRates(businessId: string, dealerId?: string, productId?: string) {
+    if (!dealerId) {
+      return { dealerId: null, rates: {} };
+    }
+    const items = await this.prisma.salesInvoiceItem.findMany({
+      where: {
+        ...(productId ? { productId } : {}),
+        salesInvoice: {
+          businessId,
+          dealerId,
+          status: { not: 'CANCELLED' },
+        },
+      },
+      orderBy: [
+        { salesInvoice: { invoiceDate: 'desc' } },
+        { salesInvoice: { createdAt: 'desc' } },
+      ],
+      take: productId ? 1 : 400,
+      select: {
+        productId: true,
+        unitPrice: true,
+        discountAmount: true,
+        quantity: true,
+        salesInvoice: {
+          select: {
+            invoiceNumber: true,
+            invoiceDate: true,
+          },
+        },
+      },
+    });
+
+    const rates: Record<
+      string,
+      {
+        unitPrice: number;
+        discountPercent: number;
+        invoiceNumber: string;
+        invoiceDate: string;
+      }
+    > = {};
+
+    for (const row of items) {
+      if (rates[row.productId]) continue;
+      const unitPrice = Number(row.unitPrice);
+      const gross = unitPrice * Number(row.quantity || 1);
+      const discPct =
+        gross > 0 && Number(row.discountAmount) > 0
+          ? Number(((Number(row.discountAmount) / gross) * 100).toFixed(2))
+          : 0;
+      rates[row.productId] = {
+        unitPrice,
+        discountPercent: discPct,
+        invoiceNumber: row.salesInvoice.invoiceNumber,
+        invoiceDate: row.salesInvoice.invoiceDate.toISOString(),
+      };
+    }
+
+    return { dealerId, rates };
   }
 }

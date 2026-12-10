@@ -37,6 +37,7 @@ const createOrderSchema = z.object({
         productId: z.string().uuid(),
         quantity: z.number().int().positive(),
         freeQuantity: z.number().int().min(0).optional(),
+        unitPrice: z.number().nonnegative().optional(),
         discountPercent: z.number().min(0).max(100).optional(),
       }),
     )
@@ -60,6 +61,7 @@ const updateOrderSchema = z.object({
         productId: z.string().uuid(),
         quantity: z.number().int().positive(),
         freeQuantity: z.number().int().min(0).optional(),
+        unitPrice: z.number().nonnegative().optional(),
         discountPercent: z.number().min(0).max(100).optional(),
       }),
     )

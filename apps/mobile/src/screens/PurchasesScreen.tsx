@@ -65,6 +65,7 @@ interface BillLine {
   productId: string;
   quantity: string;
   purchaseRate: string;
+  customRate?: boolean;
   taxPercent: string;
   batchNumber: string;
   expiryDate: string;
@@ -88,10 +89,46 @@ export function PurchasesScreen({
   const [pos, setPos] = useState<PurchaseOrderRow[]>([]);
 
   const [supplierId, setSupplierId] = useState('');
+  const [lastSupplierRates, setLastSupplierRates] = useState<
+    Record<string, { rate: number; docNumber: string; date: string; source: 'BILL' | 'PO' }>
+  >({});
   const [godownId, setGodownId] = useState('');
   const [supplierBillNumber, setSupplierBillNumber] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
   const [lines, setLines] = useState<BillLine[]>([]);
+
+  useEffect(() => {
+    if (!supplierId || !online) {
+      if (!supplierId) setLastSupplierRates({});
+      return;
+    }
+    let active = true;
+    void mobileApiFetch<{
+      rates: Record<
+        string,
+        { rate: number; docNumber: string; date: string; source: 'BILL' | 'PO' }
+      >;
+    }>(`/purchases/last-rates?supplierId=${encodeURIComponent(supplierId)}`)
+      .then((res) => {
+        if (!active) return;
+        const nextRates = res?.rates ?? {};
+        setLastSupplierRates(nextRates);
+        setLines((prev) =>
+          prev.map((row) => {
+            if (!row.productId || row.customRate) return row;
+            const hit = nextRates[row.productId];
+            if (!hit) return row;
+            return { ...row, purchaseRate: String(hit.rate) };
+          }),
+        );
+      })
+      .catch(() => {
+        if (active) setLastSupplierRates({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [supplierId, online]);
 
   const [paySupplierId, setPaySupplierId] = useState('');
   const [payAmount, setPayAmount] = useState('');
@@ -332,6 +369,8 @@ export function PurchasesScreen({
   function quickAddBillLine(productId: string) {
     const prod = productMap.get(productId);
     if (!prod) return;
+    const hit = lastSupplierRates[productId];
+    const resolvedRate = hit ? hit.rate : (prod.purchasePrice ?? prod.dealerPrice);
     setLines((prev) => {
       const existingIdx = prev.findIndex((r) => r.productId === productId);
       if (existingIdx >= 0) {
@@ -342,7 +381,8 @@ export function PurchasesScreen({
       const nextRow: BillLine = {
         productId,
         quantity: '1',
-        purchaseRate: String(prod.purchasePrice ?? prod.dealerPrice),
+        purchaseRate: String(resolvedRate),
+        customRate: false,
         taxPercent: String(prod.taxPercent || 18),
         batchNumber: '',
         expiryDate: '',
@@ -543,11 +583,20 @@ export function PurchasesScreen({
                     <TextInput
                       value={l.purchaseRate}
                       onChangeText={(v) =>
-                        setLines((prev) => prev.map((r, i) => (i === idx ? { ...r, purchaseRate: v } : r)))
+                        setLines((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, purchaseRate: v, customRate: true } : r,
+                          ),
+                        )
                       }
                       keyboardType="numeric"
                       style={commonStyles.input}
                     />
+                    {l.productId && lastSupplierRates[l.productId] ? (
+                      <Text style={{ fontSize: 10, color: COLORS.primary, fontWeight: '700', marginTop: 2 }}>
+                        Last: ₹{lastSupplierRates[l.productId].rate.toFixed(2)} ({lastSupplierRates[l.productId].docNumber})
+                      </Text>
+                    ) : null}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.miniLbl}>GST %</Text>
@@ -753,13 +802,16 @@ export function PurchasesScreen({
         onSelect={(item) => {
           const prod = productMap.get(item.id);
           if (productPickerIdx !== null && prod) {
+            const hit = lastSupplierRates[prod.id];
+            const resolvedRate = hit ? hit.rate : (prod.purchasePrice ?? prod.dealerPrice);
             setLines((prev) => {
               const copy = prev.map((r, i) =>
                 i === productPickerIdx
                   ? {
                       ...r,
                       productId: prod.id,
-                      purchaseRate: String(prod.purchasePrice ?? prod.dealerPrice),
+                      purchaseRate: String(resolvedRate),
+                      customRate: false,
                       taxPercent: String(prod.taxPercent || 18),
                     }
                   : r,

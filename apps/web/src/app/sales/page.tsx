@@ -201,8 +201,21 @@ export default function SalesPage() {
   const [collectMode, setCollectMode] = useState<'CASH' | 'UPI' | 'NEFT_RTGS' | 'CHEQUE'>('CASH');
   const [collectAmount, setCollectAmount] = useState('');
   const [lines, setLines] = useState<
-    Array<{ productId: string; quantity: number; freeQuantity: number; discountPercent: number }>
+    Array<{
+      productId: string;
+      quantity: number;
+      freeQuantity: number;
+      discountPercent: number;
+      unitPrice?: number;
+      customRate?: boolean;
+    }>
   >([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
+  const [lastDealerRates, setLastDealerRates] = useState<
+    Record<
+      string,
+      { unitPrice: number; discountPercent: number; invoiceNumber: string; invoiceDate: string }
+    >
+  >({});
 
   // Sales return form
   const [retDealerId, setRetDealerId] = useState('');
@@ -304,8 +317,61 @@ export default function SalesPage() {
     [approvedOrders],
   );
 
+  useEffect(() => {
+    if (!dealerId) {
+      setLastDealerRates({});
+      return;
+    }
+    let active = true;
+    void apiFetch<{
+      rates: Record<
+        string,
+        { unitPrice: number; discountPercent: number; invoiceNumber: string; invoiceDate: string }
+      >;
+    }>(`/sales/last-rates?dealerId=${encodeURIComponent(dealerId)}`)
+      .then((res) => {
+        if (!active) return;
+        const nextRates = res?.rates ?? {};
+        setLastDealerRates(nextRates);
+        setLines((prev) =>
+          prev.map((l) => {
+            if (!l.productId || l.customRate) return l;
+            const hit = nextRates[l.productId];
+            if (!hit) return l;
+            return {
+              ...l,
+              unitPrice: hit.unitPrice,
+              ...(hit.discountPercent > 0 && l.discountPercent === 0
+                ? { discountPercent: hit.discountPercent }
+                : {}),
+            };
+          }),
+        );
+      })
+      .catch(() => {
+        if (active) setLastDealerRates({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [dealerId]);
+
+  function resolveSalesDefaultRate(productId: string): {
+    unitPrice: number;
+    discountPercent: number;
+  } {
+    const hit = lastDealerRates[productId];
+    if (hit) {
+      return { unitPrice: hit.unitPrice, discountPercent: hit.discountPercent };
+    }
+    const p = products.find((x) => x.id === productId);
+    const base = p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0;
+    return { unitPrice: base, discountPercent: 0 };
+  }
+
   function quickAddSalesProduct(productId: string) {
     if (!productId) return;
+    const resolved = resolveSalesDefaultRate(productId);
     setLines((prev) => {
       const existingIdx = prev.findIndex((l) => l.productId === productId);
       if (existingIdx >= 0) {
@@ -316,7 +382,15 @@ export default function SalesPage() {
       const emptyIdx = prev.findIndex((l) => !l.productId);
       if (emptyIdx >= 0) {
         const next = prev.map((l, i) =>
-          i === emptyIdx ? { productId, quantity: 1, freeQuantity: 0, discountPercent: 0 } : l,
+          i === emptyIdx
+            ? {
+                productId,
+                quantity: 1,
+                freeQuantity: 0,
+                discountPercent: resolved.discountPercent,
+                unitPrice: resolved.unitPrice,
+              }
+            : l,
         );
         if (!next.some((l) => !l.productId)) {
           next.push({ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 });
@@ -325,7 +399,13 @@ export default function SalesPage() {
       }
       return [
         ...prev,
-        { productId, quantity: 1, freeQuantity: 0, discountPercent: 0 },
+        {
+          productId,
+          quantity: 1,
+          freeQuantity: 0,
+          discountPercent: resolved.discountPercent,
+          unitPrice: resolved.unitPrice,
+        },
         { productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 },
       ];
     });
@@ -351,7 +431,11 @@ export default function SalesPage() {
     (acc, l) => {
       const p = products.find((x) => x.id === l.productId);
       if (!p) return acc;
-      const rate = p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice;
+      const fallbackRate = p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice;
+      const rate =
+        typeof l.unitPrice === 'number' && Number.isFinite(l.unitPrice)
+          ? l.unitPrice
+          : (lastDealerRates[l.productId]?.unitPrice ?? fallbackRate);
       const calc = calculateLineTotals({
         quantity: l.quantity,
         unitPrice: rate,
@@ -373,7 +457,23 @@ export default function SalesPage() {
   const submitSalesVoucher = useCallback(async () => {
     setError(null);
     setSuccess(null);
-    const validLines = lines.filter((l) => l.productId && l.quantity > 0);
+    const validLines = lines
+      .filter((l) => l.productId && l.quantity > 0)
+      .map((l) => {
+        const p = products.find((x) => x.id === l.productId);
+        const fallbackRate = p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0;
+        const unitPrice =
+          typeof l.unitPrice === 'number' && Number.isFinite(l.unitPrice)
+            ? l.unitPrice
+            : (lastDealerRates[l.productId]?.unitPrice ?? fallbackRate);
+        return {
+          productId: l.productId,
+          quantity: l.quantity,
+          freeQuantity: l.freeQuantity,
+          discountPercent: l.discountPercent,
+          unitPrice,
+        };
+      });
     if (!dealerId || validLines.length === 0) {
       setError('Select a Party (Dealer) and add at least one item.');
       return;
@@ -466,6 +566,8 @@ export default function SalesPage() {
     collectMode,
     collectAmount,
     dealers,
+    products,
+    lastDealerRates,
     staffList,
     loadAll,
   ]);
@@ -820,7 +922,12 @@ export default function SalesPage() {
               <tbody className="divide-y divide-slate-100">
                 {lines.map((line, idx) => {
                   const p = products.find((x) => x.id === line.productId);
-                  const rate = p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0;
+                  const fallbackRate = p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0;
+                  const lastPartyRate = line.productId ? lastDealerRates[line.productId] : undefined;
+                  const rate =
+                    typeof line.unitPrice === 'number' && Number.isFinite(line.unitPrice)
+                      ? line.unitPrice
+                      : (lastPartyRate?.unitPrice ?? fallbackRate);
                   const calc = p
                     ? calculateLineTotals({
                         quantity: line.quantity,
@@ -839,8 +946,17 @@ export default function SalesPage() {
                           options={productOptions}
                           value={line.productId}
                           onChange={(val) => {
+                            const resolved = val
+                              ? resolveSalesDefaultRate(val)
+                              : { unitPrice: undefined, discountPercent: 0 };
                             const copy = [...lines];
-                            copy[idx] = { ...copy[idx], productId: val };
+                            copy[idx] = {
+                              ...copy[idx],
+                              productId: val,
+                              unitPrice: resolved.unitPrice,
+                              discountPercent: resolved.discountPercent,
+                              customRate: false,
+                            };
                             if (val && idx === copy.length - 1) {
                               copy.push({ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 });
                             }
@@ -905,8 +1021,31 @@ export default function SalesPage() {
                           className="w-full rounded border border-slate-300 px-2 py-1 text-right"
                         />
                       </td>
-                      <td className="px-2 py-1.5 text-right text-slate-700">
-                        {p ? `₹${rate.toFixed(2)}` : '—'}
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          disabled={!p}
+                          data-tally-field="true"
+                          value={p ? rate : ''}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            const copy = [...lines];
+                            copy[idx] = {
+                              ...copy[idx],
+                              unitPrice: val,
+                              customRate: true,
+                            };
+                            setLines(copy);
+                          }}
+                          className="w-full rounded border border-slate-300 px-2 py-1 text-right disabled:bg-slate-50"
+                        />
+                        {lastPartyRate && (
+                          <div className="mt-0.5 text-right text-[10px] font-semibold text-indigo-600">
+                            Last: ₹{lastPartyRate.unitPrice.toFixed(2)} ({lastPartyRate.invoiceNumber})
+                          </div>
+                        )}
                       </td>
                       <td className="px-2 py-1.5">
                         <input

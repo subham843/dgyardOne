@@ -81,6 +81,8 @@ interface EditLine {
   quantity: number;
   freeQuantity: number;
   discountPercent: number;
+  unitPrice?: number;
+  customRate?: boolean;
 }
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -111,7 +113,33 @@ export default function OrdersPage() {
   const [editDate, setEditDate] = useState(todayStr());
   const [editRemarks, setEditRemarks] = useState('');
   const [editLines, setEditLines] = useState<EditLine[]>([]);
+  const [lastDealerRates, setLastDealerRates] = useState<
+    Record<string, { unitPrice: number; discountPercent: number; invoiceNumber: string; invoiceDate: string }>
+  >({});
   const [savingEdit, setSavingEdit] = useState(false);
+
+  useEffect(() => {
+    if (!editDealerId) {
+      setLastDealerRates({});
+      return;
+    }
+    let active = true;
+    void apiFetch<{
+      rates: Record<
+        string,
+        { unitPrice: number; discountPercent: number; invoiceNumber: string; invoiceDate: string }
+      >;
+    }>(`/sales/last-rates?dealerId=${encodeURIComponent(editDealerId)}`)
+      .then((res) => {
+        if (active) setLastDealerRates(res?.rates ?? {});
+      })
+      .catch(() => {
+        if (active) setLastDealerRates({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [editDealerId]);
 
   const [dealerModal, setDealerModal] = useState<QuickDealerInitial | null>(null);
   const [productModal, setProductModal] = useState<{
@@ -198,13 +226,31 @@ export default function OrdersPage() {
         quantity: it.quantity,
         freeQuantity: it.freeQuantity,
         discountPercent: it.discountPercent,
+        unitPrice: it.unitPrice,
+        customRate: true,
       })),
     );
   }
 
   const saveEditedOrder = useCallback(async () => {
     if (!editingOrder) return;
-    const validLines = editLines.filter((l) => l.productId && l.quantity > 0);
+    const validLines = editLines
+      .filter((l) => l.productId && l.quantity > 0)
+      .map((l) => {
+        const prod = products.find((p) => p.id === l.productId);
+        const fallbackRate = prod ? (prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice) : 0;
+        const unitPrice =
+          typeof l.unitPrice === 'number' && Number.isFinite(l.unitPrice)
+            ? l.unitPrice
+            : (lastDealerRates[l.productId]?.unitPrice ?? fallbackRate);
+        return {
+          productId: l.productId,
+          quantity: l.quantity,
+          freeQuantity: l.freeQuantity,
+          discountPercent: l.discountPercent,
+          unitPrice,
+        };
+      });
     if (!editDealerId || validLines.length === 0) {
       setError('Select a dealer and keep at least one item with qty > 0.');
       return;
@@ -233,7 +279,7 @@ export default function OrdersPage() {
     } finally {
       setSavingEdit(false);
     }
-  }, [editingOrder, editDealerId, editSource, editDate, editRemarks, editLines, loadOrders]);
+  }, [editingOrder, editDealerId, editSource, editDate, editRemarks, editLines, products, lastDealerRates, loadOrders]);
 
   useEffect(() => {
     if (!editingOrder) return;
@@ -658,11 +704,16 @@ export default function OrdersPage() {
                   <tbody className="divide-y divide-slate-100">
                     {editLines.map((line, idx) => {
                       const prod = products.find((p) => p.id === line.productId);
-                      const rate = prod
+                      const fallbackRate = prod
                         ? prod.dealerPrice > 0
                           ? prod.dealerPrice
                           : prod.sellingPrice
                         : 0;
+                      const lastPartyRate = line.productId ? lastDealerRates[line.productId] : undefined;
+                      const rate =
+                        typeof line.unitPrice === 'number' && Number.isFinite(line.unitPrice)
+                          ? line.unitPrice
+                          : (lastPartyRate?.unitPrice ?? fallbackRate);
                       const calc = prod
                         ? calculateLineTotals({
                             quantity: line.quantity,
@@ -682,7 +733,20 @@ export default function OrdersPage() {
                               onChange={(val) =>
                                 setEditLines((prev) => {
                                   const copy = [...prev];
-                                  copy[idx] = { ...copy[idx], productId: val };
+                                  const hit = val ? lastDealerRates[val] : undefined;
+                                  const pickedProd = products.find((p) => p.id === val);
+                                  const defRate = pickedProd
+                                    ? pickedProd.dealerPrice > 0
+                                      ? pickedProd.dealerPrice
+                                      : pickedProd.sellingPrice
+                                    : undefined;
+                                  copy[idx] = {
+                                    ...copy[idx],
+                                    productId: val,
+                                    unitPrice: hit ? hit.unitPrice : defRate,
+                                    discountPercent: hit ? hit.discountPercent : copy[idx].discountPercent,
+                                    customRate: false,
+                                  };
                                   if (val && idx === copy.length - 1) {
                                     copy.push({
                                       productId: '',
@@ -757,8 +821,32 @@ export default function OrdersPage() {
                               className="w-full rounded border border-slate-300 px-2 py-1 text-right"
                             />
                           </td>
-                          <td className="px-2 py-1.5 text-right text-slate-700">
-                            {prod ? `₹${rate.toFixed(2)}` : '—'}
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              disabled={!prod}
+                              data-tally-field="true"
+                              value={prod ? rate : ''}
+                              onChange={(e) =>
+                                setEditLines((prev) => {
+                                  const copy = [...prev];
+                                  copy[idx] = {
+                                    ...copy[idx],
+                                    unitPrice: Math.max(0, Number(e.target.value) || 0),
+                                    customRate: true,
+                                  };
+                                  return copy;
+                                })
+                              }
+                              className="w-full rounded border border-slate-300 px-2 py-1 text-right disabled:bg-slate-50"
+                            />
+                            {lastPartyRate && (
+                              <div className="mt-0.5 text-right text-[10px] font-semibold text-indigo-600">
+                                Last: ₹{lastPartyRate.unitPrice.toFixed(2)}
+                              </div>
+                            )}
                           </td>
                           <td className="px-2 py-1.5">
                             <input

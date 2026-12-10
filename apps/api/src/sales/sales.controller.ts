@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
-import { PERMISSIONS } from '@dgyard/shared';
+import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -22,6 +22,7 @@ const createInvoiceSchema = z.object({
         productId: z.string().uuid(),
         quantity: z.number().int().positive(),
         freeQuantity: z.number().int().min(0).optional(),
+        unitPrice: z.number().nonnegative().optional(),
         discountPercent: z.number().min(0).max(100).optional(),
       }),
     )
@@ -63,6 +64,26 @@ const createReturnSchema = z
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class SalesController {
   constructor(private readonly salesService: SalesService) {}
+
+  @Get('last-rates')
+  getLastDealerRates(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('dealerId') dealerId?: string,
+    @Query('productId') productId?: string,
+  ) {
+    if (
+      !hasAnyPermission(user.permissions, [
+        PERMISSIONS.SALES_VIEW,
+        PERMISSIONS.SALES_CREATE,
+        PERMISSIONS.ORDERS_BOOK,
+        PERMISSIONS.ORDERS_VIEW_ALL,
+        PERMISSIONS.ORDERS_VIEW_OWN,
+      ])
+    ) {
+      throw new ForbiddenException('Insufficient permissions to view customer rates');
+    }
+    return this.salesService.getDealerLastSaleRates(user.businessId, dealerId, productId);
+  }
 
   @Get('invoices')
   @RequirePermissions(PERMISSIONS.SALES_VIEW)

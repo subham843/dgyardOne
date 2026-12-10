@@ -73,6 +73,8 @@ interface CartRow {
   quantity: string;
   freeQuantity: string;
   discountPercent: string;
+  unitPrice?: string;
+  customRate?: boolean;
 }
 
 interface ReturnRow {
@@ -123,11 +125,56 @@ export function SalesScreen({
   const [delivSaving, setDelivSaving] = useState(false);
 
   const [dealerId, setDealerId] = useState('');
+  const [lastDealerRates, setLastDealerRates] = useState<
+    Record<
+      string,
+      { unitPrice: number; discountPercent: number; invoiceNumber: string; invoiceDate: string }
+    >
+  >({});
   const [godownId, setGodownId] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [isGst, setIsGst] = useState(true);
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
   const [cart, setCart] = useState<CartRow[]>([]);
+
+  useEffect(() => {
+    if (!dealerId || !online) {
+      if (!dealerId) setLastDealerRates({});
+      return;
+    }
+    let active = true;
+    void mobileApiFetch<{
+      rates: Record<
+        string,
+        { unitPrice: number; discountPercent: number; invoiceNumber: string; invoiceDate: string }
+      >;
+    }>(`/sales/last-rates?dealerId=${encodeURIComponent(dealerId)}`)
+      .then((res) => {
+        if (!active) return;
+        const nextRates = res?.rates ?? {};
+        setLastDealerRates(nextRates);
+        setCart((prev) =>
+          prev.map((row) => {
+            if (!row.productId || row.customRate) return row;
+            const hit = nextRates[row.productId];
+            if (!hit) return row;
+            return {
+              ...row,
+              unitPrice: String(hit.unitPrice),
+              ...(hit.discountPercent > 0 && (!row.discountPercent || Number(row.discountPercent) === 0)
+                ? { discountPercent: String(hit.discountPercent) }
+                : {}),
+            };
+          }),
+        );
+      })
+      .catch(() => {
+        if (active) setLastDealerRates({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [dealerId, online]);
 
   const [retDealerId, setRetDealerId] = useState('');
   const [retInvoiceId, setRetInvoiceId] = useState('');
@@ -249,7 +296,12 @@ export function SalesScreen({
       const prod = productMap.get(row.productId);
       const qty = Number(row.quantity) || 0;
       if (!prod || qty <= 0) continue;
-      const unitPrice = prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice;
+      const defaultRate = prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice;
+      const parsedUnit =
+        row.unitPrice !== undefined && row.unitPrice !== '' ? Number(row.unitPrice) : NaN;
+      const unitPrice = Number.isFinite(parsedUnit) && parsedUnit >= 0
+        ? parsedUnit
+        : (lastDealerRates[row.productId]?.unitPrice ?? defaultRate);
       const calc = calculateLineTotals({
         unitPrice,
         quantity: qty,
@@ -263,7 +315,7 @@ export function SalesScreen({
       grandTotal += calc.netAmount;
     }
     return { subtotal, discount, tax, grandTotal };
-  }, [cart, productMap, isGst]);
+  }, [cart, productMap, lastDealerRates, isGst]);
 
   function applyApprovedOrder(orderId: string) {
     setSelectedOrderId(orderId);
@@ -333,12 +385,21 @@ export function SalesScreen({
     }
     const items = cart
       .filter((r) => r.productId && (Number(r.quantity) || 0) > 0)
-      .map((r) => ({
-        productId: r.productId,
-        quantity: Number(r.quantity),
-        freeQuantity: Number(r.freeQuantity) || 0,
-        discountPercent: Number(r.discountPercent) || 0,
-      }));
+      .map((r) => {
+        const prod = productMap.get(r.productId);
+        const defaultRate = prod ? (prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice) : 0;
+        const parsedUnit = r.unitPrice !== undefined && r.unitPrice !== '' ? Number(r.unitPrice) : NaN;
+        const unitPrice = Number.isFinite(parsedUnit) && parsedUnit >= 0
+          ? parsedUnit
+          : (lastDealerRates[r.productId]?.unitPrice ?? defaultRate);
+        return {
+          productId: r.productId,
+          quantity: Number(r.quantity),
+          freeQuantity: Number(r.freeQuantity) || 0,
+          discountPercent: Number(r.discountPercent) || 0,
+          unitPrice,
+        };
+      });
     if (items.length === 0) {
       setError('Add at least one product with valid quantity.');
       return;
@@ -471,7 +532,21 @@ export function SalesScreen({
     return map;
   }, [cart]);
 
+  function resolveMobileSaleRate(productId: string): { unitPrice: string; discountPercent: string } {
+    const hit = lastDealerRates[productId];
+    if (hit) {
+      return {
+        unitPrice: String(hit.unitPrice),
+        discountPercent: String(hit.discountPercent || 0),
+      };
+    }
+    const prod = productMap.get(productId);
+    const fallback = prod ? (prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice) : 0;
+    return { unitPrice: String(fallback), discountPercent: '0' };
+  }
+
   function quickAddCartProduct(productId: string) {
+    const resolved = resolveMobileSaleRate(productId);
     setCart((prev) => {
       const existingIdx = prev.findIndex((r) => r.productId === productId);
       if (existingIdx >= 0) {
@@ -483,11 +558,26 @@ export function SalesScreen({
       if (emptyIdx >= 0) {
         return prev.map((r, i) =>
           i === emptyIdx
-            ? { productId, quantity: '1', freeQuantity: '0', discountPercent: '0' }
+            ? {
+                productId,
+                quantity: '1',
+                freeQuantity: '0',
+                discountPercent: resolved.discountPercent,
+                unitPrice: resolved.unitPrice,
+              }
             : r,
         );
       }
-      return [...prev, { productId, quantity: '1', freeQuantity: '0', discountPercent: '0' }];
+      return [
+        ...prev,
+        {
+          productId,
+          quantity: '1',
+          freeQuantity: '0',
+          discountPercent: resolved.discountPercent,
+          unitPrice: resolved.unitPrice,
+        },
+      ];
     });
   }
 
@@ -649,6 +739,14 @@ export function SalesScreen({
 
           {cart.map((row, idx) => {
             const prod = productMap.get(row.productId);
+            const lastHit = row.productId ? lastDealerRates[row.productId] : undefined;
+            const defaultRate = prod ? (prod.dealerPrice > 0 ? prod.dealerPrice : prod.sellingPrice) : 0;
+            const displayRate =
+              row.unitPrice !== undefined
+                ? row.unitPrice
+                : prod
+                  ? String(lastHit ? lastHit.unitPrice : defaultRate)
+                  : '';
             return (
               <View key={idx} style={styles.lineCard}>
                 <View style={styles.rowBetween}>
@@ -669,6 +767,11 @@ export function SalesScreen({
                     </TouchableOpacity>
                   )}
                 </View>
+                {lastHit ? (
+                  <Text style={{ fontSize: 11, color: COLORS.primary, fontWeight: '700' }}>
+                    Last billed to this party: ₹{lastHit.unitPrice.toFixed(2)} ({lastHit.invoiceNumber})
+                  </Text>
+                ) : null}
                 <View style={styles.qtyRow}>
                   <View style={{ flex: 1.4 }}>
                     <Text style={styles.miniLbl}>Qty</Text>
@@ -710,6 +813,22 @@ export function SalesScreen({
                     </View>
                   </View>
                   <View style={{ flex: 1 }}>
+                    <Text style={styles.miniLbl}>Rate (₹)</Text>
+                    <TextInput
+                      value={displayRate}
+                      editable={Boolean(prod)}
+                      onChangeText={(v) =>
+                        setCart((p) =>
+                          p.map((r, i) =>
+                            i === idx ? { ...r, unitPrice: v, customRate: true } : r,
+                          ),
+                        )
+                      }
+                      keyboardType="numeric"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                  <View style={{ flex: 0.8 }}>
                     <Text style={styles.miniLbl}>Free</Text>
                     <TextInput
                       value={row.freeQuantity}
@@ -722,7 +841,7 @@ export function SalesScreen({
                       style={commonStyles.input}
                     />
                   </View>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 0.8 }}>
                     <Text style={styles.miniLbl}>Disc %</Text>
                     <TextInput
                       value={row.discountPercent}
@@ -928,9 +1047,18 @@ export function SalesScreen({
         onClose={() => setProductPickerIdx(null)}
         onSelect={(item) => {
           if (productPickerIdx !== null) {
+            const resolved = resolveMobileSaleRate(item.id);
             setCart((p) => {
               const copy = p.map((r, i) =>
-                i === productPickerIdx ? { ...r, productId: item.id } : r,
+                i === productPickerIdx
+                  ? {
+                      ...r,
+                      productId: item.id,
+                      unitPrice: resolved.unitPrice,
+                      discountPercent: resolved.discountPercent,
+                      customRate: false,
+                    }
+                  : r,
               );
               if (productPickerIdx === copy.length - 1) {
                 copy.push({ productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' });
