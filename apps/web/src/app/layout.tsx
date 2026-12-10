@@ -8,7 +8,7 @@ import { AuthProvider } from '@/lib/auth-context';
 export const metadata: Metadata = {
   title: 'CosmoTrack ERP — Power By D.G.Yard',
   description:
-    'CosmoTrack ERP (Power By D.G.Yard) — Unified Cosmetic Distribution, Billing, Inventory, Accounting & Field Operations',
+    'CosmoTrack ERP (Power By D.G.Yard) — Unified Business Distribution, Billing, Inventory, Accounting & Field Operations',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [

@@ -196,7 +196,7 @@ if (!gotLock) {
 
     ipcMain.handle('dgyard:dataPath:browse', async () => {
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: 'Select Tally-Style CosmoTrack Data Folder',
+        title: 'Select CosmoTrack Data Folder',
         defaultPath: dataConfig.getPaths().dataDir,
         properties: ['openDirectory', 'createDirectory'],
       });

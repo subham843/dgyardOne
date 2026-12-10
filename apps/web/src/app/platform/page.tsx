@@ -692,8 +692,8 @@ export default function PlatformAdminPage() {
             </h2>
           </div>
           <p className="text-[11px] text-slate-500">
-            Generate a Tally-style key (`CTRK-...`) + Ed25519 offline `.cosmolicense` token for
-            any company and validity period.
+            Generate a signed activation key (`CTRK-...`) + Ed25519 offline `.cosmolicense` token
+            for any company and validity period.
           </p>
 
           <select

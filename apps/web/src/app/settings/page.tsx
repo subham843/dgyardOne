@@ -393,7 +393,7 @@ export default function SettingsPage() {
     const res = await dc.browseDataPath();
     if (res.ok) {
       setDesktopDataInfo(res);
-      setMessage(`Tally-style Data Path switched to: ${res.dataDir}`);
+      setMessage(`Desktop Data Path switched to: ${res.dataDir}`);
     }
   }
 
@@ -611,7 +611,7 @@ export default function SettingsPage() {
   return (
     <ErpShell
       title="Business Settings, Backup & Security"
-      subtitle="Working hours, Batch/Mfg/Expiry preferences, Tally-style Data Backup & Restore, and Audit Trail"
+      subtitle="Working hours, Batch/Mfg/Expiry preferences, Data Backup & Restore, and Audit Trail"
     >
       <div className="mb-4 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white p-1 w-fit">
         <button
@@ -707,7 +707,7 @@ export default function SettingsPage() {
                 <input
                   value={settings.tagline ?? ''}
                   onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
-                  placeholder="e.g. Wholesale Cosmetics & Beauty Distribution"
+                  placeholder="e.g. Wholesale & Retail Distribution"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -1065,7 +1065,7 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Tally-Style Desktop Data Path &amp; Local Vault
+                    Desktop Data Path &amp; Local Vault
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-500">
                     Choose the exact folder where your Desktop company data, offline license, and

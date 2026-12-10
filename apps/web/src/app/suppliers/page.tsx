@@ -260,7 +260,7 @@ export default function SuppliersPage() {
   return (
     <ErpShell
       title="Suppliers & Ledgers"
-      subtitle="Manage cosmetic companies/suppliers and view chronological payable ledgers"
+      subtitle="Manage suppliers/vendors and view chronological payable ledgers"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <input

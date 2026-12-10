@@ -140,7 +140,7 @@ export default function NotificationsPage() {
     e.target.value = '';
     if (!file) return;
     if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
-      setError('Sirf JPG, PNG ya WebP image file upload karein.');
+      setError('Please upload a JPG, PNG, or WebP image file.');
       return;
     }
     setError(null);
@@ -416,7 +416,7 @@ export default function NotificationsPage() {
           {/* Rich Notification Image Upload / URL + Instructions */}
           <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
             <label className="block text-xs font-bold text-slate-800">
-              Notification Image / Banner (Optional — Mobile Notification me Photo Dikhegi)
+              Notification Banner Image (Optional — Displayed inside Mobile Push Notifications)
             </label>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
@@ -437,7 +437,7 @@ export default function NotificationsPage() {
                   type="url"
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="Ya direct public https:// image link paste karein (.jpg / .png / .webp)"
+                  placeholder="Or paste a direct public https:// image URL (.jpg / .png / .webp)"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs"
                 />
               </div>
@@ -465,16 +465,24 @@ export default function NotificationsPage() {
             )}
 
             <div className="rounded-lg border border-indigo-100 bg-white/90 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
-              <div className="font-bold text-slate-800">Image Upload &amp; Link Instructions:</div>
+              <div className="font-bold text-slate-800">Image Upload &amp; URL Guidelines:</div>
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
                 <li>
-                  <strong>Recommended Size:</strong> <strong>1024 × 512 px</strong> (ya <strong>800 × 400 px</strong>, <strong>2:1</strong> wide banner ratio) — kam se kam 300px wide rakhein taaki mobile notification me image kate nahi.
+                  <strong>Recommended Size:</strong> <strong>1024 × 512 px</strong> (or{' '}
+                  <strong>800 × 400 px</strong>, <strong>2:1</strong> wide banner ratio) — keep at
+                  least 300 px wide so images are not cropped in mobile notifications.
                 </li>
                 <li>
-                  <strong>Format &amp; Max Limit:</strong> Sirf <strong>JPG, PNG ya WebP</strong> format aur max <strong>1 MB</strong> file size (Android FCM limit). Badi photo upload karne par system automatic resize/compress kar deta hai.
+                  <strong>Supported Formats &amp; Limit:</strong> Only{' '}
+                  <strong>JPG, PNG, or WebP</strong> up to <strong>1 MB</strong> (Android push
+                  limit). Larger uploads are automatically resized and compressed.
                 </li>
                 <li>
-                  <strong>Kaisa Link Daalna Hai:</strong> Direct <strong>public <code className="rounded bg-slate-100 px-1">https://</code> image link</strong> daalein jo seedha photo open kare (jaise <code className="rounded bg-slate-100 px-1">https://.../offer.jpg</code>). Google Drive/WhatsApp page link ya <code className="rounded bg-slate-100 px-1">http://localhost</code> phone notification me show nahi hota — Upload Photo button se automatic valid HTTPS link ban jata hai.
+                  <strong>URL Format:</strong> Enter a direct <strong>public{' '}
+                  <code className="rounded bg-slate-100 px-1">https://</code> image link</strong>{' '}
+                  ending in an image asset (e.g. <code className="rounded bg-slate-100 px-1">https://.../banner.jpg</code>).
+                  Drive/WhatsApp share pages or <code className="rounded bg-slate-100 px-1">http://localhost</code> links
+                  do not render on phones — using Upload Photo automatically generates a valid HTTPS URL.
                 </li>
               </ul>
             </div>

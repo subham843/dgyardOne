@@ -464,9 +464,10 @@ export default function DealersPage() {
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             >
               <option value="Retailer">Retailer</option>
-              <option value="Beauty Parlour">Beauty Parlour</option>
-              <option value="Cosmetic Store">Cosmetic Store</option>
+              <option value="Distributor">Distributor</option>
+              <option value="Supermarket / Mart">Supermarket / Mart</option>
               <option value="Wholesale Sub-Dealer">Wholesale Sub-Dealer</option>
+              <option value="Enterprise / B2B">Enterprise / B2B</option>
             </select>
           </div>
           <div>

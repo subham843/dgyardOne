@@ -533,7 +533,7 @@ export default function ProductsPage() {
   return (
     <ErpShell
       title="Products & Brands"
-      subtitle="Cosmetic product masters, companies, brands, categories, HSN/GST & pricing"
+      subtitle="Product masters, manufacturers, brands, categories, HSN/GST & pricing"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         {canManage ? (
@@ -1047,7 +1047,7 @@ export default function ProductsPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-900">Cosmetic Companies</h2>
+              <h2 className="text-sm font-semibold text-slate-900">Companies &amp; Manufacturers</h2>
               <div className="flex items-center gap-2 text-xs">
                 {companies.length > 0 && (
                   <label className="flex items-center gap-1 text-slate-600 cursor-pointer">
