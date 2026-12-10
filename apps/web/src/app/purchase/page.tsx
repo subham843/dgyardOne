@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,9 +15,16 @@ import {
   MessageCircle,
   Phone,
   ShieldCheck,
+  Tag,
   UserRound,
 } from 'lucide-react';
-import { LICENSE_PLAN_TIERS, type LicensePlanTier } from '@dgyard/shared';
+import {
+  LICENSE_PLAN_TIERS,
+  WEB_SIDEBAR_ITEMS,
+  computeSaaSOrderTotals,
+  type LicensePlanTier,
+} from '@dgyard/shared';
+import { UpiQrBadge } from '@/components/upi-qr';
 import { apiFetch } from '@/lib/api-client';
 import type { StorefrontOrderResponse, StorefrontResponse } from '@/lib/storefront';
 
@@ -56,23 +62,59 @@ const cycleLabel: Record<PriceCycle, string> = {
   PERPETUAL: 'Lifetime',
 };
 
-function getPrice(plan: StorefrontResponse['plans'][number], cycle: PriceCycle) {
-  const price = cycle === 'MONTHLY' ? plan.monthlyPrice : cycle === 'YEARLY' ? plan.yearlyPrice : plan.perpetualPrice;
-  const offer = cycle === 'MONTHLY' ? plan.monthlyOfferPrice : cycle === 'YEARLY' ? plan.yearlyOfferPrice : plan.perpetualOfferPrice;
+function getPrice(
+  plan: StorefrontResponse['plans'][number],
+  cycle: PriceCycle,
+) {
+  const price =
+    cycle === 'MONTHLY'
+      ? plan.monthlyPrice
+      : cycle === 'YEARLY'
+        ? plan.yearlyPrice
+        : plan.perpetualPrice;
+  const offer =
+    cycle === 'MONTHLY'
+      ? plan.monthlyOfferPrice
+      : cycle === 'YEARLY'
+        ? plan.yearlyOfferPrice
+        : plan.perpetualOfferPrice;
   return offer ?? price;
 }
 
 export default function PurchasePage() {
-  const router = useRouter();
   const [storefront, setStorefront] = useState<StorefrontResponse | null>(null);
   const [planTier, setPlanTier] = useState<LicensePlanTier>('HYBRID');
   const [cycle, setCycle] = useState<PriceCycle>('YEARLY');
+  const [selectedModules, setSelectedModules] = useState<string[]>([]);
   const [paymentChoice, setPaymentChoice] = useState<PaymentChoice>('RAZORPAY');
-  const [form, setForm] = useState({ customerName: '', customerEmail: '', customerMobile: '', companyName: '' });
+  const [form, setForm] = useState({
+    customerName: '',
+    customerEmail: '',
+    customerMobile: '',
+    companyName: '',
+    customerGstin: '',
+  });
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountPercent: number;
+    maxDiscountAmount: number | null;
+  } | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [manualOrder, setManualOrder] = useState<StorefrontOrderResponse | null>(null);
-  const [paidLicense, setPaidLicense] = useState<{ licenseKey: string; email: string } | null>(null);
+  const [utrNumber, setUtrNumber] = useState('');
+  const [utrSubmitted, setUtrSubmitted] = useState(false);
+  const [utrBusy, setUtrBusy] = useState(false);
+
+  const [paidLicense, setPaidLicense] = useState<{
+    licenseKey: string;
+    email: string;
+    reference: string;
+    invoiceNumber?: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -89,7 +131,7 @@ export default function PurchasePage() {
       .then((result) => {
         if (active) {
           setStorefront(result);
-          if (!result.razorpayEnabled) setPaymentChoice('WHATSAPP');
+          if (!result.razorpayEnabled) setPaymentChoice('MANUAL');
         }
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load plans'));
@@ -102,20 +144,74 @@ export default function PurchasePage() {
     () => storefront?.plans.find((item) => item.planTier === planTier && item.isActive) ?? null,
     [storefront, planTier],
   );
-  const amount = plan ? getPrice(plan, cycle) : 0;
-  const upiLink = manualOrder?.upiId
-    ? `upi://pay?pa=${encodeURIComponent(manualOrder.upiId)}&pn=${encodeURIComponent('D.G.Yard One')}&am=${manualOrder.amount}&cu=INR&tn=${encodeURIComponent(manualOrder.reference)}`
-    : null;
+
+  const pricedModules = useMemo(() => {
+    if (!storefront?.moduleRates) return [];
+    return WEB_SIDEBAR_ITEMS.map((item) => {
+      const rate = storefront.moduleRates.find((r) => r.moduleKey === item.key);
+      if (!rate || !rate.isActive) return null;
+      const price =
+        cycle === 'MONTHLY'
+          ? rate.monthlyPrice
+          : cycle === 'YEARLY'
+            ? rate.yearlyPrice
+            : rate.perpetualPrice;
+      if (price <= 0) return null;
+      return { key: item.key, label: item.label, price };
+    }).filter((x): x is { key: string; label: string; price: number } => Boolean(x));
+  }, [storefront, cycle]);
+
+  const totals = useMemo(() => {
+    const planBase = plan ? getPrice(plan, cycle) : 0;
+    const moduleAddonTotal = selectedModules.reduce((sum, key) => {
+      const hit = pricedModules.find((m) => m.key === key);
+      return sum + (hit?.price ?? 0);
+    }, 0);
+    return computeSaaSOrderTotals({
+      baseAmount: planBase + moduleAddonTotal,
+      discountPercent: appliedCoupon?.discountPercent ?? 0,
+      maxDiscountAmount: appliedCoupon?.maxDiscountAmount ?? null,
+      gstPercent: storefront?.config.gstPercent ?? 18,
+    });
+  }, [plan, cycle, selectedModules, pricedModules, appliedCoupon, storefront?.config.gstPercent]);
+
+  async function handleApplyCoupon() {
+    setCouponError(null);
+    if (!couponInput.trim()) return;
+    try {
+      const res = await apiFetch<{
+        code: string;
+        discountPercent: number;
+        maxDiscountAmount: number | null;
+      }>('/storefront/validate-coupon', {
+        method: 'POST',
+        body: JSON.stringify({ code: couponInput.trim() }),
+      });
+      setAppliedCoupon(res);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof Error ? err.message : 'Invalid coupon');
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     setManualOrder(null);
+    setUtrSubmitted(false);
     try {
       const order = await apiFetch<StorefrontOrderResponse>('/storefront/orders', {
         method: 'POST',
-        body: JSON.stringify({ ...form, planTier, billingCycle: cycle, paymentMethod: paymentChoice }),
+        body: JSON.stringify({
+          ...form,
+          customerGstin: form.customerGstin.trim() || undefined,
+          planTier,
+          billingCycle: cycle,
+          paymentMethod: paymentChoice,
+          selectedModules: selectedModules.length > 0 ? selectedModules : undefined,
+          couponCode: appliedCoupon?.code || undefined,
+        }),
       });
 
       if (paymentChoice === 'WHATSAPP') {
@@ -125,11 +221,12 @@ export default function PurchasePage() {
 
       if (paymentChoice === 'MANUAL') {
         setManualOrder(order);
+        setBusy(false);
         return;
       }
 
       if (!order.razorpayEnabled || !order.razorpayKeyId || !order.razorpayOrderId) {
-        throw new Error('Online checkout is not available. Choose WhatsApp or manual payment.');
+        throw new Error('Online checkout is not configured yet. Choose Manual UPI or WhatsApp.');
       }
 
       if (!window.Razorpay) {
@@ -150,17 +247,33 @@ export default function PurchasePage() {
         name: 'D.G.Yard One',
         description: `${order.planTitle} · ${cycleLabel[cycle]}`,
         order_id: order.razorpayOrderId,
-        prefill: { name: form.customerName, email: form.customerEmail, contact: form.customerMobile },
-        theme: { color: '#6558e8' },
+        prefill: {
+          name: form.customerName,
+          email: form.customerEmail,
+          contact: form.customerMobile,
+        },
+        theme: { color: '#4f46e5' },
         modal: { ondismiss: () => setBusy(false) },
         handler: async (response) => {
           try {
-            const result = await apiFetch<{ success: boolean; licenseKey?: string }>(
-              '/storefront/payments/verify',
-              { method: 'POST', body: JSON.stringify(response) },
-            );
-            if (!result.licenseKey) throw new Error('Payment confirmed, but license issue needs support');
-            setPaidLicense({ licenseKey: result.licenseKey, email: form.customerEmail });
+            const result = await apiFetch<{
+              success: boolean;
+              reference: string;
+              invoiceNumber?: string;
+              licenseKey?: string;
+            }>('/storefront/payments/verify', {
+              method: 'POST',
+              body: JSON.stringify(response),
+            });
+            if (!result.licenseKey) {
+              throw new Error('Payment confirmed, please check /orders/track with your reference.');
+            }
+            setPaidLicense({
+              licenseKey: result.licenseKey,
+              email: form.customerEmail,
+              reference: result.reference || order.reference,
+              invoiceNumber: result.invoiceNumber,
+            });
           } catch (verificationError) {
             setError(
               verificationError instanceof Error
@@ -179,107 +292,393 @@ export default function PurchasePage() {
     }
   }
 
+  async function handleSubmitUtr(e: React.FormEvent) {
+    e.preventDefault();
+    if (!manualOrder || !utrNumber.trim()) return;
+    setUtrBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/storefront/orders/${encodeURIComponent(manualOrder.reference)}/utr`, {
+        method: 'POST',
+        body: JSON.stringify({
+          email: form.customerEmail,
+          utrNumber: utrNumber.trim(),
+        }),
+      });
+      setUtrSubmitted(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save UTR');
+    } finally {
+      setUtrBusy(false);
+    }
+  }
+
   if (paidLicense) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#0b1021] px-4 py-10 text-white">
+      <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-white">
         <section className="w-full max-w-lg rounded-3xl border border-white/10 bg-white/[0.06] p-8 text-center shadow-2xl backdrop-blur-xl">
-          <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-300" />
-          <h1 className="mt-5 text-2xl font-bold">Purchase confirmed</h1>
-          <p className="mt-2 text-sm text-slate-300">Your license is ready. Save this key and finish creating your workspace.</p>
-          <div className="mt-6 rounded-xl border border-white/10 bg-black/20 p-4 font-mono text-sm">{paidLicense.licenseKey}</div>
-          <Link href={`/activate?licenseKey=${encodeURIComponent(paidLicense.licenseKey)}&email=${encodeURIComponent(paidLicense.email)}`} className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#a9b5ff] px-5 py-3 text-sm font-bold text-[#11152c]">Activate your account <ArrowRight className="h-4 w-4" /></Link>
-          <p className="mt-3 text-[11px] text-slate-400">License is bound to {paidLicense.email}.</p>
+          <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-400" />
+          <h1 className="mt-5 text-2xl font-bold">License Purchased &amp; Ready</h1>
+          <p className="mt-2 text-xs text-slate-300">
+            Order Reference: <strong>{paidLicense.reference}</strong>
+            {paidLicense.invoiceNumber ? ` · Invoice: ${paidLicense.invoiceNumber}` : ''}
+          </p>
+          <div className="mt-5 rounded-xl border border-white/15 bg-black/30 p-4 font-mono text-base font-bold text-indigo-200">
+            {paidLicense.licenseKey}
+          </div>
+          <Link
+            href={`/activate?licenseKey=${encodeURIComponent(paidLicense.licenseKey)}&email=${encodeURIComponent(paidLicense.email)}`}
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-5 py-3 text-sm font-bold text-white hover:bg-indigo-400"
+          >
+            Activate Your Workspace <ArrowRight className="h-4 w-4" />
+          </Link>
+          <Link
+            href={`/orders/track?reference=${encodeURIComponent(paidLicense.reference)}&email=${encodeURIComponent(paidLicense.email)}`}
+            className="mt-3 inline-flex w-full items-center justify-center rounded-2xl border border-white/20 px-5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/10"
+          >
+            View &amp; Print GST Tax Invoice
+          </Link>
         </section>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-[#f7f8fc] text-[#11152c]">
+    <main className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-[72px] max-w-[1160px] items-center justify-between px-5">
-          <Link href="/" className="flex items-center gap-3"><img src="/cosmotrack-logo.png" alt="" className="h-9 w-9 rounded-xl" /><span className="font-extrabold">D.G.Yard One</span></Link>
-          <Link href="/login" className="text-sm font-bold text-indigo-700">Already a customer? Login</Link>
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-2.5">
+            <img src="/cosmotrack-logo.png" alt="D.G.Yard One" className="h-8 w-8 rounded-xl" />
+            <span className="font-extrabold">D.G.Yard One</span>
+          </Link>
+          <div className="flex items-center gap-4 text-xs font-bold">
+            <Link href="/orders/track" className="text-slate-600 hover:text-indigo-600">
+              Track Order
+            </Link>
+            <Link href="/login" className="text-indigo-600 hover:underline">
+              Customer Login
+            </Link>
+          </div>
         </div>
       </header>
-      <div className="mx-auto grid max-w-[1160px] gap-8 px-5 py-10 lg:grid-cols-[1fr_390px] lg:py-16">
-        <section>
-          <Link href="/#pricing" className="inline-flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-indigo-700"><ArrowLeft className="h-3.5 w-3.5" /> Back to plans</Link>
-          <div className="mt-6">
-            <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-indigo-600">Secure checkout</span>
-            <h1 className="mt-2 text-3xl font-semibold tracking-[-0.05em]">Make it yours.</h1>
-            <p className="mt-2 text-sm text-slate-600">Choose a workspace plan and how you’d like to complete your purchase.</p>
-          </div>
 
-          <form id="purchase-form" onSubmit={(e) => void handleSubmit(e)} className="mt-8 space-y-6">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-              <h2 className="text-sm font-extrabold">01 · Choose your plan</h2>
-              <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                {(storefront?.plans.filter((item) => item.isActive) ?? []).map((item) => <button key={item.planTier} type="button" onClick={() => setPlanTier(item.planTier)} className={`rounded-xl border p-3 text-left transition ${planTier === item.planTier ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100' : 'border-slate-200 hover:border-slate-300'}`}><span className="block text-xs font-extrabold">{item.title}</span><span className="mt-1 block text-[10px] text-slate-500">{item.maxUsers} users · {item.maxDevices} devices</span></button>)}
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 lg:grid-cols-[1fr_390px] sm:px-6">
+        <section>
+          <Link
+            href="/#pricing"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-indigo-600"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to plans
+          </Link>
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-950">
+            Configure &amp; Purchase Your License
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Instant activation key + offline `.cosmolicense` file + GST Tax Invoice.
+          </p>
+
+          <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-5">
+            {/* Step 1: Plan + Billing Cycle */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h2 className="text-sm font-extrabold text-slate-900">01 · Select Edition &amp; Billing</h2>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+                {(storefront?.plans.filter((item) => item.isActive) ?? []).map((item) => (
+                  <button
+                    key={item.planTier}
+                    type="button"
+                    onClick={() => setPlanTier(item.planTier)}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      planTier === item.planTier
+                        ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100'
+                        : 'border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <span className="block text-xs font-extrabold">{item.title}</span>
+                    <span className="mt-1 block text-[11px] text-slate-500">
+                      {item.maxUsers} users &bull; {item.maxDevices} devices
+                    </span>
+                  </button>
+                ))}
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {(['MONTHLY', 'YEARLY', 'PERPETUAL'] as PriceCycle[]).map((value) => <button key={value} type="button" onClick={() => setCycle(value)} className={`rounded-full border px-3 py-1.5 text-[10px] font-bold ${cycle === value ? 'border-[#11152c] bg-[#11152c] text-white' : 'border-slate-200 bg-white text-slate-600'}`}>{cycleLabel[value]}</button>)}
+                {(['MONTHLY', 'YEARLY', 'PERPETUAL'] as PriceCycle[]).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setCycle(value)}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold ${
+                      cycle === value
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    {cycleLabel[value]}
+                  </button>
+                ))}
               </div>
-            </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-              <h2 className="text-sm font-extrabold">02 · Your workspace</h2>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {[
-                  { key: 'customerName', label: 'Your name', icon: UserRound, type: 'text' },
-                  { key: 'companyName', label: 'Business / company name', icon: Building2, type: 'text' },
-                  { key: 'customerEmail', label: 'Email address', icon: Mail, type: 'email' },
-                  { key: 'customerMobile', label: 'Mobile number', icon: Phone, type: 'tel' },
-                ].map((field) => {
-                  const Icon = field.icon;
-                  return <label key={field.key} className="relative block"><span className="mb-1.5 block text-[10px] font-bold text-slate-600">{field.label}</span><Icon className="absolute left-3 top-[34px] h-4 w-4 text-slate-400" /><input required type={field.type} value={form[field.key as keyof typeof form]} onChange={(e) => setForm((prev) => ({ ...prev, [field.key]: e.target.value }))} className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-3 text-xs outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" /></label>;
-                })}
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-              <h2 className="text-sm font-extrabold">03 · How would you like to buy?</h2>
-              <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                {([
-                  { value: 'RAZORPAY', label: 'Online payment', icon: CreditCard, desc: 'UPI, card or netbanking' },
-                  { value: 'MANUAL', label: 'Manual payment', icon: Landmark, desc: 'UPI / bank transfer' },
-                  { value: 'WHATSAPP', label: 'Talk to sales', icon: MessageCircle, desc: 'Purchase with assistance' },
-                ] as const).map((option) => {
-                  const Icon = option.icon;
-                  const unavailable = option.value === 'RAZORPAY' && !storefront?.razorpayEnabled;
-                  return <button key={option.value} type="button" disabled={unavailable} onClick={() => setPaymentChoice(option.value)} className={`rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${paymentChoice === option.value ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100' : 'border-slate-200 hover:border-slate-300'}`}><Icon className="h-4 w-4 text-indigo-600" /><span className="mt-2 block text-[11px] font-extrabold">{option.label}</span><span className="mt-1 block text-[9px] text-slate-500">{unavailable ? 'Not set up yet' : option.desc}</span></button>;
-                })}
-              </div>
-              {manualOrder && (
-                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs">
-                  <p className="font-extrabold text-amber-900">Payment instructions · Ref {manualOrder.reference}</p>
-                  {manualOrder.upiId && <p className="mt-2 text-slate-700">UPI ID: <b>{manualOrder.upiId}</b></p>}
-                  {manualOrder.manualPaymentInstructions && <p className="mt-2 whitespace-pre-wrap leading-5 text-slate-700">{manualOrder.manualPaymentInstructions}</p>}
-                  {upiLink && <a href={upiLink} className="mt-3 inline-flex rounded-lg bg-amber-600 px-4 py-2 font-bold text-white">Pay with UPI app</a>}
-                  <p className="mt-3 text-[10px] leading-4 text-slate-600">After paying, contact support with the reference above. Your license will be issued after payment verification.</p>
-                  <a href={`https://wa.me/${manualOrder.supportPhone.replace(/\D/g, '')}?text=${encodeURIComponent(`I have completed payment. Reference: ${manualOrder.reference}`)}`} className="mt-3 inline-flex font-bold text-indigo-700">Send payment reference on WhatsApp</a>
+              {pricedModules.length > 0 && (
+                <div className="mt-4 border-t border-slate-100 pt-4">
+                  <div className="text-xs font-bold text-slate-700">
+                    Optional Add-On Modules ({cycleLabel[cycle]})
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {pricedModules.map((m) => {
+                      const checked = selectedModules.includes(m.key);
+                      return (
+                        <label
+                          key={m.key}
+                          className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs ${
+                            checked
+                              ? 'border-indigo-500 bg-indigo-50/70'
+                              : 'border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 font-medium">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedModules((prev) =>
+                                  checked ? prev.filter((k) => k !== m.key) : [...prev, m.key],
+                                )
+                              }
+                            />
+                            {m.label}
+                          </span>
+                          <span className="font-bold text-indigo-700">+₹{m.price}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </section>
 
-            {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">{error}</div>}
-            <button type="submit" disabled={busy || !storefront || !plan} className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#11152c] px-5 py-4 text-sm font-extrabold text-white transition hover:bg-indigo-700 disabled:opacity-50">
+            {/* Step 2: Workspace & Billing Details */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h2 className="text-sm font-extrabold text-slate-900">02 · Customer &amp; GST Billing Details</h2>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {[
+                  { key: 'customerName', label: 'Your Full Name *', icon: UserRound, type: 'text', required: true },
+                  { key: 'companyName', label: 'Business / Company Name *', icon: Building2, type: 'text', required: true },
+                  { key: 'customerEmail', label: 'Email Address (For License) *', icon: Mail, type: 'email', required: true },
+                  { key: 'customerMobile', label: 'Mobile Number *', icon: Phone, type: 'tel', required: true },
+                ].map((field) => {
+                  const Icon = field.icon;
+                  return (
+                    <label key={field.key} className="relative block">
+                      <span className="mb-1 block text-[11px] font-bold text-slate-600">{field.label}</span>
+                      <Icon className="absolute left-3 top-[33px] h-4 w-4 text-slate-400" />
+                      <input
+                        required={field.required}
+                        type={field.type}
+                        value={form[field.key as keyof typeof form]}
+                        onChange={(e) => setForm((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                        className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-xs focus:border-indigo-500 focus:outline-none"
+                      />
+                    </label>
+                  );
+                })}
+                <label className="relative block sm:col-span-2">
+                  <span className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Company GSTIN (Optional — for GST Input Credit on Tax Invoice)
+                  </span>
+                  <input
+                    value={form.customerGstin}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, customerGstin: e.target.value.toUpperCase() }))
+                    }
+                    placeholder="e.g. 27ABCDE1234F1Z5"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs uppercase"
+                  />
+                </label>
+              </div>
+            </section>
+
+            {/* Step 3: Payment Mode */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h2 className="text-sm font-extrabold text-slate-900">03 · Payment Method</h2>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+                {([
+                  { value: 'RAZORPAY', label: 'Online Instant Pay', icon: CreditCard, desc: 'UPI, Card, Netbanking' },
+                  { value: 'MANUAL', label: 'UPI QR / Bank Transfer', icon: Landmark, desc: 'Pay & submit UTR' },
+                  { value: 'WHATSAPP', label: 'Sales Assisted', icon: MessageCircle, desc: 'WhatsApp billing desk' },
+                ] as const).map((option) => {
+                  const Icon = option.icon;
+                  const unavailable = option.value === 'RAZORPAY' && !storefront?.razorpayEnabled;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      disabled={unavailable}
+                      onClick={() => setPaymentChoice(option.value)}
+                      className={`rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                        paymentChoice === option.value
+                          ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100'
+                          : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 text-indigo-600" />
+                      <span className="mt-2 block text-xs font-extrabold">{option.label}</span>
+                      <span className="mt-0.5 block text-[10px] text-slate-500">
+                        {unavailable ? 'Use UPI or WhatsApp' : option.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {manualOrder && (
+                <div className="mt-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="font-extrabold text-amber-950">
+                        Order Created &bull; Ref: {manualOrder.reference}
+                      </div>
+                      <div className="text-slate-700">
+                        Pay Exact Amount: <strong>₹{manualOrder.amount.toLocaleString('en-IN')}</strong>
+                      </div>
+                      {manualOrder.upiId && (
+                        <div className="text-slate-700">
+                          UPI ID: <strong className="font-mono">{manualOrder.upiId}</strong>
+                        </div>
+                      )}
+                      {manualOrder.manualPaymentInstructions && (
+                        <div className="whitespace-pre-line text-slate-600">
+                          {manualOrder.manualPaymentInstructions}
+                        </div>
+                      )}
+                    </div>
+                    {manualOrder.upiId && (
+                      <UpiQrBadge
+                        upiId={manualOrder.upiId}
+                        payeeName="D.G.Yard One"
+                        amount={manualOrder.amount}
+                        reference={manualOrder.reference}
+                        size={96}
+                      />
+                    )}
+                  </div>
+
+                  {utrSubmitted ? (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-800 font-semibold">
+                      UTR <strong>{utrNumber}</strong> submitted! Once verified, your key will appear on{' '}
+                      <Link
+                        href={`/orders/track?reference=${encodeURIComponent(manualOrder.reference)}&email=${encodeURIComponent(form.customerEmail)}`}
+                        className="underline"
+                      >
+                        Track Order &amp; Invoice
+                      </Link>
+                      .
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-amber-200 pt-3">
+                      <input
+                        value={utrNumber}
+                        onChange={(e) => setUtrNumber(e.target.value)}
+                        placeholder="Enter 12-digit UPI UTR / Bank Ref #"
+                        className="flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={utrBusy || !utrNumber.trim()}
+                        onClick={(e) => void handleSubmitUtr(e)}
+                        className="rounded-xl bg-amber-700 px-4 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
+                      >
+                        {utrBusy ? 'Submitting...' : 'Submit UTR'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {error && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy || !storefront || !plan}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-4 text-sm font-extrabold text-white shadow-lg hover:bg-indigo-700 disabled:opacity-50"
+            >
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <LockKeyhole className="h-4 w-4" />}
-              {busy ? 'Preparing secure checkout…' : paymentChoice === 'RAZORPAY' ? 'Continue to secure payment' : paymentChoice === 'MANUAL' ? (manualOrder ? 'Payment request created' : 'Get payment instructions') : 'Continue with WhatsApp'}
+              {busy
+                ? 'Processing...'
+                : paymentChoice === 'RAZORPAY'
+                  ? `Pay ₹${totals.totalAmount.toLocaleString('en-IN')} Securely`
+                  : paymentChoice === 'MANUAL'
+                    ? 'Generate UPI Payment & Reference'
+                    : 'Continue with Sales on WhatsApp'}
             </button>
-            <p className="text-center text-[10px] text-slate-500">Your license is issued to the email address above. <ShieldCheck className="mb-0.5 inline h-3 w-3" /> Secure checkout</p>
           </form>
         </section>
 
-        <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-8">
-          <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-indigo-600">Your selection</span>
-          <h2 className="mt-2 text-xl font-extrabold">{plan?.title || 'Loading plan'}</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">{plan?.description}</p>
-          <div className="my-5 h-px bg-slate-100" />
-          <div className="flex items-end justify-between"><span className="text-xs font-semibold text-slate-500">{cycleLabel[cycle]}</span><span className="text-2xl font-extrabold">{amount > 0 ? `₹${amount.toLocaleString('en-IN')}` : 'Contact sales'}</span></div>
-          {plan && <div className="mt-5 space-y-2.5">{plan.features.map((feature) => <p key={feature} className="flex gap-2 text-[11px] text-slate-600"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />{feature}</p>)}</div>}
-          <div className="mt-5 rounded-xl bg-slate-50 p-3 text-[10px] leading-4 text-slate-500">Includes up to {plan?.maxUsers ?? 0} users and {plan?.maxDevices ?? 0} devices. Taxes, if applicable, are confirmed before payment.</div>
-          <p className="mt-4 text-center text-[10px] text-slate-500">Need help? <a className="font-bold text-indigo-700" href={`mailto:${storefront?.config.supportEmail || 'info@dgyard.com'}`}>{storefront?.config.supportEmail || 'info@dgyard.com'}</a></p>
+        {/* Right Sticky Order & GST Summary */}
+        <aside className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-6">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-600">
+            Order Summary
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">{plan?.title || 'Loading...'}</h2>
+            <p className="text-xs text-slate-500">
+              {cycleLabel[cycle]} Billing &bull; {plan?.maxUsers ?? 0} Users &bull; {plan?.maxDevices ?? 0} PCs
+            </p>
+          </div>
+
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Tag className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={couponInput}
+                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                placeholder="Coupon code"
+                className="w-full rounded-xl border border-slate-300 py-2 pl-8 pr-2 text-xs uppercase"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleApplyCoupon()}
+              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold hover:bg-slate-50"
+            >
+              Apply
+            </button>
+          </div>
+          {couponError && <div className="text-[11px] font-semibold text-rose-600">{couponError}</div>}
+          {appliedCoupon && (
+            <div className="text-[11px] font-semibold text-emerald-700">
+              Coupon <strong>{appliedCoupon.code}</strong> applied ({appliedCoupon.discountPercent}% off)
+            </div>
+          )}
+
+          <div className="space-y-2 border-y border-slate-100 py-4 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-600">Plan + Modules Base</span>
+              <span className="font-semibold">₹{totals.baseAmount.toLocaleString('en-IN')}</span>
+            </div>
+            {totals.discountAmount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>Coupon Discount</span>
+                <span>-₹{totals.discountAmount.toLocaleString('en-IN')}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-slate-600">
+              <span>GST ({totals.gstPercent}% SAC 998314)</span>
+              <span>₹{totals.gstAmount.toLocaleString('en-IN')}</span>
+            </div>
+            <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-950">
+              <span>Total Payable</span>
+              <span>₹{totals.totalAmount.toLocaleString('en-IN')}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-slate-500">
+            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            <span>Ed25519 Signed License + B2B Tax Invoice</span>
+          </div>
         </aside>
       </div>
     </main>

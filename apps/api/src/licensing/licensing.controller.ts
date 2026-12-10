@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { PERMISSIONS } from '@dgyard/shared';
 import { AllowExpiredSubscription } from '../common/decorators/allow-expired-subscription.decorator';
@@ -90,5 +90,19 @@ export class LicensingController {
       deviceName: body.deviceName,
       platform: body.platform,
     });
+  }
+
+  @Post('devices/:id/deactivate')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  deactivateDevice(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.licensingService.deactivateDevice(user.businessId, id);
+  }
+
+  @Get('orders')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  listCustomerOrders(@CurrentUser() user: AuthenticatedUser) {
+    return this.licensingService.listCustomerOrders(user.businessId);
   }
 }

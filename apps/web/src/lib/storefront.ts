@@ -1,4 +1,4 @@
-import type { LicensePlanTier } from '@dgyard/shared';
+import type { LicenseBillingCycle, LicensePlanTier } from '@dgyard/shared';
 
 export interface StorefrontPlan {
   id: string;
@@ -18,6 +18,14 @@ export interface StorefrontPlan {
   isActive: boolean;
 }
 
+export interface StorefrontModuleRate {
+  moduleKey: string;
+  monthlyPrice: number;
+  yearlyPrice: number;
+  perpetualPrice: number;
+  isActive: boolean;
+}
+
 export interface StorefrontConfig {
   id: string;
   supportPhone: string;
@@ -25,17 +33,27 @@ export interface StorefrontConfig {
   whatsappPhone: string;
   upiId: string | null;
   manualPaymentInstructions: string | null;
+  vendorLegalName: string | null;
+  vendorGstin: string | null;
+  vendorAddress: string | null;
+  gstPercent: number;
+  windowsDownloadUrl: string | null;
+  androidDownloadUrl: string | null;
 }
 
 export interface StorefrontResponse {
   plans: StorefrontPlan[];
+  moduleRates: StorefrontModuleRate[];
   config: StorefrontConfig;
   razorpayEnabled: boolean;
 }
 
-export type StorefrontOrderResponse = {
+export interface StorefrontOrderResponse {
   id: string;
   reference: string;
+  baseAmount: number;
+  discountAmount: number;
+  gstAmount: number;
   amount: number;
   paymentMethod: 'RAZORPAY' | 'MANUAL' | 'WHATSAPP';
   status: string;
@@ -48,4 +66,42 @@ export type StorefrontOrderResponse = {
   supportPhone: string;
   whatsappUrl: string;
   planTitle: string;
-};
+}
+
+export interface StorefrontOrderLookupResponse {
+  order: {
+    reference: string;
+    invoiceNumber: string | null;
+    status: string;
+    customerName: string;
+    customerEmail: string;
+    customerMobile: string;
+    companyName: string;
+    customerGstin: string | null;
+    planTier: LicensePlanTier;
+    billingCycle: LicenseBillingCycle;
+    selectedModules: string[];
+    baseAmount: number;
+    discountAmount: number;
+    gstAmount: number;
+    amount: number;
+    paymentMethod: string;
+    utrNumber: string | null;
+    createdAt: string;
+  };
+  vendor: {
+    legalName: string;
+    gstin: string | null;
+    address: string | null;
+    supportEmail: string;
+    supportPhone: string;
+    gstPercent: number;
+  };
+  license: {
+    licenseKey: string;
+    signedToken: string;
+    expiresAt: string | null;
+    activatedAt: string | null;
+    status: string;
+  } | null;
+}

@@ -6,6 +6,8 @@ import {
   LICENSE_BILLING_CYCLES,
   LICENSE_PLAN_TIERS,
   PLAN_TIER_LABELS,
+  WEB_SIDEBAR_GROUPS,
+  WEB_SIDEBAR_ITEMS,
   type LicenseBillingCycle,
   type LicensePlanTier,
   type SubscriptionHealth,
@@ -37,6 +39,9 @@ interface PlatformSummary {
   offlineCount: number;
   totalLicenses: number;
   activeDevices: number;
+  totalRevenueInr?: number;
+  paidOrdersCount?: number;
+  pendingOrdersCount?: number;
 }
 
 interface TenantRow {
@@ -83,13 +88,17 @@ interface LicenseRow {
   expiresAt: string | null;
   notes: string | null;
   createdAt: string;
-  business: { id: string; name: string };
+  boundEmail?: string | null;
+  customerCompanyName?: string | null;
+  business: { id: string; name: string } | null;
   _count: { deviceActivations: number };
 }
 
 interface StorefrontOrderRow {
   id: string;
   reference: string;
+  invoiceNumber?: string | null;
+  utrNumber?: string | null;
   customerName: string;
   customerEmail: string;
   customerMobile: string;
@@ -100,6 +109,27 @@ interface StorefrontOrderRow {
   paymentMethod: string;
   status: string;
   createdAt: string;
+}
+
+interface CouponRow {
+  id: string;
+  code: string;
+  discountPercent: number;
+  maxDiscountAmount: number | null;
+  expiresAt: string | null;
+  isActive: boolean;
+  usageCount: number;
+}
+
+interface DeviceActivationRow {
+  id: string;
+  machineFingerprint: string;
+  deviceName: string | null;
+  platform: string | null;
+  isActive: boolean;
+  lastVerifiedAt: string;
+  business: { id: string; name: string };
+  licenseKey: { id: string; licenseKey: string; planTier: LicensePlanTier };
 }
 
 function downloadLicenseFile(businessName: string, licenseKey: string, signedToken: string) {
@@ -118,10 +148,15 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
   const [summary, setSummary] = useState<PlatformSummary | null>(null);
   const [companies, setCompanies] = useState<TenantRow[]>([]);
   const [licenses, setLicenses] = useState<LicenseRow[]>([]);
+  const [devices, setDevices] = useState<DeviceActivationRow[]>([]);
+  const [coupons, setCoupons] = useState<CouponRow[]>([]);
   const [storefront, setStorefront] = useState<StorefrontResponse | null>(null);
   const [storefrontOrders, setStorefrontOrders] = useState<StorefrontOrderRow[]>([]);
   const [showStorefrontEditor, setShowStorefrontEditor] = useState(false);
   const [savingStorefront, setSavingStorefront] = useState(false);
+  const [couponCode, setCouponCode] = useState('');
+  const [couponDiscount, setCouponDiscount] = useState('20');
+  const [couponMaxDisc, setCouponMaxDisc] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -174,18 +209,22 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
     setError(null);
     try {
       const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
-      const [sum, bizList, licList, shop, orders] = await Promise.all([
+      const [sum, bizList, licList, shop, orders, devList, cpnList] = await Promise.all([
         apiFetch<PlatformSummary>('/platform/summary'),
         apiFetch<TenantRow[]>(`/platform/businesses${qs}`),
         apiFetch<LicenseRow[]>('/platform/licenses'),
         apiFetch<StorefrontResponse>('/platform/storefront'),
         apiFetch<StorefrontOrderRow[]>('/platform/storefront/orders'),
+        apiFetch<DeviceActivationRow[]>('/platform/devices').catch(() => []),
+        apiFetch<CouponRow[]>('/platform/coupons').catch(() => []),
       ]);
       setSummary(sum);
       setCompanies(bizList);
       setLicenses(licList);
       setStorefront(shop);
       setStorefrontOrders(orders);
+      setDevices(devList);
+      setCoupons(cpnList);
       setKeyForm((prev) => ({
         ...prev,
         businessId: prev.businessId || bizList[0]?.id || '',
@@ -378,6 +417,22 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
     );
   }
 
+  function updateModuleRate(
+    moduleKey: string,
+    patch: Partial<StorefrontResponse['moduleRates'][number]>,
+  ) {
+    setStorefront((current) =>
+      current
+        ? {
+            ...current,
+            moduleRates: current.moduleRates.map((rate) =>
+              rate.moduleKey === moduleKey ? { ...rate, ...patch } : rate,
+            ),
+          }
+        : current,
+    );
+  }
+
   async function saveStorefront() {
     if (!storefront) return;
     setSavingStorefront(true);
@@ -388,11 +443,12 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
         method: 'PATCH',
         body: JSON.stringify({
           plans: storefront.plans,
+          moduleRates: storefront.moduleRates,
           config: storefront.config,
         }),
       });
       setStorefront(saved);
-      setNotice('Storefront plans, offers and payment instructions saved.');
+      setNotice('Plan pricing, module rates and payment details saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save storefront settings');
     } finally {
@@ -409,6 +465,66 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not approve purchase');
+    }
+  }
+
+  async function handleCreateCoupon(e: React.FormEvent) {
+    e.preventDefault();
+    if (!couponCode.trim()) return;
+    setError(null);
+    try {
+      await apiFetch('/platform/coupons', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: couponCode.trim().toUpperCase(),
+          discountPercent: Math.min(100, Math.max(1, Number(couponDiscount) || 10)),
+          maxDiscountAmount: Number(couponMaxDisc) > 0 ? Number(couponMaxDisc) : null,
+        }),
+      });
+      setCouponCode('');
+      setCouponMaxDisc('');
+      setNotice('Promo coupon created cleanly.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create coupon');
+    }
+  }
+
+  async function handleToggleCoupon(id: string) {
+    setError(null);
+    try {
+      await apiFetch(`/platform/coupons/${id}/toggle`, { method: 'PATCH' });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to toggle coupon');
+    }
+  }
+
+  async function handleDeactivateDevice(deviceId: string) {
+    setError(null);
+    try {
+      await apiFetch(`/platform/devices/${deviceId}/deactivate`, { method: 'PATCH' });
+      setNotice('PC binding removed. Customer can activate on a new PC now.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to unbind PC');
+    }
+  }
+
+  async function handleResendEmail(licenseId: string) {
+    setError(null);
+    try {
+      const res = await apiFetch<{ email: string; sent: boolean }>(
+        `/platform/licenses/${licenseId}/resend-email`,
+        { method: 'POST' },
+      );
+      setNotice(
+        res.sent
+          ? `License email sent to ${res.email}.`
+          : `License prepared for ${res.email} (set RESEND_API_KEY on API host to enable auto email).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to resend license email');
     }
   }
 
@@ -448,7 +564,7 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
       )}
 
       {summary && (
-        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
           {[
             { label: 'Total Companies', val: summary.totalCompanies, tone: 'text-slate-900' },
             { label: 'Active Plans', val: summary.activeCount, tone: 'text-emerald-700' },
@@ -456,6 +572,16 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
             { label: 'Expired / Paused', val: summary.blockedCount, tone: 'text-rose-700' },
             { label: 'Cloud / Hybrid', val: summary.cloudCount, tone: 'text-indigo-700' },
             { label: 'Active PCs', val: summary.activeDevices, tone: 'text-violet-700' },
+            {
+              label: 'SaaS Revenue',
+              val: `₹${(summary.totalRevenueInr ?? 0).toLocaleString('en-IN')}`,
+              tone: 'text-emerald-700',
+            },
+            {
+              label: 'Pending Orders',
+              val: summary.pendingOrdersCount ?? 0,
+              tone: 'text-amber-700',
+            },
           ].map((card) => (
             <div
               key={card.label}
@@ -510,8 +636,8 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
         <section className="mb-6 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Public website plans &amp; payment details</h2>
-              <p className="mt-1 text-[11px] text-slate-500">Saved values immediately appear on the customer website.</p>
+              <h2 className="text-sm font-extrabold text-slate-900">Website plans, module rates &amp; payment details</h2>
+              <p className="mt-1 text-[11px] text-slate-500">Saved prices are shown on the customer website.</p>
             </div>
             <span className={`rounded-full px-3 py-1 text-[10px] font-bold ${storefront.razorpayEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
               Razorpay {storefront.razorpayEnabled ? 'configured' : 'needs API keys in server environment'}
@@ -551,26 +677,105 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
               </div>
             ))}
           </div>
+          <div className="mt-5 rounded-xl border border-slate-200 p-4">
+            <div className="mb-4">
+              <h3 className="text-xs font-extrabold text-slate-900">Individual ERP module rates</h3>
+              <p className="mt-1 text-[10px] text-slate-500">Set monthly, yearly and lifetime prices for each module.</p>
+            </div>
+            <div className="grid gap-4 xl:grid-cols-2">
+              {WEB_SIDEBAR_GROUPS.map((group) => (
+                <section key={group.key} className="overflow-hidden rounded-lg border border-slate-200">
+                  <h4 className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-extrabold uppercase tracking-wide text-slate-700">{group.label}</h4>
+                  <div className="divide-y divide-slate-100">
+                    {WEB_SIDEBAR_ITEMS.filter((item) => item.group === group.key).map((item) => {
+                      const rate = storefront.moduleRates.find((value) => value.moduleKey === item.key);
+                      if (!rate) return null;
+                      return (
+                        <div key={item.key} className="grid items-center gap-2 px-3 py-2.5 sm:grid-cols-[minmax(120px,1fr)_repeat(3,minmax(75px,100px))_auto]">
+                          <span className="text-[10px] font-semibold text-slate-700">{item.label}</span>
+                          {([
+                            ['Monthly', 'monthlyPrice'],
+                            ['Yearly', 'yearlyPrice'],
+                            ['Lifetime', 'perpetualPrice'],
+                          ] as const).map(([label, priceKey]) => (
+                            <label key={priceKey} className="text-[8px] font-bold text-slate-500">
+                              <span className="block">{label} ₹</span>
+                              <input
+                                aria-label={`${item.label} ${label} rate`}
+                                type="number"
+                                min={0}
+                                value={rate[priceKey]}
+                                onChange={(e) => updateModuleRate(item.key, { [priceKey]: Number(e.target.value) })}
+                                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-[10px] text-slate-900"
+                              />
+                            </label>
+                          ))}
+                          <label className="flex items-center gap-1 text-[9px] font-semibold text-slate-500">
+                            <input type="checkbox" checked={rate.isActive} onChange={(e) => updateModuleRate(item.key, { isActive: e.target.checked })} />
+                            Show
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </div>
           <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
             <label className="text-[10px] font-bold text-slate-600">Support phone<input value={storefront.config.supportPhone} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, supportPhone: e.target.value } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
             <label className="text-[10px] font-bold text-slate-600">Support email<input type="email" value={storefront.config.supportEmail} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, supportEmail: e.target.value } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
             <label className="text-[10px] font-bold text-slate-600">WhatsApp number<input value={storefront.config.whatsappPhone} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, whatsappPhone: e.target.value } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
             <label className="text-[10px] font-bold text-slate-600">UPI ID<input value={storefront.config.upiId ?? ''} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, upiId: e.target.value || null } }))} placeholder="business@upi" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+            <label className="text-[10px] font-bold text-slate-600">Vendor Legal Name<input value={storefront.config.vendorLegalName ?? ''} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, vendorLegalName: e.target.value || null } }))} placeholder="D.G.Yard Solutions" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+            <label className="text-[10px] font-bold text-slate-600">Vendor GSTIN<input value={storefront.config.vendorGstin ?? ''} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, vendorGstin: e.target.value.toUpperCase() || null } }))} placeholder="Optional 15-char GSTIN" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs uppercase" /></label>
+            <label className="text-[10px] font-bold text-slate-600">GST Rate (%)<input type="number" min={0} max={40} value={storefront.config.gstPercent ?? 18} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, gstPercent: Number(e.target.value) } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+            <label className="text-[10px] font-bold text-slate-600">Windows Installer (.exe URL)<input value={storefront.config.windowsDownloadUrl ?? ''} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, windowsDownloadUrl: e.target.value || null } }))} placeholder="https://..." className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+            <label className="text-[10px] font-bold text-slate-600">Android APK Download URL<input value={storefront.config.androidDownloadUrl ?? ''} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, androidDownloadUrl: e.target.value || null } }))} placeholder="https://..." className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+            <label className="text-[10px] font-bold text-slate-600 sm:col-span-2">Vendor Billing Address<input value={storefront.config.vendorAddress ?? ''} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, vendorAddress: e.target.value || null } }))} placeholder="Full registered billing address for SaaS invoices" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
             <label className="text-[10px] font-bold text-slate-600 sm:col-span-2">Manual payment instructions<textarea value={storefront.config.manualPaymentInstructions ?? ''} onChange={(e) => setStorefront((s) => s && ({ ...s, config: { ...s.config, manualPaymentInstructions: e.target.value || null } }))} rows={3} placeholder="Bank transfer or UPI payment instructions" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
           </div>
           <div className="mt-4 flex justify-end">
             <button type="button" onClick={() => void saveStorefront()} disabled={savingStorefront} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"><Save className="h-3.5 w-3.5" />{savingStorefront ? 'Saving…' : 'Save website settings'}</button>
+          </div>
+
+          <div className="mt-6 border-t border-slate-200 pt-5">
+            <h3 className="text-xs font-extrabold text-slate-900">Promo Coupons &amp; Discount Codes</h3>
+            <form onSubmit={(e) => void handleCreateCoupon(e)} className="mt-2 flex flex-wrap gap-2">
+              <input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Code e.g. LAUNCH20" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs uppercase" />
+              <input type="number" min={1} max={100} value={couponDiscount} onChange={(e) => setCouponDiscount(e.target.value)} placeholder="Disc %" className="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
+              <input type="number" min={1} value={couponMaxDisc} onChange={(e) => setCouponMaxDisc(e.target.value)} placeholder="Max ₹ cap (opt)" className="w-32 rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
+              <button type="submit" className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-bold text-white">Add Coupon</button>
+            </form>
+            {coupons.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {coupons.map((cpn) => (
+                  <button
+                    key={cpn.id}
+                    type="button"
+                    onClick={() => void handleToggleCoupon(cpn.id)}
+                    className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold ${
+                      cpn.isActive
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-300 bg-slate-100 text-slate-500 line-through'
+                    }`}
+                  >
+                    {cpn.code} ({cpn.discountPercent}% off &bull; {cpn.usageCount} used)
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       )}
 
       {storefrontOrders.some((order) => order.status !== 'PAID') && (
         <section className="mb-6 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
-          <div className="border-b border-amber-100 bg-amber-50 px-4 py-3 text-xs font-extrabold text-amber-950">Website purchase requests · verify manual payments before issuing license</div>
+          <div className="border-b border-amber-100 bg-amber-50 px-4 py-3 text-xs font-extrabold text-amber-950">Website purchase requests · verify manual payments &amp; UTR before issuing license</div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-[11px]">
-              <thead className="text-[9px] uppercase text-slate-500"><tr><th className="px-4 py-2">Customer</th><th className="px-4 py-2">Plan</th><th className="px-4 py-2">Payment</th><th className="px-4 py-2">Reference</th><th className="px-4 py-2">Action</th></tr></thead>
-              <tbody className="divide-y divide-slate-100">{storefrontOrders.filter((order) => order.status !== 'PAID').map((order) => <tr key={order.id}><td className="px-4 py-3"><b>{order.customerName}</b><div className="text-slate-500">{order.customerEmail} · {order.customerMobile}</div><div className="text-slate-500">{order.companyName}</div></td><td className="px-4 py-3">{order.planTier} / {order.billingCycle}<div>₹{order.amount.toLocaleString('en-IN')}</div></td><td className="px-4 py-3">{order.paymentMethod}<div className="text-amber-700">{order.status}</div></td><td className="px-4 py-3 font-mono">{order.reference}</td><td className="px-4 py-3">{order.paymentMethod === 'RAZORPAY' ? <span className="text-slate-400">Awaiting payment</span> : <button type="button" onClick={() => void approveStorefrontOrder(order)} className="rounded-lg bg-emerald-600 px-3 py-2 text-[10px] font-bold text-white hover:bg-emerald-700">Verify &amp; issue license</button>}</td></tr>)}</tbody>
+              <thead className="text-[9px] uppercase text-slate-500"><tr><th className="px-4 py-2">Customer</th><th className="px-4 py-2">Plan</th><th className="px-4 py-2">Payment &amp; UTR</th><th className="px-4 py-2">Reference</th><th className="px-4 py-2">Action</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">{storefrontOrders.filter((order) => order.status !== 'PAID').map((order) => <tr key={order.id}><td className="px-4 py-3"><b>{order.customerName}</b><div className="text-slate-500">{order.customerEmail} · {order.customerMobile}</div><div className="text-slate-500">{order.companyName}</div></td><td className="px-4 py-3">{order.planTier} / {order.billingCycle}<div>₹{order.amount.toLocaleString('en-IN')}</div></td><td className="px-4 py-3">{order.paymentMethod}<div className="text-amber-700 font-semibold">{order.status}</div>{order.utrNumber && <div className="font-mono text-[10px] text-indigo-700">UTR: {order.utrNumber}</div>}</td><td className="px-4 py-3 font-mono">{order.reference}</td><td className="px-4 py-3">{order.paymentMethod === 'RAZORPAY' ? <span className="text-slate-400">Awaiting payment</span> : <button type="button" onClick={() => void approveStorefrontOrder(order)} className="rounded-lg bg-emerald-600 px-3 py-2 text-[10px] font-bold text-white hover:bg-emerald-700">Verify &amp; issue license</button>}</td></tr>)}</tbody>
             </table>
           </div>
         </section>
@@ -888,7 +1093,7 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
             <h2 className="text-sm font-bold text-slate-900">Issue License to Customer</h2>
           </div>
           <p className="text-[11px] text-slate-500">
-            Customer self-register karega. Vendor ko company create nahi karni padegi.
+            Customer receives a license key to self-register their workspace or renew an existing subscription.
           </p>
           <input
             required
@@ -1104,10 +1309,15 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
               {licenses.map((lic) => (
                 <tr key={lic.id}>
                   <td className="px-4 py-2.5">
-                    <div className="font-bold text-slate-900">{lic.business.name}</div>
+                    <div className="font-bold text-slate-900">
+                      {lic.business?.name || lic.customerCompanyName || lic.boundEmail || 'Unbound Customer Key'}
+                    </div>
                     <div className="font-mono text-[11px] font-semibold text-indigo-700">
                       {lic.licenseKey}
                     </div>
+                    {lic.boundEmail && (
+                      <div className="text-[10px] text-slate-500">{lic.boundEmail}</div>
+                    )}
                     {lic.boundFingerprint && (
                       <div className="font-mono text-[10px] text-slate-500">
                         HW: {lic.boundFingerprint}
@@ -1149,13 +1359,26 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
                       <button
                         type="button"
                         onClick={() =>
-                          downloadLicenseFile(lic.business.name, lic.licenseKey, lic.signedToken)
+                          downloadLicenseFile(
+                            lic.business?.name || lic.customerCompanyName || 'DGYardOne',
+                            lic.licenseKey,
+                            lic.signedToken,
+                          )
                         }
                         className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100"
                       >
                         <Download className="h-3 w-3" />
                         .cosmolicense
                       </button>
+                      {lic.boundEmail && (
+                        <button
+                          type="button"
+                          onClick={() => void handleResendEmail(lic.id)}
+                          className="rounded border border-slate-300 px-2 py-1 text-[10px] font-semibold hover:bg-slate-50"
+                        >
+                          Resend Email
+                        </button>
+                      )}
                       {lic.status !== 'REVOKED' && (
                         <button
                           type="button"
@@ -1173,6 +1396,50 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
           </table>
         </div>
       </div>
+
+      {devices.length > 0 && (
+        <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-200 px-4 py-3 text-xs font-bold text-slate-900">
+            Bound PCs &amp; Hardware Activations ({devices.filter((d) => d.isActive).length} Active)
+          </div>
+          <table className="min-w-full divide-y divide-slate-200 text-xs">
+            <thead className="bg-slate-50 text-left font-bold uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-2.5">Company &amp; Key</th>
+                <th className="px-4 py-2.5">Device / Hardware ID</th>
+                <th className="px-4 py-2.5">Last Seen</th>
+                <th className="px-4 py-2.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {devices.filter((d) => d.isActive).map((d) => (
+                <tr key={d.id}>
+                  <td className="px-4 py-2.5">
+                    <div className="font-bold">{d.business.name}</div>
+                    <div className="font-mono text-[10px] text-indigo-700">{d.licenseKey.licenseKey}</div>
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <div>{d.deviceName || d.platform || 'Workstation'}</div>
+                    <div className="font-mono text-[10px] text-slate-500">{d.machineFingerprint}</div>
+                  </td>
+                  <td className="px-4 py-2.5 text-slate-600">
+                    {new Date(d.lastVerifiedAt).toLocaleString('en-IN')}
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => void handleDeactivateDevice(d.id)}
+                      className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                    >
+                      Unbind PC
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

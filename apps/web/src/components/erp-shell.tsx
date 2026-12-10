@@ -9,6 +9,7 @@ import {
   WEB_SIDEBAR_GROUPS,
   WEB_SIDEBAR_ITEMS,
   hasAnyPermission,
+  isModuleEntitled,
 } from '@dgyard/shared';
 import {
   Banknote,
@@ -474,6 +475,7 @@ export function ErpShell({
 
   const visibleNavItems = WEB_SIDEBAR_ITEMS.filter((item) => {
     if (!hasAnyPermission(user.permissions, item.anyOfPermissions)) return false;
+    if (!isModuleEntitled(user.subscription?.enabledModules, item.key)) return false;
     if (item.featureFlag === 'enableBomProduction' && !industryPrefs.enableBomProduction) {
       return false;
     }
@@ -584,6 +586,19 @@ export function ErpShell({
             </div>
           )}
         </div>
+        {user.permissions.includes(PERMISSIONS.SETTINGS_MANAGE) && (
+          <Link
+            href="/portal"
+            onClick={() => setMobileOpen(false)}
+            className="mb-2 flex w-full items-center justify-between rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100/80"
+          >
+            <span className="flex items-center gap-2">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>License &amp; Devices</span>
+            </span>
+            <ChevronRight className="h-3.5 w-3.5 opacity-70" />
+          </Link>
+        )}
         <button
           type="button"
           onClick={() => void logout()}

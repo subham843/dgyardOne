@@ -59,6 +59,7 @@ export interface SignedLicensePayload {
   maxUsers: number;
   maxDevices: number;
   machineFingerprint: string | null;
+  enabledModules?: string[];
   issuedAt: string;
   expiresAt: string | null;
 }
@@ -72,6 +73,46 @@ export interface SubscriptionHealth {
   isBlocked: boolean;
   isExpiringSoon: boolean;
   cloudAllowed: boolean;
+  enabledModules?: string[];
+}
+
+export function isModuleEntitled(
+  enabledModules: string[] | null | undefined,
+  moduleKey: string,
+): boolean {
+  if (!enabledModules || enabledModules.length === 0) return true;
+  if (enabledModules.includes('*')) return true;
+  if (moduleKey === 'dashboard' || moduleKey === 'settings') return true;
+  return enabledModules.includes(moduleKey);
+}
+
+export function computeSaaSOrderTotals(params: {
+  baseAmount: number;
+  discountPercent?: number;
+  maxDiscountAmount?: number | null;
+  gstPercent?: number;
+}) {
+  const base = Math.max(0, Math.round(params.baseAmount));
+  const rawDisc =
+    params.discountPercent && params.discountPercent > 0
+      ? Math.round((base * Math.min(100, params.discountPercent)) / 100)
+      : 0;
+  const discountAmount =
+    params.maxDiscountAmount && params.maxDiscountAmount > 0
+      ? Math.min(rawDisc, params.maxDiscountAmount)
+      : rawDisc;
+  const taxable = Math.max(0, base - discountAmount);
+  const gstPct = Math.max(0, params.gstPercent ?? 18);
+  const gstAmount = Math.round((taxable * gstPct) / 100);
+  const totalAmount = taxable + gstAmount;
+  return {
+    baseAmount: base,
+    discountAmount,
+    taxableAmount: taxable,
+    gstPercent: gstPct,
+    gstAmount,
+    totalAmount,
+  };
 }
 
 export function resolveDurationDays(
@@ -91,6 +132,7 @@ export function computeSubscriptionHealth(params: {
   expiresAt: Date | string | null | undefined;
   graceDays?: number;
   nowMs?: number;
+  enabledModules?: string[];
 }): SubscriptionHealth {
   const nowMs = params.nowMs ?? Date.now();
   const graceDays = params.graceDays ?? 0;
@@ -124,5 +166,6 @@ export function computeSubscriptionHealth(params: {
     isBlocked,
     isExpiringSoon,
     cloudAllowed: params.planTier === 'CLOUD' || params.planTier === 'HYBRID',
+    ...(params.enabledModules ? { enabledModules: params.enabledModules } : {}),
   };
 }

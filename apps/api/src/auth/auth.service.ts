@@ -134,6 +134,7 @@ export class AuthService {
       billingCycle: membership.business.billingCycle,
       status: membership.business.subscriptionStatus,
       expiresAt: membership.business.subscriptionExpiresAt,
+      enabledModules: membership.business.enabledModules,
     });
 
     return {

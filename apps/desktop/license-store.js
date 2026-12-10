@@ -6,6 +6,8 @@ const path = require('path');
 
 const CLOCK_DRIFT_TOLERANCE_MS = 60 * 60 * 1000;
 const LICENSE_SEAL_SALT = 'dgyard-cosmotrack-license-seal-v1';
+const EMBEDDED_VENDOR_PUBLIC_KEY_PEM =
+  '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEARpDyQDDJ1dTzF+gwSDUuv2rXn1I/HiX7SPbqXfbhxyQ=\n-----END PUBLIC KEY-----\n';
 
 function readWindowsMachineGuid() {
   if (process.platform !== 'win32') return '';
@@ -57,7 +59,7 @@ function verifyToken(token, publicKeyPem) {
   }
   const parts = String(token).trim().split('.');
   if (parts.length !== 3 || parts[0] !== 'CTK1') {
-    return { valid: false, reason: 'Invalid CosmoTrack license token format' };
+    return { valid: false, reason: 'Invalid D.G.Yard One license token format' };
   }
   const [, encodedPayload, encodedSig] = parts;
   try {
@@ -155,7 +157,7 @@ class DesktopLicenseStore {
       publicKeyPem ||
       (existing.data && !existing.tampered ? existing.data.publicKeyPem : null) ||
       process.env.DESKTOP_LICENSE_PUBLIC_KEY_PEM ||
-      null;
+      EMBEDDED_VENDOR_PUBLIC_KEY_PEM;
 
     const verified = verifyToken(signedToken, resolvedKey);
     if (!verified.valid) {

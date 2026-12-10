@@ -42,7 +42,7 @@ export function verifySignedLicenseToken(
   const trimmed = token.trim();
   const parts = trimmed.split('.');
   if (parts.length !== 3 || parts[0] !== 'CTK1') {
-    return { valid: false, reason: 'Invalid CosmoTrack license token format' };
+    return { valid: false, reason: 'Invalid D.G.Yard One license token format' };
   }
 
   const [, encodedPayload, encodedSig] = parts;

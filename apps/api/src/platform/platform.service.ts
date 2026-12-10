@@ -1,72 +1,45 @@
+import crypto from 'node:crypto';
+import * as bcrypt from 'bcryptjs';
 import {
-  ALL_PERMISSIONS,
+  computeSaaSOrderTotals,
   computeSubscriptionHealth,
-  DEFAULT_ROLE_PERMISSIONS,
   resolveDurationDays,
-  ROLE_METADATA,
-  USER_ROLES,
+  WEB_SIDEBAR_ITEMS,
   type LicenseBillingCycle,
   type LicensePlanTier,
   type SubscriptionStatus,
 } from '@dgyard/shared';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AccountType, UserRoleCode } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
-import crypto from 'node:crypto';
 import { LicensingService } from '../licensing/licensing.service';
+import { provisionWorkspaceInTransaction } from '../licensing/workspace-provisioner';
 import { PrismaService } from '../prisma/prisma.service';
-
-const DEFAULT_SEQUENCES = [
-  { docType: 'SALES_ORDER', prefix: 'ORD-' },
-  { docType: 'SALES_INVOICE', prefix: 'INV-' },
-  { docType: 'PAYMENT_RECEIPT', prefix: 'RCP-' },
-  { docType: 'PURCHASE_ORDER', prefix: 'PO-' },
-  { docType: 'GOODS_RECEIPT', prefix: 'GRN-' },
-  { docType: 'PURCHASE_BILL', prefix: 'PB-' },
-  { docType: 'PURCHASE_RETURN', prefix: 'PR-' },
-  { docType: 'SUPPLIER_PAYMENT', prefix: 'SP-' },
-  { docType: 'STOCK_ADJUSTMENT', prefix: 'ADJ-' },
-  { docType: 'STOCK_TRANSFER', prefix: 'TRF-' },
-  { docType: 'JOURNAL_ENTRY', prefix: 'JV-' },
-];
-
-const DEFAULT_UNITS = [
-  { name: 'Pieces', shortCode: 'PCS' },
-  { name: 'Box', shortCode: 'BOX' },
-  { name: 'Dozen', shortCode: 'DOZ' },
-  { name: 'Bottle', shortCode: 'BTL' },
-  { name: 'Pack', shortCode: 'PKT' },
-];
-
-const DEFAULT_COA: Array<{ code: string; name: string; type: AccountType }> = [
-  { code: '1001', name: 'Cash in Hand', type: 'ASSET' },
-  { code: '1002', name: 'Bank Account', type: 'ASSET' },
-  { code: '1100', name: 'Accounts Receivable (Dealers)', type: 'ASSET' },
-  { code: '1200', name: 'Inventory Asset', type: 'ASSET' },
-  { code: '2100', name: 'Accounts Payable (Suppliers)', type: 'LIABILITY' },
-  { code: '2200', name: 'GST Payable / Output Tax', type: 'LIABILITY' },
-  { code: '3000', name: 'Owner Capital', type: 'EQUITY' },
-  { code: '4000', name: 'Sales Revenue', type: 'INCOME' },
-  { code: '5000', name: 'Cost of Goods Sold', type: 'EXPENSE' },
-  { code: '5100', name: 'Operating Expenses', type: 'EXPENSE' },
-];
+import { MailerService } from './mailer.service';
 
 @Injectable()
 export class PlatformService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly licensingService: LicensingService,
+    private readonly mailerService: MailerService,
   ) {}
 
+  private buildInvoiceNumber(reference: string): string {
+    const ym = new Date().toISOString().slice(0, 7).replace('-', '');
+    return `DGY-SAAS-${ym}-${reference.replace(/^DGY-/, '')}`;
+  }
+
   async getStorefront() {
-    const [plans, config] = await Promise.all([
+    const [plans, moduleRates, config] = await Promise.all([
       this.prisma.storefrontPlan.findMany({ orderBy: { planTier: 'asc' } }),
+      this.prisma.storefrontModuleRate.findMany(),
       this.prisma.storefrontConfig.findUnique({ where: { id: 'main' } }),
     ]);
+    const moduleRatesByKey = new Map(moduleRates.map((rate) => [rate.moduleKey, rate]));
 
     return {
       plans: plans.map((plan) => ({
@@ -75,6 +48,16 @@ export class PlatformService {
         yearlyPrice: plan.yearlyPrice,
         perpetualPrice: plan.perpetualPrice,
       })),
+      moduleRates: WEB_SIDEBAR_ITEMS.map((module) => {
+        const rate = moduleRatesByKey.get(module.key);
+        return {
+          moduleKey: module.key,
+          monthlyPrice: rate?.monthlyPrice ?? 0,
+          yearlyPrice: rate?.yearlyPrice ?? 0,
+          perpetualPrice: rate?.perpetualPrice ?? 0,
+          isActive: rate?.isActive ?? true,
+        };
+      }),
       config: config ?? {
         id: 'main',
         supportPhone: '8298955009',
@@ -82,6 +65,12 @@ export class PlatformService {
         whatsappPhone: '8298955009',
         upiId: null,
         manualPaymentInstructions: null,
+        vendorLegalName: 'D.G.Yard Solutions',
+        vendorGstin: null,
+        vendorAddress: null,
+        gstPercent: 18,
+        windowsDownloadUrl: null,
+        androidDownloadUrl: null,
       },
       razorpayEnabled: Boolean(
         process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET,
@@ -106,14 +95,30 @@ export class PlatformService {
       maxDevices: number;
       isActive: boolean;
     }>;
+    moduleRates?: Array<{
+      moduleKey: string;
+      monthlyPrice: number;
+      yearlyPrice: number;
+      perpetualPrice: number;
+      isActive: boolean;
+    }>;
     config: {
       supportPhone: string;
       supportEmail: string;
       whatsappPhone: string;
       upiId?: string | null;
       manualPaymentInstructions?: string | null;
+      vendorLegalName?: string | null;
+      vendorGstin?: string | null;
+      vendorAddress?: string | null;
+      gstPercent?: number;
+      windowsDownloadUrl?: string | null;
+      androidDownloadUrl?: string | null;
     };
   }) {
+    const validModuleKeys = new Set(WEB_SIDEBAR_ITEMS.map((module) => module.key));
+    const ratesToSave = (input.moduleRates ?? []).filter((r) => validModuleKeys.has(r.moduleKey));
+
     await this.prisma.$transaction(async (tx) => {
       for (const plan of input.plans) {
         const prices: Array<[number, number | null | undefined]> = [
@@ -130,6 +135,15 @@ export class PlatformService {
           update: plan,
         });
       }
+
+      for (const rate of ratesToSave) {
+        await tx.storefrontModuleRate.upsert({
+          where: { moduleKey: rate.moduleKey },
+          create: rate,
+          update: rate,
+        });
+      }
+
       await tx.storefrontConfig.upsert({
         where: { id: 'main' },
         create: { id: 'main', ...input.config },
@@ -140,36 +154,123 @@ export class PlatformService {
     return this.getStorefront();
   }
 
+  async validateCoupon(code: string) {
+    const clean = code.trim().toUpperCase();
+    const coupon = await this.prisma.storefrontCoupon.findUnique({ where: { code: clean } });
+    if (!coupon || !coupon.isActive) {
+      throw new NotFoundException('Coupon code is invalid or inactive');
+    }
+    if (coupon.expiresAt && coupon.expiresAt.getTime() < Date.now()) {
+      throw new ConflictException('This coupon code has expired');
+    }
+    return {
+      code: coupon.code,
+      discountPercent: coupon.discountPercent,
+      maxDiscountAmount: coupon.maxDiscountAmount,
+    };
+  }
+
+  async listCoupons() {
+    return this.prisma.storefrontCoupon.findMany({ orderBy: { createdAt: 'desc' } });
+  }
+
+  async createCoupon(input: {
+    code: string;
+    discountPercent: number;
+    maxDiscountAmount?: number | null;
+    expiresAt?: string | null;
+  }) {
+    const clean = input.code.trim().toUpperCase();
+    const existing = await this.prisma.storefrontCoupon.findUnique({ where: { code: clean } });
+    if (existing) throw new ConflictException('Coupon code already exists');
+    return this.prisma.storefrontCoupon.create({
+      data: {
+        code: clean,
+        discountPercent: input.discountPercent,
+        maxDiscountAmount: input.maxDiscountAmount ?? null,
+        expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+      },
+    });
+  }
+
+  async toggleCoupon(id: string) {
+    const coupon = await this.prisma.storefrontCoupon.findUnique({ where: { id } });
+    if (!coupon) throw new NotFoundException('Coupon not found');
+    return this.prisma.storefrontCoupon.update({
+      where: { id },
+      data: { isActive: !coupon.isActive },
+    });
+  }
+
   async createStorefrontOrder(input: {
     customerName: string;
     customerEmail: string;
     customerMobile: string;
     companyName: string;
+    customerGstin?: string;
     planTier: LicensePlanTier;
     billingCycle: 'MONTHLY' | 'YEARLY' | 'PERPETUAL';
     paymentMethod: 'RAZORPAY' | 'MANUAL' | 'WHATSAPP';
+    selectedModules?: string[];
+    couponCode?: string;
+    utrNumber?: string;
   }) {
     const email = input.customerEmail.trim().toLowerCase();
-    const [plan, config] = await Promise.all([
+    const [plan, config, moduleRates] = await Promise.all([
       this.prisma.storefrontPlan.findUnique({ where: { planTier: input.planTier } }),
       this.prisma.storefrontConfig.findUnique({ where: { id: 'main' } }),
+      this.prisma.storefrontModuleRate.findMany(),
     ]);
     if (!plan || !plan.isActive) throw new NotFoundException('This plan is not available');
 
-    const baseAmount =
+    const cyclePrice = (row: {
+      monthlyPrice: number;
+      yearlyPrice: number;
+      perpetualPrice: number;
+    }) =>
       input.billingCycle === 'MONTHLY'
-        ? plan.monthlyPrice
+        ? row.monthlyPrice
         : input.billingCycle === 'YEARLY'
-          ? plan.yearlyPrice
-          : plan.perpetualPrice;
+          ? row.yearlyPrice
+          : row.perpetualPrice;
+
     const offerAmount =
       input.billingCycle === 'MONTHLY'
         ? plan.monthlyOfferPrice
         : input.billingCycle === 'YEARLY'
           ? plan.yearlyOfferPrice
           : plan.perpetualOfferPrice;
-    const amount = offerAmount ?? baseAmount;
-    if (amount <= 0 && input.paymentMethod !== 'WHATSAPP') {
+    const planBase = offerAmount ?? cyclePrice(plan);
+
+    const rateByKey = new Map(moduleRates.map((r) => [r.moduleKey, r]));
+    const cleanModules = [...new Set(input.selectedModules ?? [])].filter((k) =>
+      WEB_SIDEBAR_ITEMS.some((m) => m.key === k),
+    );
+    const addonBase = cleanModules.reduce((sum, key) => {
+      const rate = rateByKey.get(key);
+      return rate && rate.isActive ? sum + cyclePrice(rate) : sum;
+    }, 0);
+
+    const rawBase = planBase + addonBase;
+    let couponDiscountPct = 0;
+    let couponMaxDisc: number | null = null;
+    let appliedCouponCode: string | null = null;
+
+    if (input.couponCode?.trim()) {
+      const coupon = await this.validateCoupon(input.couponCode);
+      couponDiscountPct = coupon.discountPercent;
+      couponMaxDisc = coupon.maxDiscountAmount;
+      appliedCouponCode = coupon.code;
+    }
+
+    const totals = computeSaaSOrderTotals({
+      baseAmount: rawBase,
+      discountPercent: couponDiscountPct,
+      maxDiscountAmount: couponMaxDisc,
+      gstPercent: config?.gstPercent ?? 18,
+    });
+
+    if (totals.totalAmount <= 0 && input.paymentMethod !== 'WHATSAPP') {
       throw new ConflictException('This plan is not priced yet. Please contact sales.');
     }
 
@@ -190,7 +291,7 @@ export class PlatformService {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          amount: amount * 100,
+          amount: totals.totalAmount * 100,
           currency: 'INR',
           receipt: reference,
           notes: { customerEmail: email, planTier: input.planTier },
@@ -203,6 +304,7 @@ export class PlatformService {
       razorpayOrderId = razorpayOrder.id;
     }
 
+    const hasUtr = Boolean(input.utrNumber?.trim());
     const order = await this.prisma.storefrontOrder.create({
       data: {
         reference,
@@ -210,21 +312,36 @@ export class PlatformService {
         customerEmail: email,
         customerMobile: input.customerMobile.trim(),
         companyName: input.companyName.trim(),
+        customerGstin: input.customerGstin?.trim().toUpperCase() || null,
         planTier: input.planTier,
         billingCycle: input.billingCycle,
-        amount,
+        selectedModules: cleanModules,
+        baseAmount: totals.baseAmount,
+        discountAmount: totals.discountAmount,
+        gstAmount: totals.gstAmount,
+        couponCode: appliedCouponCode,
+        amount: totals.totalAmount,
         paymentMethod: input.paymentMethod,
-        status: input.paymentMethod === 'RAZORPAY' ? 'PAYMENT_PENDING' : 'REQUESTED',
+        status:
+          input.paymentMethod === 'RAZORPAY'
+            ? 'PAYMENT_PENDING'
+            : hasUtr
+              ? 'PAYMENT_SUBMITTED'
+              : 'REQUESTED',
+        utrNumber: input.utrNumber?.trim() || null,
         razorpayOrderId,
       },
     });
 
-    const orderMessage = `Hello, I want to purchase D.G.Yard One ${plan.title} (${input.billingCycle}). Reference: ${reference}. Name: ${input.customerName.trim()}, Company: ${input.companyName.trim()}, Email: ${email}, Mobile: ${input.customerMobile.trim()}.`;
+    const orderMessage = `Hello, I want to purchase D.G.Yard One ${plan.title} (${input.billingCycle}) — Total ₹${totals.totalAmount}. Reference: ${reference}. Company: ${input.companyName.trim()}, Email: ${email}, Mobile: ${input.customerMobile.trim()}.`;
     const whatsappNumber = (config?.whatsappPhone || '8298955009').replace(/\D/g, '');
 
     return {
       id: order.id,
       reference: order.reference,
+      baseAmount: order.baseAmount,
+      discountAmount: order.discountAmount,
+      gstAmount: order.gstAmount,
       amount: order.amount,
       paymentMethod: order.paymentMethod,
       status: order.status,
@@ -240,6 +357,155 @@ export class PlatformService {
     };
   }
 
+  async submitManualUtr(
+    reference: string,
+    input: { email: string; utrNumber: string; paymentNotes?: string },
+  ) {
+    const order = await this.prisma.storefrontOrder.findUnique({
+      where: { reference: reference.trim().toUpperCase() },
+    });
+    if (!order || order.customerEmail !== input.email.trim().toLowerCase()) {
+      throw new NotFoundException('Order not found for this email and reference');
+    }
+    if (order.status === 'PAID') {
+      return { status: 'PAID', reference: order.reference };
+    }
+    const updated = await this.prisma.storefrontOrder.update({
+      where: { id: order.id },
+      data: {
+        utrNumber: input.utrNumber.trim(),
+        paymentNotes: input.paymentNotes?.trim() || null,
+        status: 'PAYMENT_SUBMITTED',
+      },
+    });
+    return {
+      status: updated.status,
+      reference: updated.reference,
+      utrNumber: updated.utrNumber,
+    };
+  }
+
+  async lookupStorefrontOrder(reference: string, email: string) {
+    if (!reference?.trim() || !email?.trim()) {
+      throw new BadRequestException('Order reference and email are required');
+    }
+    const order = await this.prisma.storefrontOrder.findUnique({
+      where: { reference: reference.trim().toUpperCase() },
+    });
+    if (!order || order.customerEmail !== email.trim().toLowerCase()) {
+      throw new NotFoundException('No matching order found for this reference & email');
+    }
+
+    const [config, license] = await Promise.all([
+      this.prisma.storefrontConfig.findUnique({ where: { id: 'main' } }),
+      order.licenseKeyId
+        ? this.prisma.licenseKey.findUnique({ where: { id: order.licenseKeyId } })
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      order: {
+        reference: order.reference,
+        invoiceNumber: order.invoiceNumber,
+        status: order.status,
+        customerName: order.customerName,
+        customerEmail: order.customerEmail,
+        customerMobile: order.customerMobile,
+        companyName: order.companyName,
+        customerGstin: order.customerGstin,
+        planTier: order.planTier,
+        billingCycle: order.billingCycle,
+        selectedModules: order.selectedModules,
+        baseAmount: order.baseAmount || order.amount,
+        discountAmount: order.discountAmount,
+        gstAmount: order.gstAmount,
+        amount: order.amount,
+        paymentMethod: order.paymentMethod,
+        utrNumber: order.utrNumber,
+        createdAt: order.createdAt,
+      },
+      vendor: {
+        legalName: config?.vendorLegalName || 'D.G.Yard One',
+        gstin: config?.vendorGstin || null,
+        address: config?.vendorAddress || null,
+        supportEmail: config?.supportEmail || 'info@dgyard.com',
+        supportPhone: config?.supportPhone || '8298955009',
+        gstPercent: config?.gstPercent ?? 18,
+      },
+      license:
+        order.status === 'PAID' && license
+          ? {
+              licenseKey: license.licenseKey,
+              signedToken: license.signedToken,
+              expiresAt: license.expiresAt,
+              activatedAt: license.activatedAt,
+              status: license.status,
+            }
+          : null,
+    };
+  }
+
+  private async fulfillPaidOrder(orderId: string, razorpayPaymentId?: string) {
+    const order = await this.prisma.storefrontOrder.findUniqueOrThrow({ where: { id: orderId } });
+    if (order.status === 'PAID' && order.licenseKeyId) {
+      const existing = await this.prisma.licenseKey.findUnique({ where: { id: order.licenseKeyId } });
+      return { order, license: existing };
+    }
+
+    const plan = await this.prisma.storefrontPlan.findUniqueOrThrow({
+      where: { planTier: order.planTier },
+    });
+    const license = await this.issueLicenseForCustomer(
+      {
+        customerEmail: order.customerEmail,
+        customerName: order.customerName,
+        customerMobile: order.customerMobile,
+        companyName: order.companyName,
+        planTier: order.planTier,
+        billingCycle: order.billingCycle,
+        maxUsers: plan.maxUsers,
+        maxDevices: plan.maxDevices,
+        enabledModules: order.selectedModules,
+        notes: `Storefront order ${order.reference}`,
+      },
+      null,
+      true,
+    );
+
+    const invoiceNumber = order.invoiceNumber || this.buildInvoiceNumber(order.reference);
+    const updatedOrder = await this.prisma.storefrontOrder.update({
+      where: { id: order.id },
+      data: {
+        status: 'PAID',
+        invoiceNumber,
+        ...(razorpayPaymentId ? { razorpayPaymentId } : {}),
+        licenseKeyId: license.id,
+      },
+    });
+
+    if (order.couponCode) {
+      await this.prisma.storefrontCoupon.updateMany({
+        where: { code: order.couponCode },
+        data: { usageCount: { increment: 1 } },
+      });
+    }
+
+    void this.mailerService.sendLicenseEmail({
+      toEmail: order.customerEmail,
+      customerName: order.customerName,
+      companyName: order.companyName,
+      licenseKey: license.licenseKey,
+      signedToken: license.signedToken,
+      planTier: license.planTier,
+      billingCycle: license.billingCycle,
+      expiresAt: license.expiresAt ? license.expiresAt.toISOString() : null,
+      invoiceNumber,
+      totalAmountInr: order.amount,
+    });
+
+    return { order: updatedOrder, license };
+  }
+
   async verifyStorefrontPayment(input: {
     razorpayOrderId: string;
     razorpayPaymentId: string;
@@ -253,9 +519,6 @@ export class PlatformService {
       where: { razorpayOrderId: input.razorpayOrderId },
     });
     if (!order) throw new NotFoundException('Payment order not found');
-    if (order.status === 'PAID' && order.licenseKeyId) {
-      return { success: true, reference: order.reference, licenseIssued: true };
-    }
 
     const expected = crypto
       .createHmac('sha256', keySecret)
@@ -294,35 +557,111 @@ export class PlatformService {
       throw new ConflictException('Payment is not captured or does not match the order');
     }
 
-    const plan = await this.prisma.storefrontPlan.findUniqueOrThrow({
-      where: { planTier: order.planTier },
-    });
-    const license = await this.issueLicenseForCustomer(
+    const { order: paidOrder, license } = await this.fulfillPaidOrder(
+      order.id,
+      input.razorpayPaymentId,
+    );
+    return {
+      success: true,
+      reference: paidOrder.reference,
+      invoiceNumber: paidOrder.invoiceNumber,
+      licenseKey: license?.licenseKey,
+    };
+  }
+
+  async handleRazorpayWebhook(signature: string | undefined, body: unknown) {
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim();
+    if (!webhookSecret || !signature) {
+      throw new ConflictException('Webhook secret or signature missing');
+    }
+    const rawJson = JSON.stringify(body ?? {});
+    const expected = crypto.createHmac('sha256', webhookSecret).update(rawJson).digest('hex');
+    const sigBuf = Buffer.from(signature);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      throw new ConflictException('Invalid Razorpay webhook signature');
+    }
+
+    const payload = body as {
+      event?: string;
+      payload?: {
+        payment?: { entity?: { id?: string; order_id?: string; status?: string } };
+      };
+    };
+    const event = payload?.event;
+    const entity = payload?.payload?.payment?.entity;
+    if ((event === 'payment.captured' || event === 'order.paid') && entity?.order_id && entity?.id) {
+      const order = await this.prisma.storefrontOrder.findUnique({
+        where: { razorpayOrderId: entity.order_id },
+      });
+      if (order && order.status !== 'PAID') {
+        await this.fulfillPaidOrder(order.id, entity.id);
+      }
+    }
+    return { received: true };
+  }
+
+  async createTrialWorkspace(input: {
+    customerName: string;
+    customerEmail: string;
+    customerMobile: string;
+    companyName: string;
+    password: string;
+    planTier?: LicensePlanTier;
+  }) {
+    const email = input.customerEmail.trim().toLowerCase();
+    const mobile = input.customerMobile.trim();
+
+    const [existingMob, existingEmail] = await Promise.all([
+      this.prisma.profile.findUnique({ where: { mobile } }),
+      this.prisma.profile.findUnique({ where: { email } }),
+    ]);
+    if (existingMob) throw new ConflictException('Mobile number is already registered. Sign in directly.');
+    if (existingEmail) throw new ConflictException('Email is already registered. Sign in directly.');
+
+    const res = await this.createTenantBusiness(
       {
-        customerEmail: order.customerEmail,
-        planTier: order.planTier,
-        billingCycle: order.billingCycle,
-        maxUsers: plan.maxUsers,
-        maxDevices: plan.maxDevices,
-        notes: `Online purchase ${order.reference}`,
+        businessName: input.companyName.trim(),
+        ownerName: input.customerName.trim(),
+        ownerMobile: mobile,
+        ownerEmail: email,
+        ownerPassword: input.password,
+        planTier: input.planTier ?? 'CLOUD',
+        billingCycle: 'WEEKLY',
+        durationDays: 7,
+        subscriptionStatus: 'TRIAL',
+        maxUsers: 5,
+        maxDevices: 2,
       },
       null,
     );
-    await this.prisma.storefrontOrder.update({
-      where: { id: order.id },
-      data: {
-        status: 'PAID',
-        razorpayPaymentId: input.razorpayPaymentId,
-        licenseKeyId: license.id,
-      },
+
+    void this.mailerService.sendLicenseEmail({
+      toEmail: email,
+      customerName: input.customerName.trim(),
+      companyName: res.business.name,
+      licenseKey: res.license.licenseKey,
+      signedToken: res.license.signedToken,
+      planTier: res.license.planTier,
+      billingCycle: 'WEEKLY',
+      expiresAt: res.license.expiresAt ? res.license.expiresAt.toISOString() : null,
     });
-    return { success: true, reference: order.reference, licenseKey: license.licenseKey };
+
+    return {
+      trialStarted: true,
+      businessName: res.business.name,
+      email,
+      mobile,
+      licenseKey: res.license.licenseKey,
+      signedToken: res.license.signedToken,
+      expiresAt: res.license.expiresAt,
+    };
   }
 
   async listStorefrontOrders() {
     return this.prisma.storefrontOrder.findMany({
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take: 150,
     });
   }
 
@@ -332,41 +671,33 @@ export class PlatformService {
     if (order.paymentMethod === 'RAZORPAY') {
       throw new ConflictException('Razorpay payments must be verified by the payment callback');
     }
-    if (order.status === 'PAID' && order.licenseKeyId) return order;
-    const plan = await this.prisma.storefrontPlan.findUniqueOrThrow({
-      where: { planTier: order.planTier },
-    });
-    const license = await this.issueLicenseForCustomer(
-      {
-        customerEmail: order.customerEmail,
-        planTier: order.planTier,
-        billingCycle: order.billingCycle,
-        maxUsers: plan.maxUsers,
-        maxDevices: plan.maxDevices,
-        notes: `Manual purchase ${order.reference}`,
-      },
-      null,
-    );
-    return this.prisma.storefrontOrder.update({
-      where: { id: order.id },
-      data: { status: 'PAID', licenseKeyId: license.id },
-    });
+    const { order: paidOrder } = await this.fulfillPaidOrder(order.id);
+    return paidOrder;
   }
 
   async getSummary() {
-    const [businesses, totalLicenses, activeDevices] = await Promise.all([
-      this.prisma.business.findMany({
-        select: {
-          id: true,
-          planTier: true,
-          billingCycle: true,
-          subscriptionStatus: true,
-          subscriptionExpiresAt: true,
-        },
-      }),
-      this.prisma.licenseKey.count(),
-      this.prisma.licenseDeviceActivation.count({ where: { isActive: true } }),
-    ]);
+    const [businesses, totalLicenses, activeDevices, paidOrders, pendingOrdersCount] =
+      await Promise.all([
+        this.prisma.business.findMany({
+          select: {
+            id: true,
+            planTier: true,
+            billingCycle: true,
+            subscriptionStatus: true,
+            subscriptionExpiresAt: true,
+          },
+        }),
+        this.prisma.licenseKey.count(),
+        this.prisma.licenseDeviceActivation.count({ where: { isActive: true } }),
+        this.prisma.storefrontOrder.aggregate({
+          where: { status: 'PAID' },
+          _sum: { amount: true },
+          _count: true,
+        }),
+        this.prisma.storefrontOrder.count({
+          where: { status: { in: ['REQUESTED', 'PAYMENT_SUBMITTED'] } },
+        }),
+      ]);
 
     let activeCount = 0;
     let expiringSoonCount = 0;
@@ -397,6 +728,9 @@ export class PlatformService {
       offlineCount,
       totalLicenses,
       activeDevices,
+      totalRevenueInr: paidOrders._sum.amount ?? 0,
+      paidOrdersCount: paidOrders._count,
+      pendingOrdersCount,
     };
   }
 
@@ -418,7 +752,7 @@ export class PlatformService {
           select: {
             members: true,
             salesInvoices: true,
-            deviceActivations: true,
+            deviceActivations: { where: { isActive: true } },
           },
         },
         licenseKeys: {
@@ -441,12 +775,14 @@ export class PlatformService {
       createdAt: b.createdAt,
       maxUsers: b.maxUsers,
       maxDevices: b.maxDevices,
+      enabledModules: b.enabledModules,
       cloudBackupEnabled: b.cloudBackupEnabled,
       subscription: computeSubscriptionHealth({
         planTier: b.planTier,
         billingCycle: b.billingCycle,
         status: b.subscriptionStatus,
         expiresAt: b.subscriptionExpiresAt,
+        enabledModules: b.enabledModules,
       }),
       counts: {
         members: b._count.members,
@@ -484,6 +820,7 @@ export class PlatformService {
       subscriptionStatus?: SubscriptionStatus;
       maxUsers?: number;
       maxDevices?: number;
+      enabledModules?: string[];
       boundFingerprint?: string;
     },
     createdByProfileId: string | null,
@@ -514,138 +851,28 @@ export class PlatformService {
     const maxDevices = input.maxDevices ?? (input.planTier === 'OFFLINE' ? 1 : 5);
     const passwordHash = await bcrypt.hash(input.ownerPassword, 12);
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      for (const code of ALL_PERMISSIONS) {
-        const [moduleName] = code.split(':');
-        await tx.permission.upsert({
-          where: { code },
-          update: { module: moduleName },
-          create: { code, module: moduleName, description: code },
-        });
-      }
-      const allDbPerms = await tx.permission.findMany();
-      const permIdByCode = new Map(allDbPerms.map((p) => [p.code, p.id]));
-
-      const business = await tx.business.create({
-        data: {
-          name: input.businessName.trim(),
-          legalName: input.legalName?.trim() || input.businessName.trim(),
-          tagline: 'CosmoTrack ERP Company Workspace',
-          gstin: input.gstin?.trim().toUpperCase() || null,
-          phone: cleanMobile,
-          email: cleanEmail,
-          city: input.city?.trim() || null,
-          state: input.state?.trim() || null,
-          planTier: input.planTier,
-          billingCycle: input.billingCycle,
-          subscriptionStatus:
-            input.subscriptionStatus ?? (input.billingCycle === 'WEEKLY' ? 'TRIAL' : 'ACTIVE'),
-          subscriptionStartsAt: now,
-          subscriptionExpiresAt: expiresAt,
-          maxUsers,
-          maxDevices,
-          cloudBackupEnabled: input.planTier !== 'OFFLINE',
-          isActive: true,
-        },
-      });
-
-      const branch = await tx.branch.create({
-        data: {
-          businessId: business.id,
-          code: 'MAIN',
-          name: 'Main Branch',
-          isDefault: true,
-        },
-      });
-
-      const godown = await tx.godown.create({
-        data: {
-          businessId: business.id,
-          branchId: branch.id,
-          code: 'GDN-01',
-          name: 'Main Godown',
-          isDefault: true,
-        },
-      });
-
-      let ownerRoleId = '';
-      for (const roleCode of USER_ROLES) {
-        const meta = ROLE_METADATA[roleCode];
-        const role = await tx.role.create({
-          data: {
-            businessId: business.id,
-            code: roleCode as UserRoleCode,
-            name: meta.label,
-            description: meta.description,
-            isSystem: true,
-          },
-        });
-        if (roleCode === 'OWNER') ownerRoleId = role.id;
-
-        const permIds = DEFAULT_ROLE_PERMISSIONS[roleCode]
-          .map((code) => permIdByCode.get(code))
-          .filter((id): id is string => Boolean(id));
-        if (permIds.length > 0) {
-          await tx.rolePermission.createMany({
-            data: permIds.map((permissionId) => ({ roleId: role.id, permissionId })),
-            skipDuplicates: true,
-          });
-        }
-      }
-
-      await tx.documentSequence.createMany({
-        data: DEFAULT_SEQUENCES.map((seq) => ({
-          businessId: business.id,
-          docType: seq.docType,
-          prefix: seq.prefix,
-          lastNumber: 0,
-        })),
-      });
-
-      await tx.unit.createMany({
-        data: DEFAULT_UNITS.map((unit) => ({
-          businessId: business.id,
-          name: unit.name,
-          shortCode: unit.shortCode,
-        })),
-      });
-
-      await tx.chartOfAccount.createMany({
-        data: DEFAULT_COA.map((acc) => ({
-          businessId: business.id,
-          code: acc.code,
-          name: acc.name,
-          type: acc.type,
-          isSystem: true,
-        })),
-      });
-
-      const profile = await tx.profile.create({
-        data: {
-          fullName: input.ownerName.trim(),
-          mobile: cleanMobile,
-          email: cleanEmail,
-          passwordHash,
-          isPlatformAdmin: false,
-          isActive: true,
-        },
-      });
-
-      await tx.businessMember.create({
-        data: {
-          businessId: business.id,
-          profileId: profile.id,
-          roleId: ownerRoleId,
-          branchId: branch.id,
-          godownId: godown.id,
-          employeeCode: 'EMP-001',
-          designation: 'Owner',
-          isActive: true,
-        },
-      });
-
-      return { business, profile };
-    });
+    const created = await this.prisma.$transaction((tx) =>
+      provisionWorkspaceInTransaction(tx, {
+        businessName: input.businessName,
+        legalName: input.legalName,
+        gstin: input.gstin,
+        city: input.city,
+        state: input.state,
+        ownerName: input.ownerName,
+        ownerMobile: cleanMobile,
+        ownerEmail: cleanEmail,
+        passwordHash,
+        planTier: input.planTier,
+        billingCycle: input.billingCycle,
+        subscriptionStatus:
+          input.subscriptionStatus ?? (input.billingCycle === 'WEEKLY' ? 'TRIAL' : 'ACTIVE'),
+        subscriptionStartsAt: now,
+        subscriptionExpiresAt: expiresAt,
+        maxUsers,
+        maxDevices,
+        enabledModules: input.enabledModules ?? [],
+      }),
+    );
 
     const license = await this.licensingService.createSignedLicenseRecord({
       businessId: created.business.id,
@@ -655,10 +882,15 @@ export class PlatformService {
       durationDays,
       maxUsers,
       maxDevices,
+      enabledModules: input.enabledModules,
       boundFingerprint: input.boundFingerprint,
       notes: 'Initial onboarding license',
       createdByProfileId,
       autoActivate: true,
+      boundEmail: cleanEmail,
+      customerName: created.profile.fullName,
+      customerMobile: created.profile.mobile,
+      customerCompanyName: created.business.name,
     });
 
     return {
@@ -682,6 +914,7 @@ export class PlatformService {
       extendFromNow?: boolean;
       maxUsers?: number;
       maxDevices?: number;
+      enabledModules?: string[];
     },
   ) {
     const existing = await this.prisma.business.findUnique({ where: { id: businessId } });
@@ -713,6 +946,7 @@ export class PlatformService {
         subscriptionExpiresAt: nextExpiresAt,
         maxUsers: input.maxUsers ?? existing.maxUsers,
         maxDevices: input.maxDevices ?? existing.maxDevices,
+        enabledModules: input.enabledModules ?? existing.enabledModules,
         cloudBackupEnabled: nextPlanTier !== 'OFFLINE',
       },
     });
@@ -725,8 +959,43 @@ export class PlatformService {
         billingCycle: updated.billingCycle,
         status: updated.subscriptionStatus,
         expiresAt: updated.subscriptionExpiresAt,
+        enabledModules: updated.enabledModules,
       }),
     };
+  }
+
+  async listDevices(businessId?: string) {
+    return this.prisma.licenseDeviceActivation.findMany({
+      where: businessId ? { businessId } : undefined,
+      include: {
+        business: { select: { id: true, name: true } },
+        licenseKey: { select: { id: true, licenseKey: true, planTier: true } },
+      },
+      orderBy: { lastVerifiedAt: 'desc' },
+      take: 150,
+    });
+  }
+
+  async deactivateDeviceByAdmin(deviceId: string) {
+    const dev = await this.prisma.licenseDeviceActivation.findUnique({
+      where: { id: deviceId },
+      include: { licenseKey: true },
+    });
+    if (!dev) throw new NotFoundException('Device activation record not found');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.licenseDeviceActivation.update({
+        where: { id: dev.id },
+        data: { isActive: false },
+      });
+      if (dev.licenseKey.boundFingerprint === dev.machineFingerprint) {
+        await tx.licenseKey.update({
+          where: { id: dev.licenseKeyId },
+          data: { boundFingerprint: null },
+        });
+      }
+    });
+    return { deactivated: true };
   }
 
   async listLicenses(businessId?: string) {
@@ -734,10 +1003,10 @@ export class PlatformService {
       where: businessId ? { businessId } : undefined,
       include: {
         business: { select: { id: true, name: true } },
-        _count: { select: { deviceActivations: true } },
+        _count: { select: { deviceActivations: { where: { isActive: true } } } },
       },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take: 150,
     });
   }
 
@@ -749,6 +1018,7 @@ export class PlatformService {
       durationDays?: number;
       maxUsers?: number;
       maxDevices?: number;
+      enabledModules?: string[];
       boundFingerprint?: string;
       notes?: string;
     },
@@ -757,7 +1027,7 @@ export class PlatformService {
     const business = await this.prisma.business.findUnique({ where: { id: input.businessId } });
     if (!business) throw new NotFoundException('Company not found');
 
-    return this.licensingService.createSignedLicenseRecord({
+    const record = await this.licensingService.createSignedLicenseRecord({
       businessId: business.id,
       businessName: business.name,
       planTier: input.planTier,
@@ -765,34 +1035,58 @@ export class PlatformService {
       durationDays: input.durationDays,
       maxUsers: input.maxUsers ?? business.maxUsers,
       maxDevices: input.maxDevices ?? business.maxDevices,
+      enabledModules: input.enabledModules ?? business.enabledModules,
       boundFingerprint: input.boundFingerprint,
       notes: input.notes,
       createdByProfileId,
       autoActivate: false,
+      boundEmail: business.email,
+      customerCompanyName: business.name,
     });
+
+    if (business.email) {
+      void this.mailerService.sendLicenseEmail({
+        toEmail: business.email,
+        companyName: business.name,
+        licenseKey: record.licenseKey,
+        signedToken: record.signedToken,
+        planTier: record.planTier,
+        billingCycle: record.billingCycle,
+        expiresAt: record.expiresAt ? record.expiresAt.toISOString() : null,
+      });
+    }
+
+    return record;
   }
 
   async issueLicenseForCustomer(
     input: {
       customerEmail: string;
+      customerName?: string;
+      customerMobile?: string;
+      companyName?: string;
       planTier: LicensePlanTier;
       billingCycle: LicenseBillingCycle;
       durationDays?: number;
       maxUsers?: number;
       maxDevices?: number;
+      enabledModules?: string[];
       boundFingerprint?: string;
       notes?: string;
     },
     createdByProfileId: string | null,
+    skipAutoEmail = false,
   ) {
     const customerEmail = input.customerEmail.trim().toLowerCase();
     if (!customerEmail) throw new ConflictException('Customer email is required');
 
     const existingPending = await this.prisma.licenseKey.findFirst({
-      where: { boundEmail: customerEmail, status: { in: ['ISSUED', 'ACTIVE'] } },
+      where: { boundEmail: customerEmail, status: 'ISSUED', activatedAt: null },
     });
     if (existingPending) {
-      throw new ConflictException('An active or unclaimed license already exists for this email');
+      throw new ConflictException(
+        `An unclaimed license (${existingPending.licenseKey}) already exists for this email.`,
+      );
     }
 
     const existingProfile = await this.prisma.profile.findUnique({ where: { email: customerEmail } });
@@ -808,11 +1102,11 @@ export class PlatformService {
       });
       if (!ownerMembership) {
         throw new ConflictException(
-          'This email is already registered, but has no active owner workspace. Contact support.',
+          'This email is already registered without an active owner workspace. Contact support.',
         );
       }
 
-      return this.licensingService.createSignedLicenseRecord({
+      const rec = await this.licensingService.createSignedLicenseRecord({
         businessId: ownerMembership.business.id,
         businessName: ownerMembership.business.name,
         planTier: input.planTier,
@@ -820,58 +1114,90 @@ export class PlatformService {
         durationDays: input.durationDays,
         maxUsers: input.maxUsers ?? ownerMembership.business.maxUsers,
         maxDevices: input.maxDevices ?? ownerMembership.business.maxDevices,
+        enabledModules: input.enabledModules ?? ownerMembership.business.enabledModules,
         boundFingerprint: input.boundFingerprint,
         notes: input.notes,
         createdByProfileId,
         autoActivate: false,
         boundEmail: customerEmail,
+        customerName: input.customerName ?? existingProfile.fullName,
+        customerMobile: input.customerMobile ?? existingProfile.mobile,
+        customerCompanyName: ownerMembership.business.name,
       });
+
+      if (!skipAutoEmail) {
+        void this.mailerService.sendLicenseEmail({
+          toEmail: customerEmail,
+          customerName: input.customerName ?? existingProfile.fullName,
+          companyName: ownerMembership.business.name,
+          licenseKey: rec.licenseKey,
+          signedToken: rec.signedToken,
+          planTier: rec.planTier,
+          billingCycle: rec.billingCycle,
+          expiresAt: rec.expiresAt ? rec.expiresAt.toISOString() : null,
+        });
+      }
+      return rec;
     }
 
-    const randomId = crypto.randomUUID();
-    const placeholderMobile = `P${randomId.replace(/-/g, '').slice(0, 19)}`;
-    const placeholderPassword = crypto.randomBytes(24).toString('hex');
-    const durationDays = resolveDurationDays(input.billingCycle, input.durationDays);
-    const maxUsers = input.maxUsers ?? 15;
-    const maxDevices = input.maxDevices ?? 1;
-
-    const pending = await this.createTenantBusiness(
-      {
-        businessName: `Pending Activation - ${customerEmail}`,
-        ownerName: 'Pending Customer',
-        ownerMobile: placeholderMobile,
-        ownerEmail: customerEmail,
-        ownerPassword: placeholderPassword,
-        planTier: input.planTier,
-        billingCycle: input.billingCycle,
-        durationDays,
-        maxUsers,
-        maxDevices,
-        boundFingerprint: input.boundFingerprint,
-      },
+    const cleanCompany = input.companyName?.trim() || `${customerEmail} Workspace`;
+    const rec = await this.licensingService.createSignedLicenseRecord({
+      businessId: null,
+      businessName: cleanCompany,
+      planTier: input.planTier,
+      billingCycle: input.billingCycle,
+      durationDays: input.durationDays,
+      maxUsers: input.maxUsers ?? (input.planTier === 'OFFLINE' ? 5 : 15),
+      maxDevices: input.maxDevices ?? (input.planTier === 'OFFLINE' ? 1 : 5),
+      enabledModules: input.enabledModules ?? [],
+      boundFingerprint: input.boundFingerprint,
+      notes: input.notes ?? 'Customer self-registration license',
       createdByProfileId,
-    );
-
-    const existingLicense = await this.prisma.licenseKey.findFirst({
-      where: { businessId: pending.business.id },
-      orderBy: { createdAt: 'desc' },
+      autoActivate: false,
+      boundEmail: customerEmail,
+      customerName: input.customerName,
+      customerMobile: input.customerMobile,
+      customerCompanyName: input.companyName,
     });
-    if (existingLicense) {
-      await this.prisma.licenseKey.update({
-        where: { id: existingLicense.id },
-        data: {
-          boundEmail: customerEmail,
-          status: 'ISSUED',
-          activatedAt: null,
-          notes: input.notes ?? 'Customer self-registration license',
-        },
+
+    if (!skipAutoEmail) {
+      void this.mailerService.sendLicenseEmail({
+        toEmail: customerEmail,
+        customerName: input.customerName,
+        companyName: input.companyName,
+        licenseKey: rec.licenseKey,
+        signedToken: rec.signedToken,
+        planTier: rec.planTier,
+        billingCycle: rec.billingCycle,
+        expiresAt: rec.expiresAt ? rec.expiresAt.toISOString() : null,
       });
     }
 
-    return this.prisma.licenseKey.findFirstOrThrow({
-      where: { businessId: pending.business.id, boundEmail: customerEmail },
-      orderBy: { createdAt: 'desc' },
+    return rec;
+  }
+
+  async resendLicenseEmail(licenseId: string) {
+    const lic = await this.prisma.licenseKey.findUnique({
+      where: { id: licenseId },
+      include: { business: { select: { name: true, email: true } } },
     });
+    if (!lic) throw new NotFoundException('License key not found');
+    const targetEmail = lic.boundEmail || lic.business?.email;
+    if (!targetEmail) {
+      throw new BadRequestException('No email address bound to this license key');
+    }
+
+    const res = await this.mailerService.sendLicenseEmail({
+      toEmail: targetEmail,
+      customerName: lic.customerName,
+      companyName: lic.business?.name || lic.customerCompanyName,
+      licenseKey: lic.licenseKey,
+      signedToken: lic.signedToken,
+      planTier: lic.planTier,
+      billingCycle: lic.billingCycle,
+      expiresAt: lic.expiresAt ? lic.expiresAt.toISOString() : null,
+    });
+    return { email: targetEmail, ...res };
   }
 
   async revokeLicense(licenseId: string) {

@@ -22,6 +22,7 @@ import {
   signLicensePayload,
   verifySignedLicenseToken,
 } from './license-crypto';
+import { provisionWorkspaceInTransaction } from './workspace-provisioner';
 
 const PLATFORM_KEYPAIR_ID = 'license_ed25519';
 
@@ -86,18 +87,22 @@ export class LicensingService {
   }
 
   async createSignedLicenseRecord(params: {
-    businessId: string;
+    businessId?: string | null;
     businessName: string;
     planTier: LicensePlanTier;
     billingCycle: LicenseBillingCycle;
     durationDays?: number | null;
     maxUsers: number;
     maxDevices: number;
+    enabledModules?: string[];
     boundFingerprint?: string | null;
     notes?: string | null;
     createdByProfileId?: string | null;
     autoActivate?: boolean;
     boundEmail?: string | null;
+    customerName?: string | null;
+    customerMobile?: string | null;
+    customerCompanyName?: string | null;
   }) {
     const { privateKeyPem } = await this.getOrInitKeyPair();
     const licenseId = crypto.randomUUID();
@@ -108,12 +113,13 @@ export class LicensingService {
       params.billingCycle === 'PERPETUAL'
         ? null
         : new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+    const enabledModules = params.enabledModules?.filter(Boolean) ?? [];
 
     const payload: SignedLicensePayload = {
       v: 1,
       licenseId,
       licenseKey,
-      businessId: params.businessId,
+      businessId: params.businessId || licenseId,
       businessName: params.businessName,
       planTier: params.planTier,
       billingCycle: params.billingCycle,
@@ -121,6 +127,7 @@ export class LicensingService {
       maxUsers: params.maxUsers,
       maxDevices: params.maxDevices,
       machineFingerprint: params.boundFingerprint?.trim() || null,
+      ...(enabledModules.length > 0 ? { enabledModules } : {}),
       issuedAt: now.toISOString(),
       expiresAt: expiresAt ? expiresAt.toISOString() : null,
     };
@@ -130,7 +137,7 @@ export class LicensingService {
     return this.prisma.licenseKey.create({
       data: {
         id: licenseId,
-        businessId: params.businessId,
+        businessId: params.businessId || null,
         licenseKey,
         signedToken,
         planTier: params.planTier,
@@ -138,9 +145,13 @@ export class LicensingService {
         durationDays,
         maxUsers: params.maxUsers,
         maxDevices: params.maxDevices,
+        enabledModules,
         boundFingerprint: params.boundFingerprint?.trim() || null,
         status: params.autoActivate ? 'ACTIVE' : 'ISSUED',
         boundEmail: params.boundEmail?.trim().toLowerCase() || null,
+        customerName: params.customerName?.trim() || null,
+        customerMobile: params.customerMobile?.trim() || null,
+        customerCompanyName: params.customerCompanyName?.trim() || null,
         activatedAt: params.autoActivate ? now : null,
         expiresAt,
         notes: params.notes?.trim() || null,
@@ -162,6 +173,7 @@ export class LicensingService {
         subscriptionExpiresAt: true,
         maxUsers: true,
         maxDevices: true,
+        enabledModules: true,
         cloudBackupEnabled: true,
       },
     });
@@ -188,6 +200,7 @@ export class LicensingService {
       billingCycle: business.billingCycle,
       status: business.subscriptionStatus,
       expiresAt: business.subscriptionExpiresAt,
+      enabledModules: business.enabledModules,
     });
 
     const latestActive = activeLicenses.find((l) => l.status === 'ACTIVE') ?? activeLicenses[0] ?? null;
@@ -202,6 +215,7 @@ export class LicensingService {
         maxDevices: business.maxDevices,
         activeDevices: devices.length,
         cloudBackupEnabled: business.cloudBackupEnabled,
+        enabledModules: business.enabledModules,
       },
       activeLicense: latestActive
         ? {
@@ -214,6 +228,7 @@ export class LicensingService {
             activatedAt: latestActive.activatedAt,
             expiresAt: latestActive.expiresAt,
             boundFingerprint: latestActive.boundFingerprint,
+            enabledModules: latestActive.enabledModules,
           }
         : null,
       devices,
@@ -261,29 +276,12 @@ export class LicensingService {
       throw new ConflictException('This license key has already been activated');
     }
 
-    const ownerMembership = await this.prisma.businessMember.findFirst({
-      where: { businessId: license.businessId, role: { code: 'OWNER' }, isActive: true },
-      include: { profile: true },
-    });
-    if (!ownerMembership) {
-      throw new NotFoundException('License activation workspace is missing');
-    }
-
-    const existingMobile = await this.prisma.profile.findFirst({
-      where: { mobile, id: { not: ownerMembership.profileId } },
-    });
-    if (existingMobile) throw new ConflictException('This mobile number is already registered');
-    const existingEmail = await this.prisma.profile.findFirst({
-      where: { email, id: { not: ownerMembership.profileId } },
-    });
-    if (existingEmail) throw new ConflictException('This email address is already registered');
-
     const fingerprint = params.machineFingerprint?.trim() || null;
     if (license.boundFingerprint && fingerprint && license.boundFingerprint !== fingerprint) {
       throw new ForbiddenException('This license key is hardware-locked to a different computer');
     }
     if (license.boundFingerprint && !fingerprint) {
-      throw new ForbiddenException('This hardware-locked license requires the Desktop app');
+      throw new ForbiddenException('This hardware-locked license requires the D.G.Yard One Desktop app');
     }
 
     const now = new Date();
@@ -291,26 +289,110 @@ export class LicensingService {
       license.billingCycle === 'PERPETUAL'
         ? null
         : new Date(now.getTime() + license.durationDays * 24 * 60 * 60 * 1000);
-    const passwordHash = await bcrypt.hash(params.password, 12);
+    const { privateKeyPem } = await this.getOrInitKeyPair();
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.profile.update({
-        where: { id: ownerMembership.profileId },
-        data: {
-          fullName: params.fullName.trim(),
-          mobile,
+    // Case 1: Unbound fresh customer key (no workspace created yet)
+    if (!license.businessId) {
+      const [existingMobile, existingEmail] = await Promise.all([
+        this.prisma.profile.findUnique({ where: { mobile } }),
+        this.prisma.profile.findUnique({ where: { email } }),
+      ]);
+
+      // If user already owns a workspace under this email, activate key onto their existing workspace
+      if (existingEmail) {
+        const ownerMembership = await this.prisma.businessMember.findFirst({
+          where: { profileId: existingEmail.id, isActive: true, role: { code: 'OWNER' } },
+          include: { business: true },
+        });
+        if (!ownerMembership) {
+          throw new ConflictException('This email is already registered without an owner workspace.');
+        }
+
+        const payload: SignedLicensePayload = {
+          v: 1,
+          licenseId: license.id,
+          licenseKey: license.licenseKey,
+          businessId: ownerMembership.businessId,
+          businessName: ownerMembership.business.name,
+          planTier: license.planTier,
+          billingCycle: license.billingCycle,
+          durationDays: license.durationDays,
+          maxUsers: license.maxUsers,
+          maxDevices: license.maxDevices,
+          machineFingerprint: license.boundFingerprint ?? fingerprint,
+          ...(license.enabledModules.length > 0 ? { enabledModules: license.enabledModules } : {}),
+          issuedAt: now.toISOString(),
+          expiresAt: expiresAt ? expiresAt.toISOString() : null,
+        };
+        const signedToken = signLicensePayload(payload, privateKeyPem);
+
+        await this.prisma.$transaction(async (tx) => {
+          await tx.business.update({
+            where: { id: ownerMembership.businessId },
+            data: {
+              planTier: license.planTier,
+              billingCycle: license.billingCycle,
+              subscriptionStatus: 'ACTIVE',
+              subscriptionStartsAt: now,
+              subscriptionExpiresAt: expiresAt,
+              maxUsers: license.maxUsers,
+              maxDevices: license.maxDevices,
+              enabledModules: license.enabledModules,
+              cloudBackupEnabled: license.planTier !== 'OFFLINE',
+            },
+          });
+          await tx.licenseKey.update({
+            where: { id: license.id },
+            data: {
+              businessId: ownerMembership.businessId,
+              boundProfileId: existingEmail.id,
+              status: 'ACTIVE',
+              activatedAt: now,
+              expiresAt,
+              signedToken,
+            },
+          });
+          if (fingerprint) {
+            await tx.licenseDeviceActivation.upsert({
+              where: {
+                licenseKeyId_machineFingerprint: {
+                  licenseKeyId: license.id,
+                  machineFingerprint: fingerprint,
+                },
+              },
+              update: { isActive: true, lastVerifiedAt: now },
+              create: {
+                licenseKeyId: license.id,
+                businessId: ownerMembership.businessId,
+                machineFingerprint: fingerprint,
+                deviceName: params.deviceName?.trim() || 'Customer Device',
+                platform: params.platform?.trim() || 'web',
+              },
+            });
+          }
+        });
+
+        return {
+          activated: true,
+          businessId: ownerMembership.businessId,
+          businessName: ownerMembership.business.name,
           email,
+          mobile: existingEmail.mobile,
+        };
+      }
+
+      if (existingMobile) {
+        throw new ConflictException('This mobile number is already registered');
+      }
+
+      const passwordHash = await bcrypt.hash(params.password, 12);
+      const created = await this.prisma.$transaction(async (tx) => {
+        const ws = await provisionWorkspaceInTransaction(tx, {
+          businessName: params.companyName.trim(),
+          ownerName: params.fullName.trim(),
+          ownerMobile: mobile,
+          ownerEmail: email,
           passwordHash,
-          isActive: true,
-        },
-      });
-      await tx.business.update({
-        where: { id: license.businessId },
-        data: {
-          name: params.companyName.trim(),
-          legalName: params.companyName.trim(),
-          phone: mobile,
-          email,
           planTier: license.planTier,
           billingCycle: license.billingCycle,
           subscriptionStatus: 'ACTIVE',
@@ -318,6 +400,132 @@ export class LicensingService {
           subscriptionExpiresAt: expiresAt,
           maxUsers: license.maxUsers,
           maxDevices: license.maxDevices,
+          enabledModules: license.enabledModules,
+        });
+
+        const payload: SignedLicensePayload = {
+          v: 1,
+          licenseId: license.id,
+          licenseKey: license.licenseKey,
+          businessId: ws.business.id,
+          businessName: ws.business.name,
+          planTier: license.planTier,
+          billingCycle: license.billingCycle,
+          durationDays: license.durationDays,
+          maxUsers: license.maxUsers,
+          maxDevices: license.maxDevices,
+          machineFingerprint: license.boundFingerprint ?? fingerprint,
+          ...(license.enabledModules.length > 0 ? { enabledModules: license.enabledModules } : {}),
+          issuedAt: now.toISOString(),
+          expiresAt: expiresAt ? expiresAt.toISOString() : null,
+        };
+        const signedToken = signLicensePayload(payload, privateKeyPem);
+
+        await tx.licenseKey.update({
+          where: { id: license.id },
+          data: {
+            businessId: ws.business.id,
+            boundProfileId: ws.profile.id,
+            status: 'ACTIVE',
+            activatedAt: now,
+            expiresAt,
+            signedToken,
+          },
+        });
+
+        if (fingerprint) {
+          await tx.licenseDeviceActivation.create({
+            data: {
+              licenseKeyId: license.id,
+              businessId: ws.business.id,
+              machineFingerprint: fingerprint,
+              deviceName: params.deviceName?.trim() || 'Customer Device',
+              platform: params.platform?.trim() || 'web',
+            },
+          });
+        }
+        return ws;
+      });
+
+      return {
+        activated: true,
+        businessId: created.business.id,
+        businessName: created.business.name,
+        email,
+        mobile,
+      };
+    }
+
+    // Case 2: License already belongs to an existing workspace (renewal / legacy placeholder)
+    const ownerMembership = await this.prisma.businessMember.findFirst({
+      where: { businessId: license.businessId, role: { code: 'OWNER' }, isActive: true },
+      include: { profile: true, business: true },
+    });
+    if (!ownerMembership) {
+      throw new NotFoundException('License activation workspace is missing');
+    }
+
+    const isPlaceholderMobile = ownerMembership.profile.mobile.startsWith('P') && ownerMembership.profile.mobile.length >= 16;
+    if (isPlaceholderMobile) {
+      const existingMobile = await this.prisma.profile.findFirst({
+        where: { mobile, id: { not: ownerMembership.profileId } },
+      });
+      if (existingMobile) throw new ConflictException('This mobile number is already registered');
+    }
+    const existingEmail = await this.prisma.profile.findFirst({
+      where: { email, id: { not: ownerMembership.profileId } },
+    });
+    if (existingEmail) throw new ConflictException('This email address is already registered');
+
+    const passwordHash = await bcrypt.hash(params.password, 12);
+    const targetBusinessName = isPlaceholderMobile
+      ? params.companyName.trim()
+      : ownerMembership.business.name;
+    const payload: SignedLicensePayload = {
+      v: 1,
+      licenseId: license.id,
+      licenseKey: license.licenseKey,
+      businessId: license.businessId,
+      businessName: targetBusinessName,
+      planTier: license.planTier,
+      billingCycle: license.billingCycle,
+      durationDays: license.durationDays,
+      maxUsers: license.maxUsers,
+      maxDevices: license.maxDevices,
+      machineFingerprint: license.boundFingerprint ?? fingerprint,
+      ...(license.enabledModules.length > 0 ? { enabledModules: license.enabledModules } : {}),
+      issuedAt: now.toISOString(),
+      expiresAt: expiresAt ? expiresAt.toISOString() : null,
+    };
+    const signedToken = signLicensePayload(payload, privateKeyPem);
+
+    await this.prisma.$transaction(async (tx) => {
+      if (isPlaceholderMobile) {
+        await tx.profile.update({
+          where: { id: ownerMembership.profileId },
+          data: {
+            fullName: params.fullName.trim(),
+            mobile,
+            email,
+            passwordHash,
+            isActive: true,
+          },
+        });
+      }
+      await tx.business.update({
+        where: { id: license.businessId! },
+        data: {
+          name: targetBusinessName,
+          legalName: targetBusinessName,
+          ...(isPlaceholderMobile ? { phone: mobile, email } : {}),
+          planTier: license.planTier,
+          billingCycle: license.billingCycle,
+          subscriptionStatus: 'ACTIVE',
+          subscriptionStartsAt: now,
+          subscriptionExpiresAt: expiresAt,
+          maxUsers: license.maxUsers,
+          maxDevices: license.maxDevices,
+          enabledModules: license.enabledModules,
           cloudBackupEnabled: license.planTier !== 'OFFLINE',
         },
       });
@@ -328,13 +536,21 @@ export class LicensingService {
           status: 'ACTIVE',
           activatedAt: now,
           expiresAt,
+          signedToken,
         },
       });
       if (fingerprint) {
-        await tx.licenseDeviceActivation.create({
-          data: {
+        await tx.licenseDeviceActivation.upsert({
+          where: {
+            licenseKeyId_machineFingerprint: {
+              licenseKeyId: license.id,
+              machineFingerprint: fingerprint,
+            },
+          },
+          update: { isActive: true, lastVerifiedAt: now },
+          create: {
             licenseKeyId: license.id,
-            businessId: license.businessId,
+            businessId: license.businessId!,
             machineFingerprint: fingerprint,
             deviceName: params.deviceName?.trim() || 'Customer Device',
             platform: params.platform?.trim() || 'web',
@@ -346,9 +562,9 @@ export class LicensingService {
     return {
       activated: true,
       businessId: license.businessId,
-      businessName: params.companyName.trim(),
+      businessName: targetBusinessName,
       email,
-      mobile,
+      mobile: isPlaceholderMobile ? mobile : ownerMembership.profile.mobile,
     };
   }
 
@@ -411,7 +627,7 @@ export class LicensingService {
     }
     if (license.boundFingerprint && !cleanFingerprint) {
       throw new ForbiddenException(
-        'This hardware-locked license must be activated from the CosmoTrack Desktop app.',
+        'This hardware-locked license must be activated from the D.G.Yard One Desktop app.',
       );
     }
 
@@ -421,7 +637,7 @@ export class LicensingService {
       );
       if (otherDevices.length >= license.maxDevices) {
         throw new ForbiddenException(
-          `Maximum device limit (${license.maxDevices}) reached for this license.`,
+          `Maximum device limit (${license.maxDevices}) reached for this license. Surrender an old PC from your License Portal to activate here.`,
         );
       }
     }
@@ -430,14 +646,15 @@ export class LicensingService {
       v: 1,
       licenseId: license.id,
       licenseKey: license.licenseKey,
-      businessId: license.businessId,
-      businessName: license.business.name,
+      businessId: license.businessId!,
+      businessName: license.business?.name || license.customerCompanyName || 'D.G.Yard One',
       planTier: license.planTier,
       billingCycle: license.billingCycle,
       durationDays: license.durationDays,
       maxUsers: license.maxUsers,
       maxDevices: license.maxDevices,
       machineFingerprint: license.boundFingerprint ?? cleanFingerprint,
+      ...(license.enabledModules.length > 0 ? { enabledModules: license.enabledModules } : {}),
       issuedAt: (license.activatedAt ?? now).toISOString(),
       expiresAt: finalExpiresAt ? finalExpiresAt.toISOString() : null,
     };
@@ -470,7 +687,7 @@ export class LicensingService {
           },
           create: {
             licenseKeyId: license.id,
-            businessId: license.businessId,
+            businessId: license.businessId!,
             machineFingerprint: cleanFingerprint,
             deviceName: params.deviceName?.trim() || 'Desktop Workstation',
             platform: params.platform?.trim() || 'desktop',
@@ -479,7 +696,7 @@ export class LicensingService {
       }
 
       await tx.business.update({
-        where: { id: license.businessId },
+        where: { id: license.businessId! },
         data: {
           planTier: license.planTier,
           billingCycle: license.billingCycle,
@@ -488,6 +705,7 @@ export class LicensingService {
           subscriptionExpiresAt: finalExpiresAt,
           maxUsers: license.maxUsers,
           maxDevices: license.maxDevices,
+          enabledModules: license.enabledModules,
           cloudBackupEnabled: license.planTier !== 'OFFLINE',
         },
       });
@@ -531,5 +749,46 @@ export class LicensingService {
       });
     }
     return this.getBusinessLicenseStatus(params.businessId);
+  }
+
+  async deactivateDevice(businessId: string, deviceId: string) {
+    const device = await this.prisma.licenseDeviceActivation.findFirst({
+      where: { id: deviceId, businessId, isActive: true },
+      include: { licenseKey: true },
+    });
+    if (!device) throw new NotFoundException('Active device activation not found');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.licenseDeviceActivation.update({
+        where: { id: device.id },
+        data: { isActive: false },
+      });
+      if (device.licenseKey.boundFingerprint === device.machineFingerprint) {
+        await tx.licenseKey.update({
+          where: { id: device.licenseKeyId },
+          data: { boundFingerprint: null },
+        });
+      }
+    });
+
+    return { unbound: true, machineFingerprint: device.machineFingerprint };
+  }
+
+  async listCustomerOrders(businessId: string) {
+    const [business, keys] = await Promise.all([
+      this.prisma.business.findUnique({ where: { id: businessId }, select: { email: true } }),
+      this.prisma.licenseKey.findMany({ where: { businessId }, select: { id: true } }),
+    ]);
+    const keyIds = keys.map((k) => k.id);
+    const orFilters: Array<Record<string, unknown>> = [];
+    if (keyIds.length > 0) orFilters.push({ licenseKeyId: { in: keyIds } });
+    if (business?.email) orFilters.push({ customerEmail: business.email.toLowerCase() });
+    if (orFilters.length === 0) return [];
+
+    return this.prisma.storefrontOrder.findMany({
+      where: { OR: orFilters },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
   }
 }

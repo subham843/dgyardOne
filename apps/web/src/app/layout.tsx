@@ -6,9 +6,9 @@ import { MotionRootProvider } from '@/components/motion-primitives';
 import { AuthProvider } from '@/lib/auth-context';
 
 export const metadata: Metadata = {
-  title: 'D.G.Yard One — Universal Business ERP',
+  title: 'D.G.Yard One — Good business runs in order',
   description:
-    'D.G.Yard One — Unified Business Billing, Inventory, Accounting, GST Compliance & Field Operations',
+    'Billing, stock, accounts and team operations in one dependable workspace for growing Indian businesses.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [

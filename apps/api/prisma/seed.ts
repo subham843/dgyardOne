@@ -47,7 +47,7 @@ async function main() {
     business = await prisma.business.create({
       data: {
         name: businessName,
-        tagline: 'Digital Secure Smart Living',
+        tagline: 'D.G.Yard One Business Workspace',
         phone: ownerMobile,
         email: ownerEmail,
         photoRetentionDays: 45,
@@ -192,12 +192,13 @@ async function main() {
   const passwordHash = await bcrypt.hash(ownerPassword, 12);
   const ownerProfile = await prisma.profile.upsert({
     where: { mobile: ownerMobile },
-    update: {},
+    update: { isPlatformAdmin: true },
     create: {
       fullName: ownerName,
       mobile: ownerMobile,
       email: ownerEmail,
       passwordHash,
+      isPlatformAdmin: true,
       isActive: true,
     },
   });

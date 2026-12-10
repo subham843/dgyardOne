@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -69,6 +70,22 @@ export class StaffService {
       locationConsent?: boolean;
     },
   ) {
+    const [business, activeMembers] = await Promise.all([
+      this.prisma.business.findUnique({
+        where: { id: businessId },
+        select: { maxUsers: true, name: true },
+      }),
+      this.prisma.businessMember.count({
+        where: { businessId, isActive: true },
+      }),
+    ]);
+    if (!business) throw new NotFoundException('Business not found');
+    if (activeMembers >= business.maxUsers) {
+      throw new ForbiddenException(
+        `User seat limit (${business.maxUsers} users) reached for your current D.G.Yard One plan. Upgrade your license to add more staff.`,
+      );
+    }
+
     const role = await this.prisma.role.findUnique({
       where: { businessId_code: { businessId, code: input.roleCode } },
     });
@@ -212,7 +229,23 @@ export class StaffService {
 
     let roleId = member.roleId;
     if (input.roleCode) {
-      const role = await this.prisma.role.findUnique({
+      const [business, activeMembers] = await Promise.all([
+      this.prisma.business.findUnique({
+        where: { id: businessId },
+        select: { maxUsers: true, name: true },
+      }),
+      this.prisma.businessMember.count({
+        where: { businessId, isActive: true },
+      }),
+    ]);
+    if (!business) throw new NotFoundException('Business not found');
+    if (activeMembers >= business.maxUsers) {
+      throw new ForbiddenException(
+        `User seat limit (${business.maxUsers} users) reached for your current D.G.Yard One plan. Upgrade your license to add more staff.`,
+      );
+    }
+
+    const role = await this.prisma.role.findUnique({
         where: { businessId_code: { businessId, code: input.roleCode } },
       });
       if (!role) throw new BadRequestException('Invalid roleCode');

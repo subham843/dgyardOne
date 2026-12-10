@@ -99,6 +99,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       billingCycle: member.business.billingCycle,
       status: member.business.subscriptionStatus,
       expiresAt: member.business.subscriptionExpiresAt,
+      enabledModules: member.business.enabledModules,
     });
 
     return {
