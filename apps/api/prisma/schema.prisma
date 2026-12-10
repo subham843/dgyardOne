@@ -184,6 +184,7 @@ model Business {
   bankAccounts       BankAccount[]
   fiscalYears        FiscalYear[]
   notifications      Notification[]
+  notificationMedia  NotificationMedia[]
   pushTokens         DevicePushToken[]
   attachments        Attachment[]
   documentSequences  DocumentSequence[]
@@ -1487,6 +1488,7 @@ model Notification {
   title        String
   body         String
   targetScreen String?   @map("target_screen")
+  imageUrl     String?   @map("image_url")
   readAt       DateTime? @map("read_at")
   createdAt    DateTime  @default(now()) @map("created_at")
 
@@ -1495,6 +1497,20 @@ model Notification {
 
   @@index([businessId, memberId, readAt])
   @@map("notifications")
+}
+
+model NotificationMedia {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  mimeType   String   @map("mime_type")
+  dataBytes  Bytes    @map("data_bytes")
+  sizeBytes  Int      @map("size_bytes")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+  @@map("notification_media")
 }
 
 model DevicePushToken {

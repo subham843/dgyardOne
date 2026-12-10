@@ -180,6 +180,7 @@ export default function App() {
             eventType: string;
             title: string;
             body: string;
+            imageUrl?: string | null;
             targetScreen?: string | null;
             readAt: string | null;
             createdAt: string;
@@ -220,6 +221,7 @@ export default function App() {
               notificationId: alert.id,
               title: alert.title,
               body: alert.body,
+              imageUrl: alert.imageUrl ?? null,
               eventType: alert.eventType,
               targetScreen: alert.targetScreen ?? null,
             });

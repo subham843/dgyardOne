@@ -15,6 +15,7 @@ export interface NotificationPayload {
   eventType: string;
   title: string;
   body: string;
+  imageUrl?: string | null;
   targetScreen?: string | null;
 }
 
@@ -34,6 +35,7 @@ export class NotificationsService {
         eventType: params.eventType,
         title: params.title,
         body: params.body,
+        imageUrl: params.imageUrl ?? null,
         targetScreen: params.targetScreen ?? null,
       },
     });
@@ -50,6 +52,7 @@ export class NotificationsService {
             notificationId: created.id,
             title: params.title,
             body: params.body,
+            imageUrl: params.imageUrl ?? null,
             eventType: params.eventType,
             targetScreen: params.targetScreen ?? null,
           },
@@ -68,6 +71,7 @@ export class NotificationsService {
     eventType: string;
     title: string;
     body: string;
+    imageUrl?: string | null;
     targetScreen?: string | null;
     excludeMemberId?: string | null;
   }) {
@@ -92,6 +96,7 @@ export class NotificationsService {
         eventType: params.eventType,
         title: params.title,
         body: params.body,
+        imageUrl: params.imageUrl ?? null,
         targetScreen: params.targetScreen ?? null,
       }));
       const notificationIdByMember = Object.fromEntries(
@@ -106,6 +111,7 @@ export class NotificationsService {
         notificationIdByMember,
         title: params.title,
         body: params.body,
+        imageUrl: params.imageUrl ?? null,
         eventType: params.eventType,
         targetScreen: params.targetScreen ?? null,
       });
@@ -117,6 +123,56 @@ export class NotificationsService {
     }
   }
 
+  async saveNotificationMedia(businessId: string, dataUrl: string) {
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(
+      dataUrl.trim(),
+    );
+    if (!match) {
+      throw new BadRequestException(
+        'Upload a valid JPG, PNG, or WebP image file (base64 data URI).',
+      );
+    }
+
+    const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length === 0 || buffer.length > 1024 * 1024) {
+      throw new BadRequestException(
+        'Notification image must be under 1 MB (recommended 1024x512 JPG/PNG).',
+      );
+    }
+
+    return this.prisma.notificationMedia.create({
+      data: {
+        businessId,
+        mimeType,
+        dataBytes: buffer,
+        sizeBytes: buffer.length,
+      },
+      select: {
+        id: true,
+        mimeType: true,
+        sizeBytes: true,
+      },
+    });
+  }
+
+  async getPublicNotificationMedia(id: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      throw new NotFoundException('Notification media not found');
+    }
+    const row = await this.prisma.notificationMedia.findUnique({
+      where: { id },
+      select: { mimeType: true, dataBytes: true },
+    });
+    if (!row) {
+      throw new NotFoundException('Notification media not found');
+    }
+    return {
+      mimeType: row.mimeType,
+      dataBytes: Buffer.from(row.dataBytes),
+    };
+  }
+
   async sendCustomNotification(params: {
     businessId: string;
     audience: 'ALL' | 'ROLES' | 'MEMBERS';
@@ -124,6 +180,7 @@ export class NotificationsService {
     memberIds?: string[];
     title: string;
     body: string;
+    imageUrl?: string | null;
     targetScreen?: string | null;
   }) {
     let recipientIds: string[] = [];
@@ -169,6 +226,7 @@ export class NotificationsService {
 
     const cleanTitle = params.title.trim();
     const cleanBody = params.body.trim();
+    const cleanImageUrl = params.imageUrl?.trim() || null;
     const cleanTarget = params.targetScreen || null;
 
     const notificationRows = uniqueIds.map((memberId) => ({
@@ -178,6 +236,7 @@ export class NotificationsService {
       eventType: 'CUSTOM_ANNOUNCEMENT',
       title: cleanTitle,
       body: cleanBody,
+      imageUrl: cleanImageUrl,
       targetScreen: cleanTarget,
     }));
     const notificationIdByMember = Object.fromEntries(
@@ -192,6 +251,7 @@ export class NotificationsService {
       notificationIdByMember,
       title: cleanTitle,
       body: cleanBody,
+      imageUrl: cleanImageUrl,
       eventType: 'CUSTOM_ANNOUNCEMENT',
       targetScreen: cleanTarget,
     });
@@ -346,6 +406,7 @@ export class NotificationsService {
     payload: {
       title: string;
       body: string;
+      imageUrl?: string | null;
       eventType: string;
       targetScreen: string | null;
     },
@@ -367,8 +428,10 @@ export class NotificationsService {
             channelId: 'dgyard_alerts',
             title: payload.title,
             body: payload.body,
+            ...(payload.imageUrl ? { richContent: { image: payload.imageUrl } } : {}),
             data: {
               notificationId: target.notificationId ?? null,
+              imageUrl: payload.imageUrl ?? null,
               eventType: payload.eventType,
               targetScreen: payload.targetScreen ?? 'notifications',
             },
@@ -407,6 +470,7 @@ export class NotificationsService {
     payload: {
       title: string;
       body: string;
+      imageUrl?: string | null;
       eventType: string;
       targetScreen: string | null;
     },
@@ -435,9 +499,11 @@ export class NotificationsService {
                   notification: {
                     title: payload.title,
                     body: payload.body,
+                    ...(payload.imageUrl ? { image: payload.imageUrl } : {}),
                   },
                   data: {
                     notificationId: target.notificationId ?? '',
+                    imageUrl: payload.imageUrl ?? '',
                     eventType: payload.eventType,
                     targetScreen: payload.targetScreen ?? 'notifications',
                   },
@@ -448,6 +514,7 @@ export class NotificationsService {
                       icon: 'notification_icon',
                       color: '#4F46E5',
                       sound: 'default',
+                      ...(payload.imageUrl ? { image: payload.imageUrl } : {}),
                       ...(target.notificationId ? { tag: target.notificationId } : {}),
                     },
                   },
@@ -485,6 +552,7 @@ export class NotificationsService {
       notificationIdByMember?: Record<string, string>;
       title: string;
       body: string;
+      imageUrl?: string | null;
       eventType: string;
       targetScreen: string | null;
     },

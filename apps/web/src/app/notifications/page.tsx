@@ -8,7 +8,7 @@ import {
   USER_ROLES,
   type UserRoleCode,
 } from '@dgyard/shared';
-import { Bell, Send, Users } from 'lucide-react';
+import { Bell, ImagePlus, Link2, Send, Trash2, Users } from 'lucide-react';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -18,9 +18,49 @@ interface NotificationRow {
   eventType: string;
   title: string;
   body: string;
+  imageUrl?: string | null;
   targetScreen?: string | null;
   readAt: string | null;
   createdAt: string;
+}
+
+async function compressNotificationImageFile(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+
+  // If already <= 850 KB and JPG/PNG/WebP, return directly; otherwise resize cleanly via canvas
+  if (
+    file.size <= 850 * 1024 &&
+    /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(dataUrl)
+  ) {
+    return dataUrl;
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Unsupported or corrupt image file'));
+    el.src = dataUrl;
+  });
+
+  const maxWidth = 1024;
+  const maxHeight = 640;
+  const ratio = Math.min(1, maxWidth / Math.max(1, img.width), maxHeight / Math.max(1, img.height));
+  const w = Math.max(1, Math.round(img.width * ratio));
+  const h = Math.max(1, Math.round(img.height * ratio));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return dataUrl;
+  ctx.drawImage(img, 0, 0, w, h);
+
+  return canvas.toDataURL('image/jpeg', 0.84);
 }
 
 interface StaffMemberOption {
@@ -60,6 +100,8 @@ export default function NotificationsPage() {
   const [staffSearch, setStaffSearch] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [targetScreen, setTargetScreen] = useState('');
   const [sending, setSending] = useState(false);
   const [sendSuccess, setSendSuccess] = useState<string | null>(null);
@@ -93,12 +135,40 @@ export default function NotificationsPage() {
     await load();
   }
 
+  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+      setError('Sirf JPG, PNG ya WebP image file upload karein.');
+      return;
+    }
+    setError(null);
+    setUploadingImage(true);
+    try {
+      const compressedDataUrl = await compressNotificationImageFile(file);
+      const uploaded = await apiFetch<{ url: string }>('/notifications/upload-image', {
+        method: 'POST',
+        body: JSON.stringify({ dataUrl: compressedDataUrl }),
+      });
+      setImageUrl(uploaded.url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Image upload failed');
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
   async function handleSendCustom(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSendSuccess(null);
     if (!title.trim() || !body.trim()) {
       setError('Enter both notification title and message.');
+      return;
+    }
+    if (imageUrl.trim() && !/^https?:\/\//i.test(imageUrl.trim())) {
+      setError('Notification Image URL must start with https:// or http://');
       return;
     }
     if (audience === 'MEMBERS' && selectedMembers.length === 0) {
@@ -119,12 +189,14 @@ export default function NotificationsPage() {
           roleCodes: audience === 'ROLES' ? selectedRoles : undefined,
           title: title.trim(),
           body: body.trim(),
+          imageUrl: imageUrl.trim() || null,
           targetScreen: targetScreen || null,
         }),
       });
       setSendSuccess(`Notification & Push sent to ${res.sentCount} team member(s).`);
       setTitle('');
       setBody('');
+      setImageUrl('');
       setTargetScreen('');
       setComposerOpen(false);
       await load();
@@ -341,6 +413,73 @@ export default function NotificationsPage() {
             />
           </div>
 
+          {/* Rich Notification Image Upload / URL + Instructions */}
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <label className="block text-xs font-bold text-slate-800">
+              Notification Image / Banner (Optional — Mobile Notification me Photo Dikhegi)
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
+                <ImagePlus className="h-3.5 w-3.5" />
+                <span>{uploadingImage ? 'Uploading...' : 'Upload Photo'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={uploadingImage}
+                  onChange={(e) => void handleImageUpload(e)}
+                  className="hidden"
+                />
+              </label>
+
+              <div className="relative flex-1">
+                <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="url"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  placeholder="Ya direct public https:// image link paste karein (.jpg / .png / .webp)"
+                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs"
+                />
+              </div>
+
+              {imageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setImageUrl('')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove
+                </button>
+              )}
+            </div>
+
+            {imageUrl && (
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white p-2">
+                <img
+                  src={imageUrl}
+                  alt="Notification banner preview"
+                  className="max-h-40 w-full rounded-lg object-cover"
+                />
+              </div>
+            )}
+
+            <div className="rounded-lg border border-indigo-100 bg-white/90 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+              <div className="font-bold text-slate-800">Image Upload &amp; Link Instructions:</div>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                <li>
+                  <strong>Recommended Size:</strong> <strong>1024 × 512 px</strong> (ya <strong>800 × 400 px</strong>, <strong>2:1</strong> wide banner ratio) — kam se kam 300px wide rakhein taaki mobile notification me image kate nahi.
+                </li>
+                <li>
+                  <strong>Format &amp; Max Limit:</strong> Sirf <strong>JPG, PNG ya WebP</strong> format aur max <strong>1 MB</strong> file size (Android FCM limit). Badi photo upload karne par system automatic resize/compress kar deta hai.
+                </li>
+                <li>
+                  <strong>Kaisa Link Daalna Hai:</strong> Direct <strong>public <code className="rounded bg-slate-100 px-1">https://</code> image link</strong> daalein jo seedha photo open kare (jaise <code className="rounded bg-slate-100 px-1">https://.../offer.jpg</code>). Google Drive/WhatsApp page link ya <code className="rounded bg-slate-100 px-1">http://localhost</code> phone notification me show nahi hota — Upload Photo button se automatic valid HTTPS link ban jata hai.
+                </li>
+              </ul>
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -374,9 +513,18 @@ export default function NotificationsPage() {
                 n.readAt ? 'border-slate-200 bg-white' : 'border-blue-200 bg-blue-50/50'
               }`}
             >
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold text-slate-900">{n.title}</div>
                 <div className="text-xs text-slate-600">{n.body}</div>
+                {n.imageUrl && (
+                  <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white max-w-sm">
+                    <img
+                      src={n.imageUrl}
+                      alt={n.title}
+                      className="max-h-40 w-full object-cover"
+                    />
+                  </div>
+                )}
                 <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-400">
                   <span>{new Date(n.createdAt).toLocaleString('en-IN')}</span>
                   {n.targetScreen && ROUTE_MAP[n.targetScreen] && (

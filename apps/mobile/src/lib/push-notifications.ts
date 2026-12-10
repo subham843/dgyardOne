@@ -162,6 +162,7 @@ export async function presentLocalAlertNotification(params: {
   notificationId?: string | null;
   title: string;
   body: string;
+  imageUrl?: string | null;
   eventType?: string;
   targetScreen?: string | null;
 }) {
@@ -172,8 +173,20 @@ export async function presentLocalAlertNotification(params: {
       content: {
         title: params.title,
         body: params.body,
+        ...(params.imageUrl
+          ? {
+              attachments: [
+                {
+                  identifier: params.notificationId || 'alert-img',
+                  url: params.imageUrl,
+                  type: 'image',
+                },
+              ],
+            }
+          : {}),
         data: {
           notificationId: params.notificationId ?? null,
+          imageUrl: params.imageUrl ?? null,
           eventType: params.eventType ?? 'SYSTEM_ALERT',
           targetScreen: params.targetScreen ?? 'notifications',
         },

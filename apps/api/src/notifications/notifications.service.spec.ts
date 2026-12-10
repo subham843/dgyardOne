@@ -183,4 +183,102 @@ describe('NotificationsService & Attendance checkout alerts', () => {
       'SELF_CHECK_OUT_CONFIRMED',
     );
   });
+
+  it('includes rich imageUrl in FCM v1 notification payloads and saves media bytes', async () => {
+    const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
+    const prevEnv = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+      project_id: 'cosmotrack-test',
+      client_email: 'fcm@cosmotrack-test.iam.gserviceaccount.com',
+      private_key: privatePem,
+    });
+
+    const fcmPayloads: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('oauth2.googleapis.com/token')) {
+        return new Response(JSON.stringify({ access_token: 'mock-oauth-token', expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('fcm.googleapis.com') && typeof init?.body === 'string') {
+        fcmPayloads.push(init.body);
+        return new Response(JSON.stringify({ name: 'projects/cosmotrack-test/messages/2' }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const createdMedia: Array<{ mimeType: string; sizeBytes: number }> = [];
+      const createdRows: Array<Record<string, unknown>> = [];
+      const prismaStub = {
+        notificationMedia: {
+          create: async (args: { data: { mimeType: string; sizeBytes: number } }) => {
+            createdMedia.push({ mimeType: args.data.mimeType, sizeBytes: args.data.sizeBytes });
+            return { id: '11111111-1111-1111-1111-111111111111', ...args.data };
+          },
+        },
+        businessMember: {
+          findMany: async () => [{ id: 'staff-9' }],
+        },
+        notification: {
+          createMany: async (args: { data: Array<Record<string, unknown>> }) => {
+            createdRows.push(...args.data);
+            return { count: args.data.length };
+          },
+        },
+        devicePushToken: {
+          findMany: async () => [{ token: 'fcm-rich-img-token', memberId: 'staff-9' }],
+          updateMany: async () => ({ count: 0 }),
+        },
+      } as never;
+
+      const svc = new NotificationsService(prismaStub);
+      const savedMedia = await svc.saveNotificationMedia(
+        'biz-1',
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+      assert.equal(savedMedia.mimeType, 'image/png');
+      assert.ok(savedMedia.sizeBytes > 0);
+      assert.equal(createdMedia.length, 1);
+
+      const bannerUrl = `https://dgyard-one-api.onrender.com/api/v1/notifications/media/${savedMedia.id}`;
+      await svc.sendCustomNotification({
+        businessId: 'biz-1',
+        audience: 'ALL',
+        title: 'New Festive Scheme',
+        body: 'Flat 10% extra margin on serum orders today!',
+        imageUrl: bannerUrl,
+        targetScreen: 'orders',
+      });
+
+      await new Promise((r) => setTimeout(r, 25));
+
+      assert.equal(createdRows.length, 1);
+      assert.equal(createdRows[0].imageUrl, bannerUrl);
+      assert.equal(fcmPayloads.length, 1);
+      const parsed = JSON.parse(fcmPayloads[0]) as {
+        message?: {
+          notification?: { image?: string };
+          android?: { notification?: { image?: string } };
+          data?: { imageUrl?: string };
+        };
+      };
+      assert.equal(parsed.message?.notification?.image, bannerUrl);
+      assert.equal(parsed.message?.android?.notification?.image, bannerUrl);
+      assert.equal(parsed.message?.data?.imageUrl, bannerUrl);
+    } finally {
+      globalThis.fetch = origFetch;
+      if (prevEnv === undefined) {
+        delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+      } else {
+        process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevEnv;
+      }
+    }
+  });
 });

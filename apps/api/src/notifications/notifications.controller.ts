@@ -6,8 +6,11 @@ import {
   Param,
   Patch,
   Post,
+  Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { hasAnyPermission, PERMISSIONS, USER_ROLES } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
@@ -33,6 +36,17 @@ const sendCustomNotificationSchema = z.object({
   memberIds: z.array(z.string().uuid()).optional(),
   title: z.string().min(2).max(120),
   body: z.string().min(2).max(500),
+  imageUrl: z
+    .string()
+    .trim()
+    .url('Enter a valid https:// or http:// image link')
+    .max(1500)
+    .refine((val) => /^https?:\/\//i.test(val), {
+      message: 'Image URL must start with https:// or http://',
+    })
+    .nullable()
+    .optional()
+    .or(z.literal('')),
   targetScreen: z
     .enum([
       'home',
@@ -51,6 +65,40 @@ const sendCustomNotificationSchema = z.object({
     .optional(),
 });
 
+const uploadNotificationImageSchema = z.object({
+  dataUrl: z.string().min(30).max(2_000_000),
+});
+
+function resolvePublicOrigin(req: Request): string {
+  const configured =
+    process.env.PUBLIC_API_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, '');
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+    .split(',')[0]
+    .trim();
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:4000')
+    .split(',')[0]
+    .trim();
+  return `${forwardedProto}://${host}`;
+}
+
+@Controller('notifications/media')
+export class NotificationMediaController {
+  constructor(private readonly notificationsService: NotificationsService) {}
+
+  @Get(':id')
+  async serveMedia(@Param('id') id: string, @Res() res: Response) {
+    const media = await this.notificationsService.getPublicNotificationMedia(id);
+    res.setHeader('Content-Type', media.mimeType);
+    res.setHeader('Content-Length', String(media.dataBytes.length));
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.send(media.dataBytes);
+  }
+}
+
 @Controller('notifications')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class NotificationsController {
@@ -60,6 +108,36 @@ export class NotificationsController {
   @RequirePermissions(PERMISSIONS.NOTIFICATIONS_VIEW)
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationsService.listForUser(user.businessId, user.memberId);
+  }
+
+  @Post('upload-image')
+  async uploadImage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+    @Body(new ZodValidationPipe(uploadNotificationImageSchema))
+    body: z.infer<typeof uploadNotificationImageSchema>,
+  ) {
+    if (
+      !hasAnyPermission(user.permissions, [
+        PERMISSIONS.SETTINGS_MANAGE,
+        PERMISSIONS.STAFF_MANAGE,
+        PERMISSIONS.ORDERS_APPROVE,
+      ])
+    ) {
+      throw new ForbiddenException('Only Owner or Managers can upload notification images');
+    }
+
+    const saved = await this.notificationsService.saveNotificationMedia(
+      user.businessId,
+      body.dataUrl,
+    );
+    const origin = resolvePublicOrigin(req);
+    return {
+      id: saved.id,
+      mimeType: saved.mimeType,
+      sizeBytes: saved.sizeBytes,
+      url: `${origin}/api/v1/notifications/media/${saved.id}`,
+    };
   }
 
   @Post('send')
@@ -85,6 +163,7 @@ export class NotificationsController {
       memberIds: body.memberIds,
       title: body.title,
       body: body.body,
+      imageUrl: body.imageUrl ? body.imageUrl.trim() : null,
       targetScreen: body.targetScreen ?? null,
     });
   }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -19,6 +20,7 @@ interface NotificationRow {
   eventType: string;
   title: string;
   body: string;
+  imageUrl?: string | null;
   targetScreen?: string | null;
   readAt: string | null;
   createdAt: string;
@@ -117,6 +119,13 @@ export function NotificationsScreen({
                 <StatusPill label={isRead ? 'READ' : 'NEW'} tone={isRead ? 'slate' : 'indigo'} />
               </View>
               <Text style={styles.msg}>{n.body}</Text>
+              {n.imageUrl ? (
+                <Image
+                  source={{ uri: n.imageUrl }}
+                  style={styles.bannerImg}
+                  resizeMode="cover"
+                />
+              ) : null}
               <View style={styles.rowBetween}>
                 <Text style={styles.date}>{formatShortDate(n.createdAt)}</Text>
                 {n.targetScreen ? (
@@ -144,6 +153,16 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   title: { fontSize: 14, fontWeight: '700', color: COLORS.text, flex: 1 },
   msg: { fontSize: 12, color: COLORS.textSecondary, marginTop: 4, lineHeight: 17 },
+  bannerImg: {
+    width: '100%',
+    aspectRatio: 2,
+    borderRadius: 12,
+    marginTop: 8,
+    marginBottom: 4,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
   date: { fontSize: 10, color: COLORS.muted, marginTop: 6 },
   openLink: { fontSize: 11, fontWeight: '700', color: COLORS.primary, marginTop: 6 },
 });
