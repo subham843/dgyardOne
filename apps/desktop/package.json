@@ -1,6 +1,6 @@
 {
   "name": "@dgyard/desktop",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "CosmoTrack ERP (Power By D.G.Yard) - Offline-First Windows Desktop Application",
   "author": "D.G.Yard",
@@ -27,6 +27,10 @@
       "main.js",
       "preload.js",
       "local-store.js",
+      "license-store.js",
+      "desktop-config.js",
+      "backup-crypto.js",
+      "LICENSE.txt",
       "icon.png",
       "icon.ico",
       "web-dist/**/*"

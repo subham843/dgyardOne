@@ -87,6 +87,11 @@ class DesktopLicenseStore {
     this.nowFn = options.nowFn || (() => Date.now());
   }
 
+  setDataDir(nextDir) {
+    this.filePath = path.join(nextDir, 'dgyard-license.json');
+    return this.filePath;
+  }
+
   signRecord(record) {
     const body = JSON.stringify({
       publicKeyPem: record.publicKeyPem || null,

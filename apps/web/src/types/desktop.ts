@@ -72,6 +72,65 @@ export interface DgyardDesktopBridge {
     ) => Promise<{ ok: boolean; error?: string; status?: DesktopLicenseStatus }>;
     clear: () => Promise<{ ok: boolean }>;
   };
+  dataCenter?: {
+    getInfo: () => Promise<DesktopDataCenterInfo>;
+    browseDataPath: () => Promise<DesktopDataCenterInfo & { ok: boolean; canceled?: boolean }>;
+    openDataFolder: () => Promise<{ ok: boolean; dataDir: string }>;
+    saveEncryptedBackup: (
+      payload: unknown,
+      password?: string,
+      businessName?: string,
+    ) => Promise<{
+      ok: boolean;
+      canceled?: boolean;
+      filePath?: string;
+      sizeBytes?: number;
+      backups?: DesktopLocalBackupEntry[];
+    }>;
+    saveQuickBackup: (
+      payload: unknown,
+      password?: string,
+      businessName?: string,
+    ) => Promise<{
+      ok: boolean;
+      filePath?: string;
+      sizeBytes?: number;
+      backups?: DesktopLocalBackupEntry[];
+    }>;
+    pickAndDecryptBackup: (password?: string) => Promise<{
+      ok: boolean;
+      canceled?: boolean;
+      needPassword?: boolean;
+      error?: string;
+      filePath?: string;
+      backup?: Record<string, unknown>;
+    }>;
+    readBackupFile: (
+      filePath: string,
+      password?: string,
+    ) => Promise<{
+      ok: boolean;
+      needPassword?: boolean;
+      error?: string;
+      filePath?: string;
+      backup?: Record<string, unknown>;
+    }>;
+  };
+}
+
+export interface DesktopLocalBackupEntry {
+  name: string;
+  filePath: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export interface DesktopDataCenterInfo {
+  dataDir: string;
+  backupsDir: string;
+  dbFilePath: string;
+  licenseFilePath: string;
+  backups: DesktopLocalBackupEntry[];
 }
 
 declare global {

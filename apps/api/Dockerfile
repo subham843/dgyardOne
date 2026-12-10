@@ -17,6 +17,7 @@ RUN npm --workspace=@dgyard/api run build
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+ENV PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1
 
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/shared/package.json ./packages/shared/

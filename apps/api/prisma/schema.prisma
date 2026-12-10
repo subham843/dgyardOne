@@ -229,10 +229,11 @@ model Business {
   syncEvents         SyncEvent[]
   appSettings        AppSetting[]
   companyHolidays    CompanyHoliday[]
-  payrollRuns        PayrollRun[]
-  payslips           StaffPayslip[]
-  licenseKeys        LicenseKey[]
-  deviceActivations  LicenseDeviceActivation[]
+  payrollRuns          PayrollRun[]
+  payslips             StaffPayslip[]
+  licenseKeys          LicenseKey[]
+  deviceActivations    LicenseDeviceActivation[]
+  cloudBackupSnapshots CloudBackupSnapshot[]
 
   @@map("businesses")
 }
@@ -1755,4 +1756,21 @@ model LicenseDeviceActivation {
   @@unique([licenseKeyId, machineFingerprint])
   @@index([businessId, isActive])
   @@map("license_device_activations")
+}
+
+model CloudBackupSnapshot {
+  id                String   @id @default(uuid()) @db.Uuid
+  businessId        String   @map("business_id") @db.Uuid
+  label             String
+  note              String?
+  sizeBytes         Int      @map("size_bytes")
+  recordSummary     Json     @map("record_summary")
+  compressedPayload Bytes    @map("compressed_payload")
+  createdByMemberId String?  @map("created_by_member_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+  @@map("cloud_backup_snapshots")
 }

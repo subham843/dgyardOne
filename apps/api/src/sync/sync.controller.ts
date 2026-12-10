@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -32,8 +32,20 @@ const pushSyncSchema = z.object({
 export class SyncController {
   constructor(private readonly syncService: SyncService) {}
 
+  private assertCloudSyncAllowed(user: AuthenticatedUser) {
+    if (user.subscription && !user.subscription.cloudAllowed && !user.isPlatformAdmin) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'CLOUD_PLAN_REQUIRED',
+        message:
+          'Cloud Sync is disabled on the Offline Desktop plan. Upgrade to a Cloud or Hybrid license to sync across Web and Mobile.',
+      });
+    }
+  }
+
   @Get('pull')
   pull(@CurrentUser() user: AuthenticatedUser, @Query('since') since?: string) {
+    this.assertCloudSyncAllowed(user);
     return this.syncService.pull(user, since);
   }
 
@@ -42,11 +54,13 @@ export class SyncController {
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(pushSyncSchema)) body: z.infer<typeof pushSyncSchema>,
   ) {
+    this.assertCloudSyncAllowed(user);
     return this.syncService.push(user, body.events);
   }
 
   @Get('status')
   status(@CurrentUser() user: AuthenticatedUser) {
+    this.assertCloudSyncAllowed(user);
     return this.syncService.getStatus(user);
   }
 }

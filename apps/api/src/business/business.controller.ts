@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { PERMISSIONS } from '@dgyard/shared';
 import { AllowExpiredSubscription } from '../common/decorators/allow-expired-subscription.decorator';
@@ -50,8 +50,19 @@ const createGodownSchema = z.object({
 });
 
 const restoreBackupSchema = z.object({
-  mode: z.enum(['PREVIEW', 'MERGE']),
-  backup: z.record(z.string(), z.unknown()),
+  mode: z.enum(['PREVIEW', 'MERGE', 'FULL_RESTORE']),
+  backup: z.record(z.string(), z.unknown()).optional(),
+  encryptedText: z.string().optional(),
+  password: z.string().max(120).optional(),
+});
+
+const createCloudBackupSchema = z.object({
+  label: z.string().max(120).optional(),
+  note: z.string().max(300).optional(),
+});
+
+const restoreCloudBackupSchema = z.object({
+  mode: z.enum(['PREVIEW', 'MERGE', 'FULL_RESTORE']),
 });
 
 const appReleaseSchema = z.object({
@@ -69,6 +80,7 @@ export class BusinessController {
   constructor(private readonly businessService: BusinessService) {}
 
   @Get('preferences')
+  @AllowExpiredSubscription()
   getPreferences(@CurrentUser() user: AuthenticatedUser) {
     return this.businessService.getPreferences(user.businessId);
   }
@@ -114,6 +126,61 @@ export class BusinessController {
   @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
   exportBackup(@CurrentUser() user: AuthenticatedUser) {
     return this.businessService.exportBackup(user.businessId, user.memberId);
+  }
+
+  @Get('backup/encrypted')
+  @AllowExpiredSubscription()
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  exportEncryptedBackup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('password') password?: string,
+  ) {
+    return this.businessService.exportEncryptedBackup(user.businessId, user.memberId, password);
+  }
+
+  @Get('backup/cloud')
+  @RequirePermissions(PERMISSIONS.SETTINGS_VIEW)
+  listCloudBackups(@CurrentUser() user: AuthenticatedUser) {
+    return this.businessService.listCloudBackups(user.businessId);
+  }
+
+  @Post('backup/cloud')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  createCloudBackup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createCloudBackupSchema))
+    body: z.infer<typeof createCloudBackupSchema>,
+  ) {
+    return this.businessService.createCloudBackup(user.businessId, user.memberId, body);
+  }
+
+  @Get('backup/cloud/:id')
+  @AllowExpiredSubscription()
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  downloadCloudBackup(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.businessService.getCloudBackupPayload(user.businessId, id);
+  }
+
+  @Post('backup/cloud/:id/restore')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  restoreCloudBackup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(restoreCloudBackupSchema))
+    body: z.infer<typeof restoreCloudBackupSchema>,
+  ) {
+    return this.businessService.restoreCloudBackup(
+      user.businessId,
+      user.memberId,
+      id,
+      body.mode,
+    );
+  }
+
+  @Delete('backup/cloud/:id')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  deleteCloudBackup(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.businessService.deleteCloudBackup(user.businessId, id);
   }
 
   @Get('app-release')

@@ -1,9 +1,11 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { app, BrowserWindow, Menu, session, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, session, shell, ipcMain } = require('electron');
 const { DesktopLocalStore } = require('./local-store');
 const { DesktopLicenseStore } = require('./license-store');
+const { DesktopDataConfig } = require('./desktop-config');
+const { encryptCosmoBackup, decryptCosmoBackup } = require('./backup-crypto');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -136,8 +138,30 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
-    const localStore = new DesktopLocalStore(app.getPath('userData'));
-    const licenseStore = new DesktopLicenseStore(app.getPath('userData'));
+    const dataConfig = new DesktopDataConfig(app.getPath('userData'), app.getPath('documents'));
+    const initialPaths = dataConfig.getPaths();
+    const localStore = new DesktopLocalStore(initialPaths.dataDir);
+    const licenseStore = new DesktopLicenseStore(initialPaths.dataDir);
+
+    function listLocalBackups() {
+      const { backupsDir } = dataConfig.getPaths();
+      if (!fs.existsSync(backupsDir)) return [];
+      return fs
+        .readdirSync(backupsDir)
+        .filter((name) => /\.(cosmobak|json)$/i.test(name))
+        .map((name) => {
+          const full = path.join(backupsDir, name);
+          const stat = fs.statSync(full);
+          return {
+            name,
+            filePath: full,
+            sizeBytes: stat.size,
+            modifiedAt: stat.mtime.toISOString(),
+          };
+        })
+        .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt))
+        .slice(0, 30);
+    }
 
     ipcMain.handle('dgyard:db:getState', () => localStore.getState());
     ipcMain.handle('dgyard:db:saveSnapshot', (_event, snapshot) =>
@@ -164,6 +188,122 @@ if (!gotLock) {
       licenseStore.activateOffline(payload?.signedToken, payload?.publicKeyPem),
     );
     ipcMain.handle('dgyard:license:clear', () => licenseStore.clearLicense());
+
+    ipcMain.handle('dgyard:dataPath:getInfo', () => ({
+      ...dataConfig.getPaths(),
+      backups: listLocalBackups(),
+    }));
+
+    ipcMain.handle('dgyard:dataPath:browse', async () => {
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Select Tally-Style CosmoTrack Data Folder',
+        defaultPath: dataConfig.getPaths().dataDir,
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (result.canceled || !result.filePaths?.[0]) {
+        return { ok: false, canceled: true, ...dataConfig.getPaths(), backups: listLocalBackups() };
+      }
+      const nextPaths = dataConfig.changeDataDir(result.filePaths[0], true);
+      localStore.setDataDir(nextPaths.dataDir);
+      licenseStore.setDataDir(nextPaths.dataDir);
+      return { ok: true, canceled: false, ...nextPaths, backups: listLocalBackups() };
+    });
+
+    ipcMain.handle('dgyard:dataPath:openFolder', async () => {
+      const target = dataConfig.getPaths().dataDir;
+      await shell.openPath(target);
+      return { ok: true, dataDir: target };
+    });
+
+    ipcMain.handle('dgyard:backup:saveEncrypted', async (_event, args) => {
+      const { backupsDir } = dataConfig.getPaths();
+      const safeBiz = String(args?.businessName || 'CosmoTrack')
+        .replace(/[^a-z0-9-_]+/gi, '_')
+        .slice(0, 28);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const defaultPath = path.join(backupsDir, `${safeBiz}-${stamp}.cosmobak`);
+      const res = await dialog.showSaveDialog(mainWindow, {
+        title: 'Save Encrypted CosmoTrack Offline Backup (.cosmobak)',
+        defaultPath,
+        filters: [
+          { name: 'CosmoTrack Encrypted Backup', extensions: ['cosmobak'] },
+          { name: 'JSON Backup', extensions: ['json'] },
+        ],
+      });
+      if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+
+      const usePlainJson = res.filePath.toLowerCase().endsWith('.json');
+      const content = usePlainJson
+        ? JSON.stringify(args.payload, null, 2)
+        : encryptCosmoBackup(args.payload, args?.password);
+      fs.writeFileSync(res.filePath, content, 'utf8');
+      return {
+        ok: true,
+        filePath: res.filePath,
+        sizeBytes: Buffer.byteLength(content, 'utf8'),
+        backups: listLocalBackups(),
+      };
+    });
+
+    ipcMain.handle('dgyard:backup:saveQuick', (_event, args) => {
+      const { backupsDir } = dataConfig.getPaths();
+      const safeBiz = String(args?.businessName || 'CosmoTrack')
+        .replace(/[^a-z0-9-_]+/gi, '_')
+        .slice(0, 28);
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const targetPath = path.join(backupsDir, `${safeBiz}-${stamp}.cosmobak`);
+      const content = encryptCosmoBackup(args.payload, args?.password);
+      fs.writeFileSync(targetPath, content, 'utf8');
+      return {
+        ok: true,
+        filePath: targetPath,
+        sizeBytes: Buffer.byteLength(content, 'utf8'),
+        backups: listLocalBackups(),
+      };
+    });
+
+    ipcMain.handle('dgyard:backup:pickAndDecrypt', async (_event, args) => {
+      const res = await dialog.showOpenDialog(mainWindow, {
+        title: 'Select CosmoTrack Backup File (.cosmobak or .json)',
+        defaultPath: dataConfig.getPaths().backupsDir,
+        properties: ['openFile'],
+        filters: [
+          { name: 'CosmoTrack Backups', extensions: ['cosmobak', 'json'] },
+        ],
+      });
+      if (res.canceled || !res.filePaths?.[0]) return { ok: false, canceled: true };
+      const chosenPath = res.filePaths[0];
+      try {
+        const raw = fs.readFileSync(chosenPath, 'utf8');
+        const backup = decryptCosmoBackup(raw, args?.password);
+        return { ok: true, canceled: false, filePath: chosenPath, backup };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          canceled: false,
+          needPassword: msg.includes('BACKUP_PASSWORD_REQUIRED'),
+          error: msg,
+          filePath: chosenPath,
+        };
+      }
+    });
+
+    ipcMain.handle('dgyard:backup:readFile', (_event, args) => {
+      try {
+        const raw = fs.readFileSync(args.filePath, 'utf8');
+        const backup = decryptCosmoBackup(raw, args?.password);
+        return { ok: true, filePath: args.filePath, backup };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          needPassword: msg.includes('BACKUP_PASSWORD_REQUIRED'),
+          error: msg,
+          filePath: args?.filePath,
+        };
+      }
+    });
 
     const webRoot = resolveWebRoot();
     const started = await startStaticServer(webRoot);

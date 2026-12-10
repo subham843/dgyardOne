@@ -23,4 +23,17 @@ contextBridge.exposeInMainWorld('dgyardDesktop', {
       ipcRenderer.invoke('dgyard:license:activateOffline', { signedToken, publicKeyPem }),
     clear: () => ipcRenderer.invoke('dgyard:license:clear'),
   },
+  dataCenter: {
+    getInfo: () => ipcRenderer.invoke('dgyard:dataPath:getInfo'),
+    browseDataPath: () => ipcRenderer.invoke('dgyard:dataPath:browse'),
+    openDataFolder: () => ipcRenderer.invoke('dgyard:dataPath:openFolder'),
+    saveEncryptedBackup: (payload, password, businessName) =>
+      ipcRenderer.invoke('dgyard:backup:saveEncrypted', { payload, password, businessName }),
+    saveQuickBackup: (payload, password, businessName) =>
+      ipcRenderer.invoke('dgyard:backup:saveQuick', { payload, password, businessName }),
+    pickAndDecryptBackup: (password) =>
+      ipcRenderer.invoke('dgyard:backup:pickAndDecrypt', { password }),
+    readBackupFile: (filePath, password) =>
+      ipcRenderer.invoke('dgyard:backup:readFile', { filePath, password }),
+  },
 });

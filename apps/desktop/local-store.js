@@ -22,6 +22,12 @@ class DesktopLocalStore {
     this.data = this.load();
   }
 
+  setDataDir(nextDir) {
+    this.filePath = path.join(nextDir, 'dgyard-local-db.json');
+    this.data = this.load();
+    return this.filePath;
+  }
+
   load() {
     try {
       if (!fs.existsSync(this.filePath)) {

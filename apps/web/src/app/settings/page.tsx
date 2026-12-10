@@ -6,6 +6,7 @@ import { ErpShell } from '@/components/erp-shell';
 import { LicenseActivationPanel, type LicenseStatusResponse } from '@/components/license-gate';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import type { DesktopDataCenterInfo } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   parseStoredPageSize,
@@ -110,8 +111,23 @@ export default function SettingsPage() {
   const [auditFilter, setAuditFilter] = useState('');
 
   const [backupBusy, setBackupBusy] = useState(false);
+  const [backupPassword, setBackupPassword] = useState('');
   const [pendingBackupJson, setPendingBackupJson] = useState<Record<string, unknown> | null>(null);
+  const [pendingEncryptedText, setPendingEncryptedText] = useState<string | null>(null);
   const [restorePreview, setRestorePreview] = useState<RestorePreview | null>(null);
+  const [desktopDataInfo, setDesktopDataInfo] = useState<DesktopDataCenterInfo | null>(null);
+  const [cloudBackups, setCloudBackups] = useState<
+    Array<{
+      id: string;
+      label: string;
+      note: string | null;
+      sizeBytes: number;
+      recordSummary: Record<string, unknown>;
+      createdAt: string;
+    }>
+  >([]);
+  const [cloudLabel, setCloudLabel] = useState('');
+  const [cloudNote, setCloudNote] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -170,6 +186,19 @@ export default function SettingsPage() {
     }
   }, [updateSessionSubscription]);
 
+  const loadBackupCenter = useCallback(async () => {
+    const dc = typeof window !== 'undefined' ? window.dgyardDesktop?.dataCenter : undefined;
+    if (dc) {
+      void dc.getInfo().then(setDesktopDataInfo).catch(() => {});
+    }
+    try {
+      const list = await apiFetch<typeof cloudBackups>('/business/backup/cloud');
+      setCloudBackups(Array.isArray(list) ? list : []);
+    } catch {
+      // Ignore if offline or plan does not include cloud listing
+    }
+  }, []);
+
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
@@ -179,8 +208,10 @@ export default function SettingsPage() {
       void loadAuditLogs();
     } else if (tab === 'license') {
       void loadLicenseStatus();
+    } else if (tab === 'backup') {
+      void loadBackupCenter();
     }
-  }, [tab, loadAuditLogs, loadLicenseStatus]);
+  }, [tab, loadAuditLogs, loadLicenseStatus, loadBackupCenter]);
 
   async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -264,12 +295,32 @@ export default function SettingsPage() {
     }
   }
 
+  async function fetchFullBackupPayloadForExport(): Promise<Record<string, unknown>> {
+    try {
+      return await apiFetch<Record<string, unknown>>('/business/backup');
+    } catch (apiErr) {
+      const db = typeof window !== 'undefined' ? window.dgyardDesktop?.db : undefined;
+      if (db) {
+        const localState = await db.getState();
+        if (localState.snapshot) {
+          return {
+            version: '1.0',
+            exportedAt: new Date().toISOString(),
+            business: settings ?? user?.business ?? { name: 'CosmoTrack ERP' },
+            ...(localState.snapshot as Record<string, unknown>),
+          };
+        }
+      }
+      throw apiErr;
+    }
+  }
+
   async function handleExportBackup() {
     setBackupBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const snapshot = await apiFetch<Record<string, unknown>>('/business/backup');
+      const snapshot = await fetchFullBackupPayloadForExport();
       const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
         type: 'application/json',
       });
@@ -289,46 +340,271 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleExportEncryptedCosmobak(quickToDataFolder = false) {
+    setBackupBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const dc = typeof window !== 'undefined' ? window.dgyardDesktop?.dataCenter : undefined;
+      if (dc) {
+        const payload = await fetchFullBackupPayloadForExport();
+        const bizName = settings?.name || user?.business.name || 'CosmoTrack';
+        const res = quickToDataFolder
+          ? await dc.saveQuickBackup(payload, backupPassword || undefined, bizName)
+          : await dc.saveEncryptedBackup(payload, backupPassword || undefined, bizName);
+        if (!res.ok) {
+          setBackupBusy(false);
+          return;
+        }
+        if (res.backups) {
+          setDesktopDataInfo((prev) => (prev ? { ...prev, backups: res.backups! } : prev));
+        }
+        setMessage(`Encrypted .cosmobak saved cleanly: ${res.filePath}`);
+      } else {
+        const qs = backupPassword.trim()
+          ? `?password=${encodeURIComponent(backupPassword.trim())}`
+          : '';
+        const res = await apiFetch<{ filename: string; content: string }>(
+          `/business/backup/encrypted${qs}`,
+        );
+        const blob = new Blob([res.content], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        setMessage(`Encrypted backup (${res.filename}) downloaded cleanly.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Encrypted backup failed');
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handleBrowseDataPath() {
+    const dc = typeof window !== 'undefined' ? window.dgyardDesktop?.dataCenter : undefined;
+    if (!dc) return;
+    setError(null);
+    setMessage(null);
+    const res = await dc.browseDataPath();
+    if (res.ok) {
+      setDesktopDataInfo(res);
+      setMessage(`Tally-style Data Path switched to: ${res.dataDir}`);
+    }
+  }
+
   async function handlePickBackupFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setError(null);
     setMessage(null);
     setRestorePreview(null);
+    setPendingBackupJson(null);
+    setPendingEncryptedText(null);
     setBackupBusy(true);
     try {
-      const text = await file.text();
+      const text = (await file.text()).trim();
       const parsed = JSON.parse(text) as Record<string, unknown>;
-      setPendingBackupJson(parsed);
-      const preview = await apiFetch<RestorePreview>('/business/restore', {
-        method: 'POST',
-        body: JSON.stringify({ mode: 'PREVIEW', backup: parsed }),
-      });
-      setRestorePreview(preview);
+      if (parsed && parsed.format === 'COSMOTRACK_BAK_V1') {
+        setPendingEncryptedText(text);
+        const preview = await apiFetch<RestorePreview>('/business/restore', {
+          method: 'POST',
+          body: JSON.stringify({
+            mode: 'PREVIEW',
+            encryptedText: text,
+            password: backupPassword || undefined,
+          }),
+        });
+        setRestorePreview(preview);
+      } else {
+        setPendingBackupJson(parsed);
+        const preview = await apiFetch<RestorePreview>('/business/restore', {
+          method: 'POST',
+          body: JSON.stringify({ mode: 'PREVIEW', backup: parsed }),
+        });
+        setRestorePreview(preview);
+      }
     } catch (err) {
       setPendingBackupJson(null);
-      setError(err instanceof Error ? err.message : 'Invalid backup JSON file');
+      setPendingEncryptedText(null);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Invalid or password-protected backup file. Enter backup password above if encrypted.',
+      );
+    } finally {
+      setBackupBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handlePickDesktopBackup(filePath?: string) {
+    const dc = typeof window !== 'undefined' ? window.dgyardDesktop?.dataCenter : undefined;
+    if (!dc) return;
+    setError(null);
+    setMessage(null);
+    setRestorePreview(null);
+    setBackupBusy(true);
+    try {
+      const res = filePath
+        ? await dc.readBackupFile(filePath, backupPassword || undefined)
+        : await dc.pickAndDecryptBackup(backupPassword || undefined);
+      if ('canceled' in res && res.canceled) {
+        setBackupBusy(false);
+        return;
+      }
+      if (!res.ok || !res.backup) {
+        setError(
+          res.needPassword
+            ? 'This .cosmobak file is password-protected. Enter the backup password above and try again.'
+            : res.error || 'Failed to decrypt backup file',
+        );
+        setBackupBusy(false);
+        return;
+      }
+      setPendingBackupJson(res.backup);
+      setPendingEncryptedText(null);
+      try {
+        const preview = await apiFetch<RestorePreview>('/business/restore', {
+          method: 'POST',
+          body: JSON.stringify({ mode: 'PREVIEW', backup: res.backup }),
+        });
+        setRestorePreview(preview);
+      } catch {
+        // Offline Desktop local preview fallback
+        const b = res.backup;
+        const len = (k: string) => (Array.isArray(b[k]) ? b[k].length : 0);
+        setRestorePreview({
+          mode: 'PREVIEW',
+          summary: {
+            exportedAt: typeof b.exportedAt === 'string' ? b.exportedAt : null,
+            companies: len('companies'),
+            units: len('units'),
+            chartOfAccounts: len('chartOfAccounts'),
+            products: len('products'),
+            suppliers: len('suppliers'),
+            dealers: len('dealers'),
+            salesInvoices: len('salesInvoices'),
+            purchaseBills: len('purchaseBills'),
+            journalEntries: len('journalEntries'),
+          },
+        });
+      }
     } finally {
       setBackupBusy(false);
     }
   }
 
-  async function handleConfirmRestore() {
-    if (!pendingBackupJson) return;
+  async function handleConfirmRestore(mode: 'MERGE' | 'FULL_RESTORE') {
+    if (!pendingBackupJson && !pendingEncryptedText) return;
     setBackupBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const res = await apiFetch<RestorePreview>('/business/restore', {
-        method: 'POST',
-        body: JSON.stringify({ mode: 'MERGE', backup: pendingBackupJson }),
-      });
-      setRestorePreview(res);
-      setMessage('Backup masters & ledger accounts restored cleanly (Safe Merge).');
+      try {
+        const res = await apiFetch<RestorePreview>('/business/restore', {
+          method: 'POST',
+          body: JSON.stringify({
+            mode,
+            ...(pendingBackupJson ? { backup: pendingBackupJson } : {}),
+            ...(pendingEncryptedText ? { encryptedText: pendingEncryptedText } : {}),
+            ...(backupPassword.trim() ? { password: backupPassword.trim() } : {}),
+          }),
+        });
+        setRestorePreview(res);
+        setMessage(
+          mode === 'FULL_RESTORE'
+            ? 'Complete company backup (Masters, Stock, Bills, Invoices & Payments) restored cleanly!'
+            : 'Backup masters & ledger accounts restored cleanly (Safe Merge).',
+        );
+      } catch (apiErr) {
+        // Offline local Desktop restore into DesktopLocalStore
+        const db = typeof window !== 'undefined' ? window.dgyardDesktop?.db : undefined;
+        if (db && pendingBackupJson) {
+          await db.saveSnapshot(pendingBackupJson);
+          setMessage('Offline Desktop local database restored from .cosmobak snapshot!');
+        } else {
+          throw apiErr;
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Backup restore failed');
     } finally {
       setBackupBusy(false);
+    }
+  }
+
+  async function handleCreateCloudBackup() {
+    setBackupBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch('/business/backup/cloud', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: cloudLabel.trim() || undefined,
+          note: cloudNote.trim() || undefined,
+        }),
+      });
+      setCloudLabel('');
+      setCloudNote('');
+      await loadBackupCenter();
+      setMessage('Cloud Backup Snapshot saved securely in your company cloud vault.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create cloud backup');
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handleCloudRestore(snapshotId: string, mode: 'MERGE' | 'FULL_RESTORE') {
+    setBackupBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await apiFetch<RestorePreview>(`/business/backup/cloud/${snapshotId}/restore`, {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      });
+      setRestorePreview(res);
+      setMessage(
+        mode === 'FULL_RESTORE'
+          ? 'Cloud Snapshot full restore completed cleanly!'
+          : 'Cloud Snapshot masters & ledgers merged cleanly!',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Cloud restore failed');
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handleCloudDownload(snapshotId: string, label: string) {
+    try {
+      const data = await apiFetch<Record<string, unknown>>(`/business/backup/cloud/${snapshotId}`);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${label.replace(/[^a-z0-9-_]+/gi, '_')}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to download cloud snapshot');
+    }
+  }
+
+  async function handleCloudDelete(snapshotId: string) {
+    try {
+      await apiFetch(`/business/backup/cloud/${snapshotId}`, { method: 'DELETE' });
+      await loadBackupCenter();
+      setMessage('Cloud backup snapshot removed.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete cloud snapshot');
     }
   }
 
@@ -783,70 +1059,324 @@ export default function SettingsPage() {
         ))}
 
       {tab === 'backup' && canManage && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-3">
-            <h2 className="text-base font-bold text-slate-900">Download Full Business Backup</h2>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Exports complete company data (Products, Batches, Inventory, Suppliers, Dealers,
-              Purchase Bills, Orders, Sales Invoices, Returns, Collections, Chart of Accounts,
-              Journals, Expenses) into a portable JSON backup file.
-            </p>
-            <button
-              type="button"
-              disabled={backupBusy}
-              onClick={() => void handleExportBackup()}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              {backupBusy ? 'Preparing Backup...' : 'Download Full Backup (.json)'}
-            </button>
-          </div>
+        <div className="space-y-6">
+          {desktopDataInfo && (
+            <div className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Tally-Style Desktop Data Path &amp; Local Vault
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Choose the exact folder where your Desktop company data, offline license, and
+                    `.cosmobak` backups are saved.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleBrowseDataPath()}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Change Data Path
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void window.dgyardDesktop?.dataCenter?.openDataFolder()}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Open Folder
+                  </button>
+                </div>
+              </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-            <h2 className="text-base font-bold text-slate-900">Restore from Backup File</h2>
-            <p className="text-xs text-slate-600">
-              Select a `.json` backup file to preview record counts and safely merge master data,
-              suppliers, dealers, and ledger accounts without wiping active sessions.
-            </p>
-            <input
-              type="file"
-              accept=".json,application/json"
-              onChange={(e) => void handlePickBackupFile(e)}
-              className="block w-full text-xs text-slate-600"
-            />
-            {restorePreview && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs space-y-2">
-                <div className="font-bold text-slate-800">
-                  Backup Preview{' '}
-                  {restorePreview.summary.exportedAt
-                    ? `(${new Date(restorePreview.summary.exportedAt).toLocaleString('en-IN')})`
-                    : ''}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-mono text-slate-800 space-y-1">
+                <div>
+                  <span className="font-sans font-semibold text-slate-500">Data Folder:</span>{' '}
+                  {desktopDataInfo.dataDir}
                 </div>
-                <div className="grid grid-cols-2 gap-1 text-slate-700">
-                  <span>Products: {restorePreview.summary.products}</span>
-                  <span>Dealers: {restorePreview.summary.dealers}</span>
-                  <span>Suppliers: {restorePreview.summary.suppliers}</span>
-                  <span>Ledgers: {restorePreview.summary.chartOfAccounts}</span>
-                  <span>Sales Invoices: {restorePreview.summary.salesInvoices}</span>
-                  <span>Purchase Bills: {restorePreview.summary.purchaseBills}</span>
+                <div>
+                  <span className="font-sans font-semibold text-slate-500">Backups Folder:</span>{' '}
+                  {desktopDataInfo.backupsDir}
                 </div>
-                {restorePreview.restored ? (
-                  <div className="font-semibold text-emerald-700">
-                    Restored: Products {restorePreview.restored.products}, Dealers{' '}
-                    {restorePreview.restored.dealers}, Suppliers{' '}
-                    {restorePreview.restored.suppliers}, Ledgers{' '}
-                    {restorePreview.restored.chartOfAccounts}
+              </div>
+
+              {desktopDataInfo.backups.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-slate-700">
+                    Recent Local Backups in Data Folder
                   </div>
-                ) : (
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {desktopDataInfo.backups.slice(0, 6).map((b) => (
+                      <div
+                        key={b.filePath}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-mono font-semibold text-slate-800">{b.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {Math.max(1, Math.round(b.sizeBytes / 1024))} KB •{' '}
+                            {new Date(b.modifiedAt).toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handlePickDesktopBackup(b.filePath)}
+                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          Load &amp; Preview
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-3 shadow-sm">
+              <h2 className="text-base font-bold text-slate-900">
+                Offline Backup (.cosmobak Encrypted / .json)
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Save complete company data (Products, Batches, Stock, Suppliers, Dealers, Purchase
+                Bills, Sales Invoices, Payments, Ledgers) to any PC folder or USB pen drive.
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Backup Encryption Password (Optional — Recommended for .cosmobak)
+                </label>
+                <input
+                  type="password"
+                  value={backupPassword}
+                  onChange={(e) => setBackupPassword(e.target.value)}
+                  placeholder="Optional password to lock/unlock .cosmobak file"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={backupBusy}
+                  onClick={() => void handleExportEncryptedCosmobak(false)}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {backupBusy ? 'Encrypting...' : 'Save Encrypted Backup (.cosmobak)'}
+                </button>
+                {desktopDataInfo && (
                   <button
                     type="button"
                     disabled={backupBusy}
-                    onClick={() => void handleConfirmRestore()}
-                    className="mt-2 rounded-lg bg-emerald-600 px-4 py-1.5 font-semibold text-white hover:bg-emerald-700"
+                    onClick={() => void handleExportEncryptedCosmobak(true)}
+                    className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                   >
-                    Confirm &amp; Restore Masters (Safe Merge)
+                    Quick Save to Data Folder
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={backupBusy}
+                  onClick={() => void handleExportBackup()}
+                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Plain JSON (.json)
+                </button>
               </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
+              <h2 className="text-base font-bold text-slate-900">
+                Restore from Offline Backup File
+              </h2>
+              <p className="text-xs text-slate-600">
+                Choose any `.cosmobak` (encrypted) or `.json` file to preview counts and run Safe
+                Merge or Full Company Restore (Masters + Stock + Bills + Invoices).
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {desktopDataInfo && (
+                  <button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={() => void handlePickDesktopBackup()}
+                    className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    Browse .cosmobak / .json (Desktop)
+                  </button>
+                )}
+                <input
+                  type="file"
+                  accept=".cosmobak,.json,application/json"
+                  onChange={(e) => void handlePickBackupFile(e)}
+                  className="block text-xs text-slate-600"
+                />
+              </div>
+              {restorePreview && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs space-y-2">
+                  <div className="font-bold text-slate-800">
+                    Backup Preview{' '}
+                    {restorePreview.summary.exportedAt
+                      ? `(${new Date(restorePreview.summary.exportedAt).toLocaleString('en-IN')})`
+                      : ''}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 text-slate-700">
+                    <span>Products: {restorePreview.summary.products}</span>
+                    <span>Dealers: {restorePreview.summary.dealers}</span>
+                    <span>Suppliers: {restorePreview.summary.suppliers}</span>
+                    <span>Ledgers: {restorePreview.summary.chartOfAccounts}</span>
+                    <span>Sales Invoices: {restorePreview.summary.salesInvoices}</span>
+                    <span>Purchase Bills: {restorePreview.summary.purchaseBills}</span>
+                  </div>
+                  {restorePreview.restored ? (
+                    <div className="font-semibold text-emerald-700">
+                      Restored: Products {restorePreview.restored.products}, Dealers{' '}
+                      {restorePreview.restored.dealers}, Suppliers{' '}
+                      {restorePreview.restored.suppliers}, Invoices{' '}
+                      {restorePreview.restored.salesInvoices ?? 0}, Bills{' '}
+                      {restorePreview.restored.purchaseBills ?? 0}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={backupBusy}
+                        onClick={() => void handleConfirmRestore('MERGE')}
+                        className="rounded-lg bg-emerald-600 px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-700"
+                      >
+                        Safe Merge Masters
+                      </button>
+                      <button
+                        type="button"
+                        disabled={backupBusy}
+                        onClick={() => void handleConfirmRestore('FULL_RESTORE')}
+                        className="rounded-lg bg-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:bg-indigo-700"
+                      >
+                        Full Restore (All Bills &amp; Stock)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Online Cloud Backup &amp; Restore Vault
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Store compressed cloud snapshots inside D.G.Yard Cloud and restore onto any new PC
+                  in 1 click (Cloud &amp; Hybrid plans).
+                </p>
+              </div>
+              {user?.subscription && !user.subscription.cloudAllowed && (
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-800">
+                  Cloud Plan Required
+                </span>
+              )}
+            </div>
+
+            {user?.subscription && !user.subscription.cloudAllowed ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                Your company is currently on the <strong>Offline Desktop Plan</strong>. Use Offline
+                `.cosmobak` Backups above, or activate a <strong>Cloud / Hybrid License Key</strong>{' '}
+                in the <strong>License &amp; Plan</strong> tab to unlock Cloud Backup Vault &amp;
+                Multi-Device Sync.
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    value={cloudLabel}
+                    onChange={(e) => setCloudLabel(e.target.value)}
+                    placeholder="Snapshot Label (e.g. Before GST Return Mar)"
+                    className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    value={cloudNote}
+                    onChange={(e) => setCloudNote(e.target.value)}
+                    placeholder="Optional Note"
+                    className="flex-1 min-w-[160px] rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={() => void handleCreateCloudBackup()}
+                    className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {backupBusy ? 'Saving Snapshot...' : 'Backup to Cloud Now'}
+                  </button>
+                </div>
+
+                {cloudBackups.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                    No cloud snapshots yet. Click &ldquo;Backup to Cloud Now&rdquo; to create your
+                    first encrypted cloud restore point.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="min-w-full divide-y divide-slate-200 text-xs">
+                      <thead className="bg-slate-50 text-left font-bold uppercase text-slate-500">
+                        <tr>
+                          <th className="px-4 py-2.5">Snapshot</th>
+                          <th className="px-4 py-2.5">Records</th>
+                          <th className="px-4 py-2.5">Size &amp; Date</th>
+                          <th className="px-4 py-2.5">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {cloudBackups.map((snap) => (
+                          <tr key={snap.id}>
+                            <td className="px-4 py-2.5">
+                              <div className="font-bold text-slate-900">{snap.label}</div>
+                              {snap.note && (
+                                <div className="text-[11px] text-slate-500">{snap.note}</div>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-[11px] text-slate-600">
+                              Products: {String(snap.recordSummary?.products ?? 0)} • Invoices:{' '}
+                              {String(snap.recordSummary?.salesInvoices ?? 0)} • Bills:{' '}
+                              {String(snap.recordSummary?.purchaseBills ?? 0)}
+                            </td>
+                            <td className="px-4 py-2.5 text-[11px] text-slate-600">
+                              <div>{Math.max(1, Math.round(snap.sizeBytes / 1024))} KB</div>
+                              <div>{new Date(snap.createdAt).toLocaleString('en-IN')}</div>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={backupBusy}
+                                  onClick={() => void handleCloudRestore(snap.id, 'FULL_RESTORE')}
+                                  className="rounded border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                                >
+                                  Full Restore
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCloudDownload(snap.id, snap.label)}
+                                  className="rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-50"
+                                >
+                                  Download
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCloudDelete(snap.id)}
+                                  className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
