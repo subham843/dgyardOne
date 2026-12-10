@@ -1,0 +1,24 @@
+CosmoTrack ERP (Power By D.G.Yard)
+End-User License Agreement (EULA)
+
+Copyright (c) 2026 D.G.Yard. All rights reserved.
+
+PLEASE READ THIS END-USER LICENSE AGREEMENT CAREFULLY BEFORE INSTALLING OR USING COSMOTRACK ERP. BY CLICKING "I AGREE", INSTALLING, OR USING THIS SOFTWARE, YOU AGREE TO BE BOUND BY THE TERMS OF THIS AGREEMENT.
+
+1. GRANT OF LICENSE
+D.G.Yard grants you a non-exclusive, non-transferable license to install and use CosmoTrack ERP on authorized Microsoft Windows workstations for your authorized business operations, including accounting, inventory, billing, GST invoicing, CRM, and enterprise resource planning.
+
+2. RESTRICTIONS
+You may not reverse engineer, decompile, disassemble, redistribute, rent, lease, or sublicense the Software, except as expressly permitted by applicable law or by written authorization from D.G.Yard.
+
+3. DATA AND LOCAL STORAGE
+Offline records, cached transaction queues, and workspace settings stored locally by CosmoTrack ERP remain under your organization's responsibility. Always maintain regular backups of your local workstation data and synchronized cloud database.
+
+4. INTELLECTUAL PROPERTY
+CosmoTrack ERP, D.G.Yard branding, source code, interfaces, icons, and documentation are the intellectual property of D.G.Yard and its licensors.
+
+5. WARRANTY DISCLAIMER
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, OR NON-INFRINGEMENT.
+
+6. SUPPORT AND UPDATES
+Software updates, support, and cloud synchronization services are provided by D.G.Yard in accordance with your active service arrangement.
