@@ -36,6 +36,12 @@
    npx firebase-tools deploy --only hosting
    ```
 
+The public storefront reads its plans and offers from the Super Admin **Website Pricing & Offers**
+settings. Configure the API host's `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` environment values
+to enable online checkout. UPI and manual transfer instructions can be maintained in the same
+Super Admin settings panel; without Razorpay credentials, WhatsApp and manual payment remain
+available.
+
 ## 3. VPS Deployment (PostgreSQL + NestJS API)
 
 1. Provision a small Linux VPS (2 vCPU / 2–4 GB RAM) with Docker & Docker Compose.

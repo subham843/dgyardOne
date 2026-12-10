@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
 import { LicensingModule } from '../licensing/licensing.module';
 import { PlatformController } from './platform.controller';
+import { StorefrontController } from './storefront.controller';
 import { PlatformService } from './platform.service';
 
 @Module({
   imports: [LicensingModule],
-  controllers: [PlatformController],
+  controllers: [PlatformController, StorefrontController],
   providers: [PlatformService],
 })
 export class PlatformModule {}

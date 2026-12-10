@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { AccountType, UserRoleCode } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import { LicensingService } from '../licensing/licensing.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -60,6 +61,297 @@ export class PlatformService {
     private readonly prisma: PrismaService,
     private readonly licensingService: LicensingService,
   ) {}
+
+  async getStorefront() {
+    const [plans, config] = await Promise.all([
+      this.prisma.storefrontPlan.findMany({ orderBy: { planTier: 'asc' } }),
+      this.prisma.storefrontConfig.findUnique({ where: { id: 'main' } }),
+    ]);
+
+    return {
+      plans: plans.map((plan) => ({
+        ...plan,
+        monthlyPrice: plan.monthlyPrice,
+        yearlyPrice: plan.yearlyPrice,
+        perpetualPrice: plan.perpetualPrice,
+      })),
+      config: config ?? {
+        id: 'main',
+        supportPhone: '8298955009',
+        supportEmail: 'info@dgyard.com',
+        whatsappPhone: '8298955009',
+        upiId: null,
+        manualPaymentInstructions: null,
+      },
+      razorpayEnabled: Boolean(
+        process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET,
+      ),
+    };
+  }
+
+  async updateStorefront(input: {
+    plans: Array<{
+      planTier: LicensePlanTier;
+      title: string;
+      description: string;
+      monthlyPrice: number;
+      yearlyPrice: number;
+      perpetualPrice: number;
+      monthlyOfferPrice?: number | null;
+      yearlyOfferPrice?: number | null;
+      perpetualOfferPrice?: number | null;
+      offerLabel?: string | null;
+      features: string[];
+      maxUsers: number;
+      maxDevices: number;
+      isActive: boolean;
+    }>;
+    config: {
+      supportPhone: string;
+      supportEmail: string;
+      whatsappPhone: string;
+      upiId?: string | null;
+      manualPaymentInstructions?: string | null;
+    };
+  }) {
+    await this.prisma.$transaction(async (tx) => {
+      for (const plan of input.plans) {
+        const prices: Array<[number, number | null | undefined]> = [
+          [plan.monthlyPrice, plan.monthlyOfferPrice],
+          [plan.yearlyPrice, plan.yearlyOfferPrice],
+          [plan.perpetualPrice, plan.perpetualOfferPrice],
+        ];
+        if (prices.some(([regular, offer]) => offer != null && offer > regular)) {
+          throw new ConflictException('An offer price cannot be higher than its regular price');
+        }
+        await tx.storefrontPlan.upsert({
+          where: { planTier: plan.planTier },
+          create: plan,
+          update: plan,
+        });
+      }
+      await tx.storefrontConfig.upsert({
+        where: { id: 'main' },
+        create: { id: 'main', ...input.config },
+        update: input.config,
+      });
+    });
+
+    return this.getStorefront();
+  }
+
+  async createStorefrontOrder(input: {
+    customerName: string;
+    customerEmail: string;
+    customerMobile: string;
+    companyName: string;
+    planTier: LicensePlanTier;
+    billingCycle: 'MONTHLY' | 'YEARLY' | 'PERPETUAL';
+    paymentMethod: 'RAZORPAY' | 'MANUAL' | 'WHATSAPP';
+  }) {
+    const email = input.customerEmail.trim().toLowerCase();
+    const [plan, config] = await Promise.all([
+      this.prisma.storefrontPlan.findUnique({ where: { planTier: input.planTier } }),
+      this.prisma.storefrontConfig.findUnique({ where: { id: 'main' } }),
+    ]);
+    if (!plan || !plan.isActive) throw new NotFoundException('This plan is not available');
+
+    const baseAmount =
+      input.billingCycle === 'MONTHLY'
+        ? plan.monthlyPrice
+        : input.billingCycle === 'YEARLY'
+          ? plan.yearlyPrice
+          : plan.perpetualPrice;
+    const offerAmount =
+      input.billingCycle === 'MONTHLY'
+        ? plan.monthlyOfferPrice
+        : input.billingCycle === 'YEARLY'
+          ? plan.yearlyOfferPrice
+          : plan.perpetualOfferPrice;
+    const amount = offerAmount ?? baseAmount;
+    if (amount <= 0 && input.paymentMethod !== 'WHATSAPP') {
+      throw new ConflictException('This plan is not priced yet. Please contact sales.');
+    }
+
+    const reference = `DGY-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+    let razorpayOrderId: string | undefined;
+
+    if (input.paymentMethod === 'RAZORPAY') {
+      const keyId = process.env.RAZORPAY_KEY_ID;
+      const keySecret = process.env.RAZORPAY_KEY_SECRET;
+      if (!keyId || !keySecret) {
+        throw new ConflictException('Online card/UPI checkout is not configured. Choose another option.');
+      }
+
+      const response = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: amount * 100,
+          currency: 'INR',
+          receipt: reference,
+          notes: { customerEmail: email, planTier: input.planTier },
+        }),
+      });
+      if (!response.ok) {
+        throw new ConflictException('Payment provider could not start checkout. Please try again.');
+      }
+      const razorpayOrder = (await response.json()) as { id: string };
+      razorpayOrderId = razorpayOrder.id;
+    }
+
+    const order = await this.prisma.storefrontOrder.create({
+      data: {
+        reference,
+        customerName: input.customerName.trim(),
+        customerEmail: email,
+        customerMobile: input.customerMobile.trim(),
+        companyName: input.companyName.trim(),
+        planTier: input.planTier,
+        billingCycle: input.billingCycle,
+        amount,
+        paymentMethod: input.paymentMethod,
+        status: input.paymentMethod === 'RAZORPAY' ? 'PAYMENT_PENDING' : 'REQUESTED',
+        razorpayOrderId,
+      },
+    });
+
+    const orderMessage = `Hello, I want to purchase D.G.Yard One ${plan.title} (${input.billingCycle}). Reference: ${reference}. Name: ${input.customerName.trim()}, Company: ${input.companyName.trim()}, Email: ${email}, Mobile: ${input.customerMobile.trim()}.`;
+    const whatsappNumber = (config?.whatsappPhone || '8298955009').replace(/\D/g, '');
+
+    return {
+      id: order.id,
+      reference: order.reference,
+      amount: order.amount,
+      paymentMethod: order.paymentMethod,
+      status: order.status,
+      razorpayOrderId: order.razorpayOrderId,
+      razorpayKeyId: process.env.RAZORPAY_KEY_ID ?? null,
+      razorpayEnabled: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+      upiId: config?.upiId ?? null,
+      manualPaymentInstructions: config?.manualPaymentInstructions ?? null,
+      supportEmail: config?.supportEmail ?? 'info@dgyard.com',
+      supportPhone: config?.supportPhone ?? '8298955009',
+      whatsappUrl: `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(orderMessage)}`,
+      planTitle: plan.title,
+    };
+  }
+
+  async verifyStorefrontPayment(input: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }) {
+    const keyId = process.env.RAZORPAY_KEY_ID;
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (!keyId || !keySecret) throw new ConflictException('Online payments are not configured');
+
+    const order = await this.prisma.storefrontOrder.findUnique({
+      where: { razorpayOrderId: input.razorpayOrderId },
+    });
+    if (!order) throw new NotFoundException('Payment order not found');
+    if (order.status === 'PAID' && order.licenseKeyId) {
+      return { success: true, reference: order.reference, licenseIssued: true };
+    }
+
+    const expected = crypto
+      .createHmac('sha256', keySecret)
+      .update(`${input.razorpayOrderId}|${input.razorpayPaymentId}`)
+      .digest('hex');
+    const actualBuffer = Buffer.from(input.razorpaySignature);
+    const expectedBuffer = Buffer.from(expected);
+    if (
+      actualBuffer.length !== expectedBuffer.length ||
+      !crypto.timingSafeEqual(actualBuffer, expectedBuffer)
+    ) {
+      throw new ConflictException('Payment signature verification failed');
+    }
+
+    const paymentResponse = await fetch(
+      `https://api.razorpay.com/v1/payments/${encodeURIComponent(input.razorpayPaymentId)}`,
+      {
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`,
+        },
+      },
+    );
+    if (!paymentResponse.ok) throw new ConflictException('Could not verify payment with provider');
+    const payment = (await paymentResponse.json()) as {
+      order_id: string;
+      status: string;
+      amount: number;
+      currency: string;
+    };
+    if (
+      payment.order_id !== input.razorpayOrderId ||
+      payment.status !== 'captured' ||
+      payment.amount !== order.amount * 100 ||
+      payment.currency !== 'INR'
+    ) {
+      throw new ConflictException('Payment is not captured or does not match the order');
+    }
+
+    const plan = await this.prisma.storefrontPlan.findUniqueOrThrow({
+      where: { planTier: order.planTier },
+    });
+    const license = await this.issueLicenseForCustomer(
+      {
+        customerEmail: order.customerEmail,
+        planTier: order.planTier,
+        billingCycle: order.billingCycle,
+        maxUsers: plan.maxUsers,
+        maxDevices: plan.maxDevices,
+        notes: `Online purchase ${order.reference}`,
+      },
+      null,
+    );
+    await this.prisma.storefrontOrder.update({
+      where: { id: order.id },
+      data: {
+        status: 'PAID',
+        razorpayPaymentId: input.razorpayPaymentId,
+        licenseKeyId: license.id,
+      },
+    });
+    return { success: true, reference: order.reference, licenseKey: license.licenseKey };
+  }
+
+  async listStorefrontOrders() {
+    return this.prisma.storefrontOrder.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
+
+  async approveManualStorefrontOrder(orderId: string) {
+    const order = await this.prisma.storefrontOrder.findUnique({ where: { id: orderId } });
+    if (!order) throw new NotFoundException('Storefront order not found');
+    if (order.paymentMethod === 'RAZORPAY') {
+      throw new ConflictException('Razorpay payments must be verified by the payment callback');
+    }
+    if (order.status === 'PAID' && order.licenseKeyId) return order;
+    const plan = await this.prisma.storefrontPlan.findUniqueOrThrow({
+      where: { planTier: order.planTier },
+    });
+    const license = await this.issueLicenseForCustomer(
+      {
+        customerEmail: order.customerEmail,
+        planTier: order.planTier,
+        billingCycle: order.billingCycle,
+        maxUsers: plan.maxUsers,
+        maxDevices: plan.maxDevices,
+        notes: `Manual purchase ${order.reference}`,
+      },
+      null,
+    );
+    return this.prisma.storefrontOrder.update({
+      where: { id: order.id },
+      data: { status: 'PAID', licenseKeyId: license.id },
+    });
+  }
 
   async getSummary() {
     const [businesses, totalLicenses, activeDevices] = await Promise.all([
@@ -194,7 +486,7 @@ export class PlatformService {
       maxDevices?: number;
       boundFingerprint?: string;
     },
-    createdByProfileId: string,
+    createdByProfileId: string | null,
   ) {
     const cleanMobile = input.ownerMobile.trim();
     const cleanEmail = input.ownerEmail?.trim().toLowerCase() || null;
@@ -460,7 +752,7 @@ export class PlatformService {
       boundFingerprint?: string;
       notes?: string;
     },
-    createdByProfileId: string,
+    createdByProfileId: string | null,
   ) {
     const business = await this.prisma.business.findUnique({ where: { id: input.businessId } });
     if (!business) throw new NotFoundException('Company not found');
@@ -477,6 +769,108 @@ export class PlatformService {
       notes: input.notes,
       createdByProfileId,
       autoActivate: false,
+    });
+  }
+
+  async issueLicenseForCustomer(
+    input: {
+      customerEmail: string;
+      planTier: LicensePlanTier;
+      billingCycle: LicenseBillingCycle;
+      durationDays?: number;
+      maxUsers?: number;
+      maxDevices?: number;
+      boundFingerprint?: string;
+      notes?: string;
+    },
+    createdByProfileId: string | null,
+  ) {
+    const customerEmail = input.customerEmail.trim().toLowerCase();
+    if (!customerEmail) throw new ConflictException('Customer email is required');
+
+    const existingPending = await this.prisma.licenseKey.findFirst({
+      where: { boundEmail: customerEmail, status: { in: ['ISSUED', 'ACTIVE'] } },
+    });
+    if (existingPending) {
+      throw new ConflictException('An active or unclaimed license already exists for this email');
+    }
+
+    const existingProfile = await this.prisma.profile.findUnique({ where: { email: customerEmail } });
+    if (existingProfile) {
+      const ownerMembership = await this.prisma.businessMember.findFirst({
+        where: {
+          profileId: existingProfile.id,
+          isActive: true,
+          role: { code: 'OWNER' },
+          business: { isActive: true },
+        },
+        include: { business: true },
+      });
+      if (!ownerMembership) {
+        throw new ConflictException(
+          'This email is already registered, but has no active owner workspace. Contact support.',
+        );
+      }
+
+      return this.licensingService.createSignedLicenseRecord({
+        businessId: ownerMembership.business.id,
+        businessName: ownerMembership.business.name,
+        planTier: input.planTier,
+        billingCycle: input.billingCycle,
+        durationDays: input.durationDays,
+        maxUsers: input.maxUsers ?? ownerMembership.business.maxUsers,
+        maxDevices: input.maxDevices ?? ownerMembership.business.maxDevices,
+        boundFingerprint: input.boundFingerprint,
+        notes: input.notes,
+        createdByProfileId,
+        autoActivate: false,
+        boundEmail: customerEmail,
+      });
+    }
+
+    const randomId = crypto.randomUUID();
+    const placeholderMobile = `P${randomId.replace(/-/g, '').slice(0, 19)}`;
+    const placeholderPassword = crypto.randomBytes(24).toString('hex');
+    const durationDays = resolveDurationDays(input.billingCycle, input.durationDays);
+    const maxUsers = input.maxUsers ?? 15;
+    const maxDevices = input.maxDevices ?? 1;
+
+    const pending = await this.createTenantBusiness(
+      {
+        businessName: `Pending Activation - ${customerEmail}`,
+        ownerName: 'Pending Customer',
+        ownerMobile: placeholderMobile,
+        ownerEmail: customerEmail,
+        ownerPassword: placeholderPassword,
+        planTier: input.planTier,
+        billingCycle: input.billingCycle,
+        durationDays,
+        maxUsers,
+        maxDevices,
+        boundFingerprint: input.boundFingerprint,
+      },
+      createdByProfileId,
+    );
+
+    const existingLicense = await this.prisma.licenseKey.findFirst({
+      where: { businessId: pending.business.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existingLicense) {
+      await this.prisma.licenseKey.update({
+        where: { id: existingLicense.id },
+        data: {
+          boundEmail: customerEmail,
+          status: 'ISSUED',
+          activatedAt: null,
+          notes: input.notes ?? 'Customer self-registration license',
+        },
+      });
+    }
+
+    return this.prisma.licenseKey.findFirstOrThrow({
+      where: { businessId: pending.business.id, boundEmail: customerEmail },
+      orderBy: { createdAt: 'desc' },
     });
   }
 

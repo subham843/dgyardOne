@@ -22,10 +22,30 @@ const heartbeatSchema = z.object({
   platform: z.string().max(40).optional().nullable(),
 });
 
+const customerActivationSchema = z.object({
+  licenseKey: z.string().min(8).max(4000),
+  email: z.string().email(),
+  fullName: z.string().min(2).max(120),
+  mobile: z.string().min(8).max(20),
+  password: z.string().min(6).max(80),
+  companyName: z.string().min(2).max(150),
+  machineFingerprint: z.string().max(120).optional().nullable(),
+  deviceName: z.string().max(120).optional().nullable(),
+  platform: z.string().max(40).optional().nullable(),
+});
+
 @Controller('licensing')
 @AllowExpiredSubscription()
 export class LicensingController {
   constructor(private readonly licensingService: LicensingService) {}
+
+  @Post('activate-customer')
+  activateCustomer(
+    @Body(new ZodValidationPipe(customerActivationSchema))
+    body: z.infer<typeof customerActivationSchema>,
+  ) {
+    return this.licensingService.activateForCustomer(body);
+  }
 
   @Get('public-key')
   async getPublicKey() {

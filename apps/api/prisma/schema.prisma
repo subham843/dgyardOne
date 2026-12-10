@@ -1759,6 +1759,8 @@ model LicenseKey {
   businessId         String              @map("business_id") @db.Uuid
   licenseKey         String              @unique @map("license_key")
   signedToken        String              @map("signed_token")
+  boundEmail         String?             @map("bound_email")
+  boundProfileId     String?             @map("bound_profile_id") @db.Uuid
   planTier           LicensePlanTier     @default(CLOUD) @map("plan_tier")
   billingCycle       LicenseBillingCycle @default(YEARLY) @map("billing_cycle")
   durationDays       Int                 @default(365) @map("duration_days")
@@ -1778,6 +1780,62 @@ model LicenseKey {
 
   @@index([businessId, status])
   @@map("license_keys")
+}
+
+model StorefrontPlan {
+  id                 String          @id @default(uuid()) @db.Uuid
+  planTier           LicensePlanTier @unique @map("plan_tier")
+  title              String
+  description        String          @default("")
+  monthlyPrice       Int             @default(0) @map("monthly_price")
+  yearlyPrice        Int             @default(0) @map("yearly_price")
+  perpetualPrice     Int             @default(0) @map("perpetual_price")
+  monthlyOfferPrice  Int?            @map("monthly_offer_price")
+  yearlyOfferPrice   Int?            @map("yearly_offer_price")
+  perpetualOfferPrice Int?           @map("perpetual_offer_price")
+  offerLabel         String?         @map("offer_label")
+  features           String[]        @default([])
+  maxUsers           Int             @default(5) @map("max_users")
+  maxDevices         Int             @default(1) @map("max_devices")
+  isActive           Boolean         @default(true) @map("is_active")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  @@map("storefront_plans")
+}
+
+model StorefrontConfig {
+  id                       String   @id @default("main")
+  supportPhone             String   @default("8298955009") @map("support_phone")
+  supportEmail             String   @default("info@dgyard.com") @map("support_email")
+  whatsappPhone            String   @default("8298955009") @map("whatsapp_phone")
+  upiId                    String?  @map("upi_id")
+  manualPaymentInstructions String?  @map("manual_payment_instructions")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  @@map("storefront_config")
+}
+
+model StorefrontOrder {
+  id                 String              @id @default(uuid()) @db.Uuid
+  reference          String              @unique
+  customerName       String              @map("customer_name")
+  customerEmail      String              @map("customer_email")
+  customerMobile     String              @map("customer_mobile")
+  companyName        String              @map("company_name")
+  planTier           LicensePlanTier     @map("plan_tier")
+  billingCycle       LicenseBillingCycle @map("billing_cycle")
+  amount             Int
+  paymentMethod      String              @map("payment_method")
+  status             String              @default("REQUESTED")
+  razorpayOrderId    String?             @unique @map("razorpay_order_id")
+  razorpayPaymentId  String?             @map("razorpay_payment_id")
+  licenseKeyId       String?             @map("license_key_id") @db.Uuid
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@map("storefront_orders")
 }
 
 model LicenseDeviceActivation {

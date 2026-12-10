@@ -86,7 +86,7 @@ export function getWebApiBaseUrl(): string {
     const custom = localStorage.getItem(API_URL_OVERRIDE_KEY)?.trim();
     if (custom) return custom.replace(/\/+$/, '');
   }
-  return (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1').replace(/\/+$/, '');
+  return (process.env.NEXT_PUBLIC_API_URL || 'https://dgyard-one-api.onrender.com/api/v1').replace(/\/+$/, '');
 }
 
 export function setWebApiBaseUrl(url: string): void {

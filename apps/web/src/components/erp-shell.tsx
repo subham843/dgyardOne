@@ -24,7 +24,6 @@ import {
   Factory,
   FileCheck2,
   FileText,
-  KeyRound,
   Landmark,
   LayoutDashboard,
   LogOut,
@@ -513,30 +512,6 @@ export function ErpShell({
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
-        {user.isPlatformAdmin && (
-          <div>
-            <div className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-indigo-600">
-              Vendor Platform
-            </div>
-            <Link
-              href="/platform"
-              onClick={() => setMobileOpen(false)}
-              className={`group relative flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-semibold transition-colors duration-150 ${
-                pathname === '/platform' || pathname === '/platform/'
-                  ? 'bg-gradient-to-r from-slate-900 to-indigo-900 text-white shadow-md'
-                  : 'border border-indigo-200/80 bg-indigo-50/70 text-indigo-900 hover:bg-indigo-100/80'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/80 text-indigo-700 shadow-sm">
-                  <KeyRound className="h-3.5 w-3.5" />
-                </span>
-                <span className="truncate">Companies &amp; Licenses</span>
-              </span>
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" />
-            </Link>
-          </div>
-        )}
         {WEB_SIDEBAR_GROUPS.map((grp) => {
           const items = visibleNavItems.filter((i) => i.group === grp.key);
           if (items.length === 0) return null;

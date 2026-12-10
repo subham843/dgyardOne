@@ -43,8 +43,8 @@ export interface SessionUser {
 interface AuthContextValue {
   user: SessionUser | null;
   loading: boolean;
-  login: (identifier: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
+  login: (identifier: string, password: string, redirectTo?: string) => Promise<void>;
+  logout: (redirectTo?: string) => Promise<void>;
   updateSessionSubscription: (subscription: SubscriptionHealth) => void;
 }
 
@@ -82,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (identifier: string, password: string) => {
+    async (identifier: string, password: string, redirectTo = '/dashboard') => {
       const cleanIdentifier = identifier.trim();
       try {
         const data = await apiFetch<{
@@ -107,7 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await saveOfflineLoginCredentials(cleanIdentifier, password, data.user);
         setUser(data.user);
         void pullWebLocalSnapshot(false).catch(() => {});
-        router.replace('/dashboard');
+        router.replace(redirectTo);
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
         const allowOfflineFallback =
@@ -122,7 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setStoredSession(OFFLINE_SESSION_TOKEN, OFFLINE_SESSION_TOKEN, offlineUser);
             await hydrateLocalDatabase();
             setUser(offlineUser);
-            router.replace('/dashboard');
+            router.replace(redirectTo);
             return;
           }
           throw new Error(
@@ -135,7 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [router],
   );
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (redirectTo = '/login') => {
     const { refreshToken } = getStoredTokens();
     try {
       if (refreshToken && refreshToken !== OFFLINE_SESSION_TOKEN) {
@@ -149,7 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     clearStoredSession();
     setUser(null);
-    router.replace('/login');
+    router.replace(redirectTo);
   }, [router]);
 
   const updateSessionSubscription = useCallback((subscription: SubscriptionHealth) => {

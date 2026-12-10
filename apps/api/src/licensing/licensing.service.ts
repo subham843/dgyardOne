@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import * as bcrypt from 'bcryptjs';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -95,6 +97,7 @@ export class LicensingService {
     notes?: string | null;
     createdByProfileId?: string | null;
     autoActivate?: boolean;
+    boundEmail?: string | null;
   }) {
     const { privateKeyPem } = await this.getOrInitKeyPair();
     const licenseId = crypto.randomUUID();
@@ -137,6 +140,7 @@ export class LicensingService {
         maxDevices: params.maxDevices,
         boundFingerprint: params.boundFingerprint?.trim() || null,
         status: params.autoActivate ? 'ACTIVE' : 'ISSUED',
+        boundEmail: params.boundEmail?.trim().toLowerCase() || null,
         activatedAt: params.autoActivate ? now : null,
         expiresAt,
         notes: params.notes?.trim() || null,
@@ -215,6 +219,136 @@ export class LicensingService {
       devices,
       publicKeyPem,
       serverUtc: new Date().toISOString(),
+    };
+  }
+
+  async activateForCustomer(params: {
+    licenseKey: string;
+    email: string;
+    fullName: string;
+    mobile: string;
+    password: string;
+    companyName: string;
+    machineFingerprint?: string | null;
+    deviceName?: string | null;
+    platform?: string | null;
+  }) {
+    const email = params.email.trim().toLowerCase();
+    const mobile = params.mobile.trim();
+    const lookupKey = params.licenseKey.trim().toUpperCase();
+    if (!email || !mobile || !params.fullName.trim() || !params.companyName.trim()) {
+      throw new BadRequestException('Customer name, company name, email and mobile are required');
+    }
+
+    const license = await this.prisma.licenseKey.findUnique({
+      where: { licenseKey: lookupKey },
+      include: {
+        business: true,
+        deviceActivations: { where: { isActive: true } },
+      },
+    });
+    if (!license) throw new NotFoundException('Invalid license key');
+    if (license.status === 'REVOKED') {
+      throw new ForbiddenException('This license key has been revoked');
+    }
+    if (!license.boundEmail) {
+      throw new BadRequestException('This license key is not enabled for customer self-registration');
+    }
+    if (license.boundEmail !== email) {
+      throw new ForbiddenException('This license key belongs to a different email address');
+    }
+    if (license.activatedAt) {
+      throw new ConflictException('This license key has already been activated');
+    }
+
+    const ownerMembership = await this.prisma.businessMember.findFirst({
+      where: { businessId: license.businessId, role: { code: 'OWNER' }, isActive: true },
+      include: { profile: true },
+    });
+    if (!ownerMembership) {
+      throw new NotFoundException('License activation workspace is missing');
+    }
+
+    const existingMobile = await this.prisma.profile.findFirst({
+      where: { mobile, id: { not: ownerMembership.profileId } },
+    });
+    if (existingMobile) throw new ConflictException('This mobile number is already registered');
+    const existingEmail = await this.prisma.profile.findFirst({
+      where: { email, id: { not: ownerMembership.profileId } },
+    });
+    if (existingEmail) throw new ConflictException('This email address is already registered');
+
+    const fingerprint = params.machineFingerprint?.trim() || null;
+    if (license.boundFingerprint && fingerprint && license.boundFingerprint !== fingerprint) {
+      throw new ForbiddenException('This license key is hardware-locked to a different computer');
+    }
+    if (license.boundFingerprint && !fingerprint) {
+      throw new ForbiddenException('This hardware-locked license requires the Desktop app');
+    }
+
+    const now = new Date();
+    const expiresAt =
+      license.billingCycle === 'PERPETUAL'
+        ? null
+        : new Date(now.getTime() + license.durationDays * 24 * 60 * 60 * 1000);
+    const passwordHash = await bcrypt.hash(params.password, 12);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.profile.update({
+        where: { id: ownerMembership.profileId },
+        data: {
+          fullName: params.fullName.trim(),
+          mobile,
+          email,
+          passwordHash,
+          isActive: true,
+        },
+      });
+      await tx.business.update({
+        where: { id: license.businessId },
+        data: {
+          name: params.companyName.trim(),
+          legalName: params.companyName.trim(),
+          phone: mobile,
+          email,
+          planTier: license.planTier,
+          billingCycle: license.billingCycle,
+          subscriptionStatus: 'ACTIVE',
+          subscriptionStartsAt: now,
+          subscriptionExpiresAt: expiresAt,
+          maxUsers: license.maxUsers,
+          maxDevices: license.maxDevices,
+          cloudBackupEnabled: license.planTier !== 'OFFLINE',
+        },
+      });
+      await tx.licenseKey.update({
+        where: { id: license.id },
+        data: {
+          boundProfileId: ownerMembership.profileId,
+          status: 'ACTIVE',
+          activatedAt: now,
+          expiresAt,
+        },
+      });
+      if (fingerprint) {
+        await tx.licenseDeviceActivation.create({
+          data: {
+            licenseKeyId: license.id,
+            businessId: license.businessId,
+            machineFingerprint: fingerprint,
+            deviceName: params.deviceName?.trim() || 'Customer Device',
+            platform: params.platform?.trim() || 'web',
+          },
+        });
+      }
+    });
+
+    return {
+      activated: true,
+      businessId: license.businessId,
+      businessName: params.companyName.trim(),
+      email,
+      mobile,
     };
   }
 
