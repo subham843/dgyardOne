@@ -15,6 +15,7 @@ import {
   DELIVERY_MODES,
   DELIVERY_STATUSES,
   PERMISSIONS,
+  SUPPORTED_CURRENCIES,
   type DeliveryMode,
   type DeliveryStatus,
 } from '@dgyard/shared';
@@ -135,6 +136,10 @@ export function SalesScreen({
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [isGst, setIsGst] = useState(true);
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [currencyCode, setCurrencyCode] = useState('INR');
+  const [exchangeRate, setExchangeRate] = useState('1');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number } | null>(null);
   const [cart, setCart] = useState<CartRow[]>([]);
 
   useEffect(() => {
@@ -376,6 +381,32 @@ export function SalesScreen({
     }
   }
 
+  async function handleApplyCoupon() {
+    setError(null);
+    if (!couponInput.trim()) {
+      setAppliedCoupon(null);
+      return;
+    }
+    if (!online) {
+      setError('Connect to internet to validate coupon discount.');
+      return;
+    }
+    try {
+      const res = await mobileApiFetch<{ code: string; discountAmount: number }>('/sales/coupons/validate', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: couponInput.trim(),
+          billSubtotal: totals.grandTotal,
+        }),
+      });
+      setAppliedCoupon({ code: res.code, discountAmount: Number(res.discountAmount || 0) });
+      setSuccess(`Coupon ${res.code} applied (-${formatInr(res.discountAmount)}).`);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setError(err instanceof Error ? err.message : 'Invalid coupon');
+    }
+  }
+
   async function handleCreateInvoice() {
     setError(null);
     setSuccess(null);
@@ -413,6 +444,9 @@ export function SalesScreen({
       salesOrderId: selectedOrderId || undefined,
       isGstInvoice: isGst,
       invoiceDate,
+      currencyCode,
+      exchangeRate: Number(exchangeRate) > 0 ? Number(exchangeRate) : 1,
+      couponCode: appliedCoupon?.code || (couponInput.trim() ? couponInput.trim().toUpperCase() : undefined),
       items,
       clientRequestId,
     };
@@ -432,6 +466,10 @@ export function SalesScreen({
           setSuccess(`Invoice ${created.invoiceNumber} created & ledger updated.`);
           setCart([]);
           setSelectedOrderId('');
+          setAppliedCoupon(null);
+          setCouponInput('');
+          setCurrencyCode('INR');
+          setExchangeRate('1');
           setTab('register');
           setDelivMode('STAFF_DELIVERY');
           setDelivStaffId(staffList[0]?.id ?? '');
@@ -672,6 +710,44 @@ export function SalesScreen({
             </View>
           </View>
 
+          <View style={[styles.rowGap, { marginTop: 10 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={commonStyles.label}>Currency</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <TouchableOpacity
+                      key={c.code}
+                      onPress={() => {
+                        setCurrencyCode(c.code);
+                        if (c.code === 'INR') setExchangeRate('1');
+                      }}
+                      style={[
+                        styles.gdnChip,
+                        currencyCode === c.code && styles.gdnChipActive,
+                      ]}
+                    >
+                      <Text style={[styles.gdnTxt, currencyCode === c.code && styles.gdnTxtActive]}>
+                        {c.code}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
+            </View>
+            {currencyCode !== 'INR' && (
+              <View style={{ width: 92 }}>
+                <Text style={commonStyles.label}>Rate ₹</Text>
+                <TextInput
+                  value={exchangeRate}
+                  onChangeText={setExchangeRate}
+                  keyboardType="numeric"
+                  style={commonStyles.input}
+                />
+              </View>
+            )}
+          </View>
+
           {godowns.length > 0 && (
             <View style={{ marginTop: 12 }}>
               <Text style={commonStyles.label}>Dispatch Godown</Text>
@@ -871,6 +947,22 @@ export function SalesScreen({
             <Text style={commonStyles.outlineBtnText}>+ Add Another Product</Text>
           </TouchableOpacity>
 
+          <View style={[styles.rowGap, { marginTop: 12, alignItems: 'flex-end' }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={commonStyles.label}>Promo / Coupon Code</Text>
+              <TextInput
+                value={couponInput}
+                onChangeText={setCouponInput}
+                placeholder="e.g. FEST10"
+                autoCapitalize="characters"
+                style={commonStyles.input}
+              />
+            </View>
+            <TouchableOpacity onPress={() => void handleApplyCoupon()} style={commonStyles.outlineBtn}>
+              <Text style={commonStyles.outlineBtnText}>Apply</Text>
+            </TouchableOpacity>
+          </View>
+
           <View style={styles.summaryBox}>
             <View style={styles.rowBetween}>
               <Text style={styles.sumLbl}>Subtotal</Text>
@@ -880,14 +972,36 @@ export function SalesScreen({
               <Text style={styles.sumLbl}>Discount</Text>
               <Text style={styles.sumVal}>-{formatInr(totals.discount)}</Text>
             </View>
+            {appliedCoupon && (
+              <View style={styles.rowBetween}>
+                <Text style={styles.sumLbl}>Coupon ({appliedCoupon.code})</Text>
+                <Text style={[styles.sumVal, { color: COLORS.emerald }]}>
+                  -{formatInr(appliedCoupon.discountAmount)}
+                </Text>
+              </View>
+            )}
             <View style={styles.rowBetween}>
               <Text style={styles.sumLbl}>GST Tax</Text>
               <Text style={styles.sumVal}>{formatInr(totals.tax)}</Text>
             </View>
             <View style={[styles.rowBetween, styles.grandLine]}>
               <Text style={styles.grandLbl}>Net Invoice Total</Text>
-              <Text style={styles.grandVal}>{formatInr(totals.grandTotal)}</Text>
+              <Text style={styles.grandVal}>
+                {formatInr(Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)))}
+              </Text>
             </View>
+            {currencyCode !== 'INR' && Number(exchangeRate) > 0 && (
+              <View style={styles.rowBetween}>
+                <Text style={styles.sumLbl}>Foreign Equivalent</Text>
+                <Text style={[styles.sumVal, { color: COLORS.primary }]}>
+                  {currencyCode}{' '}
+                  {(
+                    Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)) /
+                    Number(exchangeRate)
+                  ).toFixed(2)}
+                </Text>
+              </View>
+            )}
           </View>
 
           <TouchableOpacity

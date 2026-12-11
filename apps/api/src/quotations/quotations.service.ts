@@ -49,6 +49,7 @@ export class QuotationsService {
       discountAmount: Number(q.discountAmount),
       taxAmount: Number(q.taxAmount),
       totalAmount: Number(q.totalAmount),
+      exchangeRate: Number(q.exchangeRate),
       items: q.items.map((it) => ({
         ...it,
         unitPrice: Number(it.unitPrice),
@@ -68,6 +69,8 @@ export class QuotationsService {
       quotationDate?: string;
       validUntil?: string;
       termsAndNotes?: string;
+      currencyCode?: string;
+      exchangeRate?: number;
       items: Array<{
         productId: string;
         quantity: number;
@@ -128,6 +131,12 @@ export class QuotationsService {
       };
     });
 
+    const currencyCode = (input.currencyCode || 'INR').trim().toUpperCase();
+    const exchangeRate =
+      input.exchangeRate && Number.isFinite(input.exchangeRate) && input.exchangeRate > 0
+        ? Number(input.exchangeRate.toFixed(4))
+        : 1;
+
     const created = await this.prisma.$transaction(async (tx) => {
       const quotationNumber = await this.sequenceService.nextNumber(
         tx,
@@ -148,6 +157,8 @@ export class QuotationsService {
           discountAmount: Number(discountAmount.toFixed(2)),
           taxAmount: Number(taxAmount.toFixed(2)),
           totalAmount: Number(totalAmount.toFixed(2)),
+          currencyCode,
+          exchangeRate,
           termsAndNotes: input.termsAndNotes?.trim() || null,
           items: { create: lineRows },
         },
@@ -164,6 +175,7 @@ export class QuotationsService {
       discountAmount: Number(created.discountAmount),
       taxAmount: Number(created.taxAmount),
       totalAmount: Number(created.totalAmount),
+      exchangeRate: Number(created.exchangeRate),
     };
   }
 
@@ -187,6 +199,8 @@ export class QuotationsService {
       dealerId: q.dealerId,
       branchId: q.branchId,
       isGstInvoice: true,
+      currencyCode: q.currencyCode || 'INR',
+      exchangeRate: Number(q.exchangeRate) || 1,
       items: q.items.map((it) => ({
         productId: it.productId,
         quantity: it.quantity,

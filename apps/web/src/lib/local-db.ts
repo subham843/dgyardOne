@@ -691,6 +691,439 @@ export function queryLocalSnapshotGet<T>(path: string): T | null {
         },
       } as unknown as T;
     }
+    case '/khata/summary': {
+      const biz = (snap.business || {}) as Record<string, unknown>;
+      const dueDays = Number(biz.defaultDueDays ?? 30);
+      const nowMs = Date.now();
+      const cachedSummary = getPersistentCachedGet<Record<string, unknown>>('/khata/summary');
+      const cachedEntries = Array.isArray(cachedSummary?.entries) ? cachedSummary.entries : [];
+
+      const dealers = snap.dealers
+        .filter((d) => d.isActive !== false)
+        .map((d) => {
+          const opening = Number(d.openingBalance ?? 0);
+          const invs = snap.salesInvoices.filter((i) => i.dealerId === d.id && i.status !== 'CANCELLED');
+          const billed = invs.reduce((s, i) => s + Number(i.totalAmount ?? 0), 0);
+          const paid = snap.payments
+            .filter((p) => p.dealerId === d.id)
+            .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+          const netBalance = Number((opening + billed - paid).toFixed(2));
+          let overdueAmount = 0;
+          let maxOverdueDays = 0;
+          for (const inv of invs) {
+            const bal = Math.max(0, Number(inv.totalAmount ?? 0) - Number(inv.paidAmount ?? 0));
+            if (bal <= 0.01) continue;
+            const dueMs = inv.dueDate
+              ? new Date(String(inv.dueDate)).getTime()
+              : new Date(String(inv.invoiceDate || Date.now())).getTime() + dueDays * 86400_000;
+            const days = Math.floor((nowMs - dueMs) / 86400_000);
+            if (days > 0) {
+              overdueAmount += bal;
+              if (days > maxOverdueDays) maxOverdueDays = days;
+            }
+          }
+          return {
+            ...d,
+            openingBalance: opening,
+            creditLimit: Number(d.creditLimit ?? 0),
+            netBalance,
+            overdueAmount: Number(overdueAmount.toFixed(2)),
+            maxOverdueDays,
+          };
+        });
+
+      const suppliers = snap.suppliers
+        .filter((s) => s.isActive !== false)
+        .map((s) => {
+          const opening = Number(s.openingBalance ?? 0);
+          const billed = snap.purchaseBills
+            .filter((b) => b.supplierId === s.id && b.status !== 'CANCELLED')
+            .reduce((acc, b) => acc + Number(b.totalAmount ?? 0), 0);
+          return {
+            ...s,
+            openingBalance: opening,
+            netPayable: Number((opening + billed).toFixed(2)),
+          };
+        });
+
+      return {
+        business: biz,
+        totals: {
+          youWillGet: Number(
+            dealers.filter((d) => d.netBalance > 0).reduce((s, d) => s + d.netBalance, 0).toFixed(2),
+          ),
+          youWillGive: Number(
+            suppliers.filter((s) => s.netPayable > 0).reduce((s, x) => s + x.netPayable, 0).toFixed(2),
+          ),
+        },
+        dealers,
+        suppliers,
+        entries: cachedEntries,
+        reminderLogs: Array.isArray(cachedSummary?.reminderLogs) ? cachedSummary.reminderLogs : [],
+      } as unknown as T;
+    }
+    case '/accounting/day-book': {
+      const fromStr = params.get('from');
+      const toStr = params.get('to');
+      const typeFilter = (params.get('voucherType') || 'ALL').toUpperCase();
+      const fromMs = fromStr ? new Date(`${fromStr}T00:00:00`).getTime() : 0;
+      const toMs = toStr ? new Date(`${toStr}T23:59:59.999`).getTime() : Number.MAX_SAFE_INTEGER;
+      const inRange = (d: unknown) => {
+        const ms = new Date(String(d || '')).getTime();
+        return Number.isFinite(ms) && ms >= fromMs && ms <= toMs;
+      };
+
+      const rows: Array<Record<string, unknown>> = [];
+      if (typeFilter === 'ALL' || typeFilter === 'SALES') {
+        for (const s of snap.salesInvoices) {
+          if (s.status === 'CANCELLED' || !inRange(s.invoiceDate)) continue;
+          const dealer = snap.dealers.find((d) => d.id === s.dealerId);
+          const amt = Number(s.totalAmount ?? 0);
+          rows.push({
+            id: `sale-${s.id}`,
+            date: String(s.invoiceDate || ''),
+            voucherNo: String(s.invoiceNumber || ''),
+            voucherType: 'SALES',
+            partyOrLedger: String(dealer?.shopName || dealer?.name || 'Customer'),
+            narration: s.isGstInvoice !== false ? 'GST Tax Invoice' : 'Bill of Supply',
+            debitAmount: amt,
+            creditAmount: 0,
+            amount: amt,
+          });
+        }
+      }
+      if (typeFilter === 'ALL' || typeFilter === 'PURCHASE') {
+        for (const p of snap.purchaseBills) {
+          if (p.status === 'CANCELLED' || !inRange(p.purchaseDate)) continue;
+          const sup = snap.suppliers.find((x) => x.id === p.supplierId);
+          const amt = Number(p.totalAmount ?? 0);
+          rows.push({
+            id: `pur-${p.id}`,
+            date: String(p.purchaseDate || ''),
+            voucherNo: String(p.billNumber || ''),
+            voucherType: 'PURCHASE',
+            partyOrLedger: String(sup?.name || 'Supplier'),
+            narration: `Supplier Inv: ${String(p.supplierInvoiceNumber || '')}`,
+            debitAmount: 0,
+            creditAmount: amt,
+            amount: amt,
+          });
+        }
+      }
+      if (typeFilter === 'ALL' || typeFilter === 'RECEIPT') {
+        for (const r of snap.payments) {
+          if (!inRange(r.paymentDate)) continue;
+          const dealer = snap.dealers.find((d) => d.id === r.dealerId);
+          const amt = Number(r.amount ?? 0);
+          rows.push({
+            id: `rcpt-${r.id}`,
+            date: String(r.paymentDate || ''),
+            voucherNo: String(r.receiptNumber || ''),
+            voucherType: 'RECEIPT',
+            partyOrLedger: String(dealer?.shopName || dealer?.name || 'Customer'),
+            narration: String(r.remarks || `Receipt (${String(r.paymentMode || 'CASH')})`),
+            debitAmount: amt,
+            creditAmount: 0,
+            amount: amt,
+            mode: String(r.paymentMode || 'CASH'),
+          });
+        }
+      }
+
+      const filtered = search
+        ? rows.filter((r) =>
+            `${r.voucherNo || ''} ${r.partyOrLedger || ''} ${r.narration || ''}`
+              .toLowerCase()
+              .includes(search),
+          )
+        : rows;
+      filtered.sort(
+        (a, b) => new Date(String(b.date)).getTime() - new Date(String(a.date)).getTime(),
+      );
+      const sumType = (t: string) =>
+        Number(
+          filtered
+            .filter((r) => r.voucherType === t)
+            .reduce((acc, r) => acc + Number(r.amount || 0), 0)
+            .toFixed(2),
+        );
+
+      return {
+        rows: filtered,
+        summary: {
+          count: filtered.length,
+          totalSales: sumType('SALES'),
+          totalPurchases: sumType('PURCHASE'),
+          totalReceipts: sumType('RECEIPT'),
+          totalPayments: 0,
+          totalExpenses: 0,
+          totalKhata: 0,
+        },
+      } as unknown as T;
+    }
+    case '/accounting/ageing': {
+      const biz = (snap.business || {}) as Record<string, unknown>;
+      const dueDays = Number(biz.defaultDueDays ?? 30);
+      const annualInterestPct = Number(biz.overdueInterestPercent ?? 0);
+      const asOfStr = params.get('asOf');
+      const asOfDate = asOfStr ? new Date(`${asOfStr}T23:59:59.999`) : new Date();
+      const asOfMs = asOfDate.getTime();
+      const mode = (params.get('type') || 'ALL').toUpperCase();
+
+      const buildRow = (
+        id: string,
+        billNo: string,
+        billDateRaw: unknown,
+        dueDateRaw: unknown,
+        partyId: string,
+        partyName: string,
+        mobile: string,
+        total: number,
+        paid: number,
+        kind: 'RECEIVABLE' | 'PAYABLE',
+      ) => {
+        const pending = Number(Math.max(0, total - paid).toFixed(2));
+        if (pending <= 0.01) return null;
+        const billDate = new Date(String(billDateRaw || Date.now()));
+        const effectiveDue = dueDateRaw
+          ? new Date(String(dueDateRaw))
+          : new Date(billDate.getTime() + dueDays * 86400_000);
+        const overdueDays = Math.floor((asOfMs - effectiveDue.getTime()) / 86400_000);
+        const bucket =
+          overdueDays <= 0
+            ? 'NOT_DUE'
+            : overdueDays <= 30
+              ? '0_30'
+              : overdueDays <= 60
+                ? '31_60'
+                : overdueDays <= 90
+                  ? '61_90'
+                  : '90_PLUS';
+        const interestAccrued =
+          kind === 'RECEIVABLE' && overdueDays > 0 && annualInterestPct > 0
+            ? Number(((pending * annualInterestPct * overdueDays) / (365 * 100)).toFixed(2))
+            : 0;
+        return {
+          id,
+          kind,
+          billNo,
+          billDate: billDate.toISOString(),
+          dueDate: effectiveDue.toISOString(),
+          partyId,
+          partyName,
+          mobile,
+          totalAmount: total,
+          pendingAmount: pending,
+          overdueDays: Math.max(0, overdueDays),
+          bucket,
+          interestAccrued,
+        };
+      };
+
+      const receivables =
+        mode === 'ALL' || mode === 'RECEIVABLE'
+          ? snap.salesInvoices
+              .filter((i) => i.status !== 'CANCELLED')
+              .map((inv) => {
+                const d = snap.dealers.find((x) => x.id === inv.dealerId);
+                return buildRow(
+                  inv.id,
+                  String(inv.invoiceNumber || ''),
+                  inv.invoiceDate,
+                  inv.dueDate,
+                  String(inv.dealerId || ''),
+                  String(d?.shopName || d?.name || 'Customer'),
+                  String(d?.mobile || ''),
+                  Number(inv.totalAmount ?? 0),
+                  Number(inv.paidAmount ?? 0),
+                  'RECEIVABLE',
+                );
+              })
+              .filter((x): x is NonNullable<typeof x> => x !== null)
+          : [];
+
+      const payables =
+        mode === 'ALL' || mode === 'PAYABLE'
+          ? snap.purchaseBills
+              .filter((b) => b.status !== 'CANCELLED')
+              .map((pb) => {
+                const s = snap.suppliers.find((x) => x.id === pb.supplierId);
+                return buildRow(
+                  pb.id,
+                  String(pb.billNumber || ''),
+                  pb.purchaseDate,
+                  pb.dueDate,
+                  String(pb.supplierId || ''),
+                  String(s?.name || 'Supplier'),
+                  String(s?.mobile || ''),
+                  Number(pb.totalAmount ?? 0),
+                  Number(pb.paidAmount ?? 0),
+                  'PAYABLE',
+                );
+              })
+              .filter((x): x is NonNullable<typeof x> => x !== null)
+          : [];
+
+      const summarize = (list: typeof receivables) => {
+        let notDue = 0;
+        let b0 = 0;
+        let b31 = 0;
+        let b61 = 0;
+        let b90 = 0;
+        let totalPending = 0;
+        let totalInterest = 0;
+        for (const r of list) {
+          totalPending += r.pendingAmount;
+          totalInterest += r.interestAccrued;
+          if (r.bucket === 'NOT_DUE') notDue += r.pendingAmount;
+          else if (r.bucket === '0_30') b0 += r.pendingAmount;
+          else if (r.bucket === '31_60') b31 += r.pendingAmount;
+          else if (r.bucket === '61_90') b61 += r.pendingAmount;
+          else b90 += r.pendingAmount;
+        }
+        return {
+          notDue: Number(notDue.toFixed(2)),
+          bucket0_30: Number(b0.toFixed(2)),
+          bucket31_60: Number(b31.toFixed(2)),
+          bucket61_90: Number(b61.toFixed(2)),
+          bucket90Plus: Number(b90.toFixed(2)),
+          totalPending: Number(totalPending.toFixed(2)),
+          totalInterest: Number(totalInterest.toFixed(2)),
+        };
+      };
+
+      return {
+        asOf: asOfDate.toISOString(),
+        defaultDueDays: dueDays,
+        annualInterestPercent: annualInterestPct,
+        receivableSummary: summarize(receivables),
+        payableSummary: summarize(payables),
+        receivables,
+        payables,
+      } as unknown as T;
+    }
+    case '/accounting/cost-centres':
+      return (getPersistentCachedGet<unknown[]>('/accounting/cost-centres') ?? []) as unknown as T;
+    case '/accounting/cost-centres/pnl': {
+      const centres = getPersistentCachedGet<Array<Record<string, unknown>>>('/accounting/cost-centres') ?? [];
+      return centres.map((cc) => {
+        const rev = snap.salesInvoices
+          .filter((i) => i.costCentreId === cc.id && i.status !== 'CANCELLED')
+          .reduce((s, i) => s + Number(i.subtotal ?? i.totalAmount ?? 0) - Number(i.discountAmount ?? 0), 0);
+        const dir = snap.purchaseBills
+          .filter((p) => p.costCentreId === cc.id && p.status !== 'CANCELLED')
+          .reduce((s, p) => s + Number(p.subtotal ?? p.totalAmount ?? 0), 0);
+        return {
+          ...cc,
+          revenue: Number(rev.toFixed(2)),
+          directPurchases: Number(dir.toFixed(2)),
+          expenses: 0,
+          netProfit: Number((rev - dir).toFixed(2)),
+        };
+      }) as unknown as T;
+    }
+    case '/sales/coupons':
+      return (getPersistentCachedGet<unknown[]>('/sales/coupons') ?? []) as unknown as T;
+    case '/sales/recurring':
+      return (getPersistentCachedGet<unknown[]>('/sales/recurring') ?? []) as unknown as T;
+    case '/reports/gst/gstr3b': {
+      const biz = (snap.business || {}) as Record<string, unknown>;
+      const fromStr = params.get('from');
+      const toStr = params.get('to');
+      const fromMs = fromStr ? new Date(`${fromStr}T00:00:00`).getTime() : 0;
+      const toMs = toStr ? new Date(`${toStr}T23:59:59.999`).getTime() : Number.MAX_SAFE_INTEGER;
+      const inRange = (d: unknown) => {
+        const ms = new Date(String(d || '')).getTime();
+        return Number.isFinite(ms) && ms >= fromMs && ms <= toMs;
+      };
+      let outwardTaxable = 0;
+      let outwardGst = 0;
+      let exemptOrNil = 0;
+      let outwardRcm = 0;
+      for (const inv of snap.salesInvoices) {
+        if (inv.status === 'CANCELLED' || !inRange(inv.invoiceDate)) continue;
+        const taxable = Math.max(0, Number(inv.subtotal ?? inv.totalAmount ?? 0) - Number(inv.discountAmount ?? 0));
+        if (inv.isGstInvoice !== false) {
+          outwardTaxable += taxable;
+          outwardGst += Number(inv.taxAmount ?? 0);
+        } else {
+          exemptOrNil += taxable;
+        }
+        if (inv.isReverseCharge) outwardRcm += Number(inv.rcmTaxAmount ?? 0);
+      }
+      const purItc = snap.purchaseBills
+        .filter((b) => b.status !== 'CANCELLED' && inRange(b.purchaseDate))
+        .reduce((s, b) => s + Number(b.taxAmount ?? 0), 0);
+      const purRcm = snap.purchaseBills
+        .filter((b) => b.status !== 'CANCELLED' && inRange(b.purchaseDate) && b.isReverseCharge)
+        .reduce((s, b) => s + Number(b.rcmTaxAmount ?? 0), 0);
+      const rcmLiab = Number((outwardRcm + purRcm).toFixed(2));
+      const netCashPayable = Math.max(0, outwardGst - purItc) + rcmLiab;
+      const carryFwd = Math.max(0, purItc - outwardGst);
+      const compRate = Number(biz.compositionRatePercent ?? 1);
+      const compTurn = outwardTaxable + exemptOrNil;
+      return {
+        gstin: String(biz.gstin || ''),
+        legalName: String(biz.legalName || biz.name || ''),
+        gstScheme: String(biz.gstScheme || 'REGULAR'),
+        compositionRatePercent: compRate,
+        table3_1: {
+          outwardTaxableSupplies: Number(outwardTaxable.toFixed(2)),
+          outwardTaxTotal: Number(outwardGst.toFixed(2)),
+          outwardCgst: Number((outwardGst / 2).toFixed(2)),
+          outwardSgst: Number((outwardGst / 2).toFixed(2)),
+          exemptZeroRatedSupplies: Number(exemptOrNil.toFixed(2)),
+          inwardRcmLiability: rcmLiab,
+        },
+        table4_itc: {
+          purchaseInputTax: Number(purItc.toFixed(2)),
+          expenseInputTax: 0,
+          itcReversedReturns: 0,
+          netEligibleItc: Number(purItc.toFixed(2)),
+          itcCgst: Number((purItc / 2).toFixed(2)),
+          itcSgst: Number((purItc / 2).toFixed(2)),
+        },
+        taxPayable: {
+          netCashGstPayable: Number(netCashPayable.toFixed(2)),
+          itcCarryForward: Number(carryFwd.toFixed(2)),
+          compositionTurnover: Number(compTurn.toFixed(2)),
+          compositionTaxPayable: Number(((compTurn * compRate) / 100).toFixed(2)),
+        },
+      } as unknown as T;
+    }
+    case '/reports/profit-margins': {
+      const stockValuation = snap.products
+        .map((p) => {
+          const qty = snap.inventoryBalances
+            .filter((b) => b.productId === p.id)
+            .reduce((s, b) => s + Number(b.quantity ?? 0), 0);
+          const costVal = Number((qty * Number(p.purchasePrice ?? 0)).toFixed(2));
+          const retVal = Number((qty * Number(p.sellingPrice ?? 0)).toFixed(2));
+          return {
+            productId: p.id,
+            name: String(p.name || ''),
+            sku: String(p.sku || ''),
+            currentStock: qty,
+            costValuation: costVal,
+            retailValuation: retVal,
+          };
+        })
+        .filter((x) => x.currentStock > 0)
+        .sort((a, b) => b.costValuation - a.costValuation);
+      const totalStockCostValue = stockValuation.reduce((s, r) => s + r.costValuation, 0);
+      return {
+        summary: {
+          totalRevenue: 0,
+          totalCost: 0,
+          totalGrossProfit: 0,
+          overallMarginPct: 0,
+          totalStockCostValue: Number(totalStockCostValue.toFixed(2)),
+        },
+        itemMargins: [],
+        partyMargins: [],
+        stockValuation,
+      } as unknown as T;
+    }
     default:
       return null;
   }

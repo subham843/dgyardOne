@@ -9,6 +9,13 @@ import { useAuth } from '@/lib/auth-context';
 import { downloadCsv } from '@/lib/export-utils';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
+interface CostCentreOption {
+  id: string;
+  code: string;
+  name: string;
+  isActive: boolean;
+}
+
 interface BusinessExpense {
   id: string;
   expenseDate: string;
@@ -20,6 +27,8 @@ interface BusinessExpense {
   amount: number;
   paymentMode: PaymentMode;
   remarks: string | null;
+  costCentreId?: string | null;
+  costCentre?: { id: string; code: string; name: string } | null;
   branch: { id: string; name: string };
 }
 
@@ -70,7 +79,9 @@ export default function ExpensesPage() {
   const [expVendorName, setExpVendorName] = useState('');
   const [expBillNumber, setExpBillNumber] = useState('');
   const [expTaxPercent, setExpTaxPercent] = useState('0');
+  const [expCostCentreId, setExpCostCentreId] = useState('');
   const [expRemarks, setExpRemarks] = useState('');
+  const [costCentres, setCostCentres] = useState<CostCentreOption[]>([]);
 
   // Staff claim form
   const [stDate, setStDate] = useState(todayStr());
@@ -85,14 +96,16 @@ export default function ExpensesPage() {
       if (from) qs.set('from', from);
       if (to) qs.set('to', to);
       const qStr = qs.toString() ? `?${qs.toString()}` : '';
-      const [busRes, stRows] = await Promise.all([
+      const [busRes, stRows, ccRows] = await Promise.all([
         apiFetch<{ totalAmount: number; totalTaxAmount?: number; expenses: BusinessExpense[] }>(`/expenses${qStr}`),
         apiFetch<StaffExpenseRow[]>('/expenses/staff'),
+        apiFetch<CostCentreOption[]>('/accounting/cost-centres').catch(() => []),
       ]);
       setTotalAmount(busRes.totalAmount);
       setTotalTaxAmount(busRes.totalTaxAmount ?? 0);
       setExpenses(busRes.expenses);
       setStaffClaims(stRows);
+      setCostCentres((ccRows || []).filter((c) => c.isActive));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load expenses');
     }
@@ -121,6 +134,7 @@ export default function ExpensesPage() {
           vendorName: expVendorName.trim() || undefined,
           billNumber: expBillNumber.trim() || undefined,
           taxPercent: Number(expTaxPercent) > 0 ? Number(expTaxPercent) : 0,
+          costCentreId: expCostCentreId || undefined,
           remarks: expRemarks.trim() || undefined,
         }),
       });
@@ -128,13 +142,14 @@ export default function ExpensesPage() {
       setExpVendorName('');
       setExpBillNumber('');
       setExpTaxPercent('0');
+      setExpCostCentreId('');
       setExpRemarks('');
       setSuccess('Business expense recorded & posted to Operating Expenses ledger.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record expense');
     }
-  }, [expAmount, expBillNumber, expCategory, expDate, expMode, expRemarks, expTaxPercent, expVendorName, loadAll]);
+  }, [expAmount, expBillNumber, expCategory, expCostCentreId, expDate, expMode, expRemarks, expTaxPercent, expVendorName, loadAll]);
 
   useEffect(() => {
     if (tab !== 'business' || !canManage) return;
@@ -346,7 +361,21 @@ export default function ExpensesPage() {
                 <option value="18">GST 18% ITC</option>
                 <option value="28">GST 28% ITC</option>
               </select>
-              <div className="sm:col-span-3 flex gap-2">
+              <select
+                data-tally-field="true"
+                value={expCostCentreId}
+                onChange={(e) => setExpCostCentreId(e.target.value)}
+                title="Cost Centre / Department"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              >
+                <option value="">Cost Centre (Optional)</option>
+                {costCentres.map((cc) => (
+                  <option key={cc.id} value={cc.id}>
+                    {cc.code} — {cc.name}
+                  </option>
+                ))}
+              </select>
+              <div className="sm:col-span-2 flex gap-2">
                 <input
                   data-tally-field="true"
                   value={expRemarks}
@@ -384,7 +413,14 @@ export default function ExpensesPage() {
                     <td className="px-4 py-2.5 text-xs text-slate-600">
                       {new Date(ex.expenseDate).toLocaleDateString('en-IN')}
                     </td>
-                    <td className="px-4 py-2.5 font-medium">{ex.category}</td>
+                    <td className="px-4 py-2.5 font-medium">
+                      <div>{ex.category}</div>
+                      {ex.costCentre && (
+                        <span className="mt-0.5 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                          {ex.costCentre.code} • {ex.costCentre.name}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-xs text-slate-600">
                       {ex.vendorName ? (
                         <div>

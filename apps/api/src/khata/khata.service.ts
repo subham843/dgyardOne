@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { PaymentMode, type Prisma } from '@prisma/client';
 import * as crypto from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
@@ -9,12 +10,49 @@ import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class KhataService {
+  private readonly logger = new Logger(KhataService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sequenceService: SequenceService,
     private readonly auditService: AuditService,
     @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
+
+  private async dispatchWhatsAppCloudReminder(mobile: string, message: string): Promise<boolean> {
+    const token = process.env.WHATSAPP_CLOUD_ACCESS_TOKEN?.trim();
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+    if (!token || !phoneNumberId) return false;
+
+    const digits = (mobile || '').replace(/\D/g, '');
+    const waPhone = digits.length === 10 ? `91${digits}` : digits;
+    if (waPhone.length < 10) return false;
+
+    try {
+      const res = await fetch(`https://graph.facebook.com/v20.0/${phoneNumberId}/messages`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: waPhone,
+          type: 'text',
+          text: { body: message },
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        this.logger.warn(`WhatsApp Cloud dispatch HTTP ${res.status}: ${errText.slice(0, 200)}`);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      this.logger.warn(`WhatsApp Cloud dispatch error: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
 
   private buildUpiUri(upiId: string | null | undefined, payeeName: string, amount: number, note: string): string | null {
     const id = upiId?.trim();
@@ -417,9 +455,14 @@ export class KhataService {
     const digits = (dealer.mobile || '').replace(/\D/g, '');
     const waPhone = digits.length === 10 ? `91${digits}` : digits;
     const whatsappUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
+    const cloudApiSent =
+      (input.channel || 'WHATSAPP') === 'WHATSAPP'
+        ? await this.dispatchWhatsAppCloudReminder(dealer.mobile || '', message)
+        : false;
 
     return {
       log: { ...log, overdueAmount: Number(log.overdueAmount) },
+      cloudApiSent,
       whatsappUrl,
       message,
       portalPath,
@@ -432,6 +475,69 @@ export class KhataService {
         netBalance: dueAmt,
       },
     };
+  }
+
+  @Cron('0 9 * * *')
+  async runDailyOverdueReminders() {
+    const businesses = await this.prisma.business.findMany({
+      where: { isActive: true, autoRemindEnabled: true },
+      select: { id: true, name: true, upiId: true, upiPayeeName: true },
+    });
+
+    const since = new Date(Date.now() - 24 * 3600_000);
+    for (const biz of businesses) {
+      try {
+        const summary = await this.listSummary(biz.id);
+        const overdueDealers = summary.dealers.filter((d) => d.overdueAmount > 0 && d.netBalance > 0);
+        if (overdueDealers.length === 0) continue;
+
+        const recentLogs = await this.prisma.paymentReminderLog.findMany({
+          where: { businessId: biz.id, sentAt: { gte: since } },
+          select: { dealerId: true },
+        });
+        const recentlyReminded = new Set(recentLogs.map((r) => r.dealerId));
+
+        let dispatchedCount = 0;
+        for (const d of overdueDealers) {
+          if (recentlyReminded.has(d.id)) continue;
+          const token = d.portalToken || (await this.ensurePortalToken(biz.id, d.id));
+          const msg = [
+            `Namaste ${d.shopName || d.name},`,
+            `Automated Payment Reminder from *${biz.name}*.`,
+            `Overdue Balance: *₹${d.overdueAmount.toFixed(2)}* (${d.maxOverdueDays} days overdue). Total Due: ₹${d.netBalance.toFixed(2)}.`,
+            biz.upiId ? `Pay via UPI ID: *${biz.upiId}*` : null,
+            `Statement Link Token: ${token}`,
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+          await this.prisma.paymentReminderLog.create({
+            data: {
+              businessId: biz.id,
+              dealerId: d.id,
+              channel: 'AUTO_CRON',
+              overdueAmount: d.netBalance,
+              message: msg,
+            },
+          });
+          await this.dispatchWhatsAppCloudReminder(d.mobile || '', msg);
+          dispatchedCount++;
+        }
+
+        if (dispatchedCount > 0) {
+          void this.notificationsService?.notifyRoles({
+            businessId: biz.id,
+            roleCodes: ['OWNER', 'ACCOUNTANT', 'SALES_MANAGER'],
+            eventType: 'AUTO_OVERDUE_REMINDERS',
+            title: `Auto Reminders Logged • ${dispatchedCount} Overdue Parties`,
+            body: `Daily scheduler logged payment reminders for ${dispatchedCount} overdue customer(s) in ${biz.name}.`,
+            targetScreen: 'khata',
+          });
+        }
+      } catch (err) {
+        this.logger.warn(`Auto reminder cron failed for business ${biz.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 
   async getPublicStatementByToken(token: string) {

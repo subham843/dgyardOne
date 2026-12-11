@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { PERMISSIONS, calculateLineTotals } from '@dgyard/shared';
+import { PERMISSIONS, SUPPORTED_CURRENCIES, calculateLineTotals } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { VoucherPrintView } from '@/components/voucher-print-view';
@@ -42,6 +42,8 @@ interface QuotationRow {
   discountAmount: number;
   taxAmount: number;
   totalAmount: number;
+  currencyCode?: string;
+  exchangeRate?: number;
   termsAndNotes: string | null;
   convertedInvoiceId: string | null;
   dealer: Dealer;
@@ -95,6 +97,8 @@ export default function QuotationsPage() {
   const [dealerId, setDealerId] = useState('');
   const [quotationDate, setQuotationDate] = useState(todayStr());
   const [validUntil, setValidUntil] = useState('');
+  const [currencyCode, setCurrencyCode] = useState('INR');
+  const [exchangeRate, setExchangeRate] = useState('1');
   const [termsAndNotes, setTermsAndNotes] = useState(
     '1. Prices valid for 15 days from quotation date.\n2. Taxes extra as applicable.',
   );
@@ -185,6 +189,8 @@ export default function QuotationsPage() {
           dealerId,
           quotationDate,
           validUntil: validUntil || undefined,
+          currencyCode,
+          exchangeRate: Number(exchangeRate) > 0 ? Number(exchangeRate) : 1,
           termsAndNotes: termsAndNotes.trim() || undefined,
           items: validItems.map((l) => ({
             productId: l.productId,
@@ -334,14 +340,24 @@ export default function QuotationsPage() {
             docHeading: 'QUOTATION / ESTIMATE',
             docNumber: printQuote.quotationNumber,
             docDate: printQuote.quotationDate,
-            extraMeta: printQuote.validUntil
-              ? [
-                  {
-                    label: 'Valid Until',
-                    value: new Date(printQuote.validUntil).toLocaleDateString('en-IN'),
-                  },
-                ]
-              : undefined,
+            extraMeta: [
+              ...(printQuote.validUntil
+                ? [
+                    {
+                      label: 'Valid Until',
+                      value: new Date(printQuote.validUntil).toLocaleDateString('en-IN'),
+                    },
+                  ]
+                : []),
+              ...(printQuote.currencyCode && printQuote.currencyCode !== 'INR'
+                ? [
+                    {
+                      label: 'Foreign Estimate',
+                      value: `${printQuote.currencyCode} ${(printQuote.totalAmount / (printQuote.exchangeRate || 1)).toFixed(2)} (@ ₹${Number(printQuote.exchangeRate || 1).toFixed(2)})`,
+                    },
+                  ]
+                : []),
+            ],
             partyLabel: 'Prepared For',
             partyName: printQuote.dealer.shopName || printQuote.dealer.name,
             partySublabel: `${printQuote.dealer.name} • ${printQuote.dealer.mobile}`,
@@ -377,7 +393,7 @@ export default function QuotationsPage() {
           onSubmit={handleCreateQuotation}
           className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
         >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Customer / Dealer *
@@ -406,6 +422,36 @@ export default function QuotationsPage() {
                 value={validUntil}
                 onChange={(e) => setValidUntil(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Currency</label>
+              <select
+                value={currencyCode}
+                onChange={(e) => {
+                  const cur = e.target.value;
+                  setCurrencyCode(cur);
+                  if (cur === 'INR') setExchangeRate('1');
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              >
+                {SUPPORTED_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} ({c.symbol})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Rate (₹ / Unit)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                disabled={currencyCode === 'INR'}
+                value={exchangeRate}
+                onChange={(e) => setExchangeRate(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm disabled:bg-slate-100"
               />
             </div>
           </div>
@@ -565,12 +611,17 @@ export default function QuotationsPage() {
               />
             </div>
             <div className="flex flex-col items-end justify-between gap-2 text-xs">
-              <div className="flex gap-5">
+              <div className="flex flex-wrap gap-5 items-baseline">
                 <span>Taxable: ₹{(totals.gross - totals.discount).toFixed(2)}</span>
                 <span>GST: ₹{totals.tax.toFixed(2)}</span>
                 <span className="text-base font-bold text-slate-900">
                   Estimate: ₹{totals.net.toFixed(2)}
                 </span>
+                {currencyCode !== 'INR' && Number(exchangeRate) > 0 && (
+                  <span className="rounded bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">
+                    ≈ {currencyCode} {(totals.net / Number(exchangeRate)).toFixed(2)}
+                  </span>
+                )}
               </div>
               <button
                 type="submit"
@@ -630,7 +681,12 @@ export default function QuotationsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                    ₹{q.totalAmount.toFixed(2)}
+                    <div>₹{q.totalAmount.toFixed(2)}</div>
+                    {q.currencyCode && q.currencyCode !== 'INR' && (
+                      <div className="text-[11px] font-medium text-indigo-600">
+                        {q.currencyCode} {(q.totalAmount / (q.exchangeRate || 1)).toFixed(2)}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs">
                     <span

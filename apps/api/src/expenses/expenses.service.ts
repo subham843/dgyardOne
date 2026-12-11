@@ -42,6 +42,7 @@ export class ExpensesService {
       narration: string;
       amount: number;
       isCash: boolean;
+      costCentreId?: string;
     },
   ) {
     const cashOrBankCode = params.isCash ? '1001' : '1002';
@@ -70,6 +71,7 @@ export class ExpensesService {
         referenceType: params.referenceType,
         referenceId: params.referenceId,
         narration: params.narration,
+        costCentreId: params.costCentreId || undefined,
         lines: {
           create: [
             { accountId: expAcc.id, debit: params.amount, credit: 0 },
@@ -98,7 +100,10 @@ export class ExpensesService {
         expenseDate,
         category: filters?.category ? { equals: filters.category, mode: 'insensitive' } : undefined,
       },
-      include: { branch: { select: { id: true, name: true, code: true } } },
+      include: {
+        branch: { select: { id: true, name: true, code: true } },
+        costCentre: { select: { id: true, code: true, name: true } },
+      },
       orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
       take: 250,
     });
@@ -128,9 +133,19 @@ export class ExpensesService {
       paymentMode: PaymentMode;
       remarks?: string;
       receiptUrl?: string;
+      costCentreId?: string;
     },
   ) {
     const branchId = await this.resolveBranchId(user.businessId, input.branchId ?? user.branchId);
+    let costCentreId: string | null = null;
+    if (input.costCentreId) {
+      const cc = await this.prisma.costCentre.findFirst({
+        where: { id: input.costCentreId, businessId: user.businessId, isActive: true },
+        select: { id: true },
+      });
+      if (!cc) throw new NotFoundException('Active cost centre not found');
+      costCentreId = cc.id;
+    }
     const expenseDate = new Date(input.expenseDate);
     const taxPct = Number(input.taxPercent ?? 0);
     const computedTax =
@@ -156,8 +171,12 @@ export class ExpensesService {
             paymentMode: input.paymentMode,
             remarks: input.remarks?.trim() || null,
             receiptUrl: input.receiptUrl?.trim() || null,
+            costCentreId,
           },
-          include: { branch: { select: { id: true, name: true } } },
+          include: {
+            branch: { select: { id: true, name: true } },
+            costCentre: { select: { id: true, code: true, name: true } },
+          },
         });
 
         await this.postExpenseJournal(tx, {
@@ -168,6 +187,7 @@ export class ExpensesService {
           narration: `Expense: ${exp.category}${exp.remarks ? ` (${exp.remarks})` : ''}`,
           amount: Number(exp.amount),
           isCash: input.paymentMode === 'CASH',
+          costCentreId: costCentreId || undefined,
         });
 
         return exp;

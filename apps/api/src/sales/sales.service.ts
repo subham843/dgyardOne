@@ -1408,18 +1408,62 @@ export class SalesService {
       },
     };
 
-    const cleanIrn = input?.irn?.trim() || null;
-    const cleanAck = input?.ackNumber?.trim() || null;
+    let cleanIrn = input?.irn?.trim() || null;
+    let cleanAck = input?.ackNumber?.trim() || null;
+    let signedQrFromGsp: string | null = null;
+    let gspDispatched = false;
+    let gspMessage: string | null = null;
+
+    const gspApiUrl = process.env.GST_GSP_API_URL?.trim();
+    const gspClientId = process.env.GST_GSP_CLIENT_ID?.trim();
+    const gspClientSecret = process.env.GST_GSP_CLIENT_SECRET?.trim();
+    if (!cleanIrn && gspApiUrl && gspClientId) {
+      try {
+        const gspRes = await fetch(gspApiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'client-id': gspClientId,
+            ...(gspClientSecret ? { 'client-secret': gspClientSecret } : {}),
+            ...(sellerGstin ? { gstin: sellerGstin } : {}),
+          },
+          body: JSON.stringify(nicPayload),
+        });
+        const rawText = await gspRes.text().catch(() => '');
+        if (gspRes.ok && rawText) {
+          const parsed = JSON.parse(rawText) as Record<string, unknown>;
+          const dataObj = (parsed.data || parsed.Data || parsed) as Record<string, unknown>;
+          const irnVal = dataObj.Irn ?? dataObj.irn;
+          const ackVal = dataObj.AckNo ?? dataObj.ackNo ?? dataObj.AckNumber;
+          const qrVal = dataObj.SignedQRCode ?? dataObj.signedQrCode;
+          if (typeof irnVal === 'string' && irnVal.trim()) {
+            cleanIrn = irnVal.trim();
+            cleanAck = ackVal ? String(ackVal).trim() : null;
+            signedQrFromGsp = typeof qrVal === 'string' && qrVal.trim() ? qrVal.trim() : null;
+            gspDispatched = true;
+          } else {
+            gspMessage = 'GSP responded without an IRN; NIC JSON payload returned for manual review.';
+          }
+        } else {
+          gspMessage = `GSP HTTP ${gspRes.status}: ${rawText.slice(0, 180) || 'No IRN returned'}`;
+        }
+      } catch (err) {
+        gspMessage = `GSP connection failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    }
+
     let updatedInvoice = invoice;
     if (cleanIrn) {
-      const qrData = JSON.stringify({
-        SellerGstin: sellerGstin,
-        BuyerGstin: buyerGstin || 'URP',
-        DocNo: invoice.invoiceNumber,
-        DocDt: nicPayload.DocDtls.Dt,
-        TotInvVal: nicPayload.ValDtls.TotInvVal,
-        Irn: cleanIrn,
-      });
+      const qrData =
+        signedQrFromGsp ||
+        JSON.stringify({
+          SellerGstin: sellerGstin,
+          BuyerGstin: buyerGstin || 'URP',
+          DocNo: invoice.invoiceNumber,
+          DocDt: nicPayload.DocDtls.Dt,
+          TotInvVal: nicPayload.ValDtls.TotInvVal,
+          Irn: cleanIrn,
+        });
       updatedInvoice = await this.prisma.salesInvoice.update({
         where: { id: invoice.id },
         data: {
@@ -1440,6 +1484,9 @@ export class SalesService {
       invoiceId: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
       configuredGsp: invoice.business.gstPortalGspProvider || null,
+      gspApiConfigured: Boolean(gspApiUrl && gspClientId),
+      gspDispatched,
+      gspMessage,
       irn: updatedInvoice.irn,
       ackNumber: updatedInvoice.ackNumber,
       signedQrCode: updatedInvoice.signedQrCode,

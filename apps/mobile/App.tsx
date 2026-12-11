@@ -71,17 +71,21 @@ import { AccountsScreen } from './src/screens/AccountsScreen';
 import { AppsLauncherScreen } from './src/screens/AppsLauncherScreen';
 import { AttendanceScreen } from './src/screens/AttendanceScreen';
 import { CollectionsScreen } from './src/screens/CollectionsScreen';
+import { DayBookScreen } from './src/screens/DayBookScreen';
 import { DealersScreen } from './src/screens/DealersScreen';
 import { DeliveriesScreen } from './src/screens/DeliveriesScreen';
+import { DeliveryChallansScreen } from './src/screens/DeliveryChallansScreen';
 import { ExpensesScreen } from './src/screens/ExpensesScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { InventoryScreen } from './src/screens/InventoryScreen';
+import { KhataScreen } from './src/screens/KhataScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { PayrollScreen } from './src/screens/PayrollScreen';
 import { ProductsScreen } from './src/screens/ProductsScreen';
 import { PurchasesScreen } from './src/screens/PurchasesScreen';
+import { QuotationsScreen } from './src/screens/QuotationsScreen';
 import { ReportsScreen } from './src/screens/ReportsScreen';
 import { SalesScreen } from './src/screens/SalesScreen';
 import { SettingsSyncScreen } from './src/screens/SettingsSyncScreen';
@@ -100,12 +104,16 @@ const MODULE_TITLES: Record<MobileModuleKey, string> = {
   dealers: 'Customers & Ledger',
   suppliers: 'Suppliers & Ledger',
   collections: 'Collections',
+  khata: 'Khata Book & Reminders',
+  quotations: 'Quotations & Estimates',
+  challans: 'Delivery Challans',
   deliveries: 'Delivery Queue',
   visits: 'Field Visits',
   attendance: 'Attendance',
   payroll: 'Payroll',
   expenses: 'Expenses & Claims',
   accounts: 'Accounts & Finance',
+  daybook: 'Day Book & Ageing',
   reports: 'Business Reports',
   staff: 'Staff Directory',
   tracking: 'Live GPS Tracking',
@@ -848,6 +856,15 @@ export default function App() {
             onQueueUpdated={refreshSyncMeta}
           />
         )}
+        {activeModule === 'khata' && (
+          <KhataScreen online={online} permissions={user.permissions} />
+        )}
+        {activeModule === 'quotations' && (
+          <QuotationsScreen online={online} permissions={user.permissions} />
+        )}
+        {activeModule === 'challans' && (
+          <DeliveryChallansScreen online={online} permissions={user.permissions} />
+        )}
         {activeModule === 'deliveries' && (
           <DeliveriesScreen online={online} permissions={user.permissions} />
         )}
@@ -870,6 +887,7 @@ export default function App() {
           <ExpensesScreen online={online} permissions={user.permissions} />
         )}
         {activeModule === 'accounts' && <AccountsScreen online={online} />}
+        {activeModule === 'daybook' && <DayBookScreen online={online} />}
         {activeModule === 'reports' && <ReportsScreen online={online} />}
         {activeModule === 'staff' && (
           <StaffTrackingScreen

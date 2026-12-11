@@ -15,6 +15,8 @@ const createQuotationSchema = z.object({
   quotationDate: z.string().optional(),
   validUntil: z.string().optional(),
   termsAndNotes: z.string().max(600).optional(),
+  currencyCode: z.string().min(3).max(6).optional(),
+  exchangeRate: z.coerce.number().positive().max(10000).optional(),
   items: z
     .array(
       z.object({

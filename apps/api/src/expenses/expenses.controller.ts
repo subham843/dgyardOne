@@ -22,6 +22,7 @@ const createExpenseSchema = z.object({
   paymentMode: z.enum(PAYMENT_MODES),
   remarks: z.string().max(300).optional(),
   receiptUrl: z.string().max(500).optional(),
+  costCentreId: z.string().uuid().optional(),
 });
 
 const createStaffExpenseSchema = z.object({
