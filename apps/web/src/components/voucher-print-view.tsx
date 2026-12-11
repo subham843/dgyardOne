@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Printer, Settings2 } from 'lucide-react';
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
+import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   PRINT_FORMAT_OPTIONS,
@@ -82,7 +83,7 @@ export function VoucherPrintView({
       showGstSplit: false,
       showTerms: true,
       showSignature: true,
-      showDigitalSignature: Boolean(business.digitalSignatureEnabled),
+      showDigitalSignature: false,
       showStamp: true,
       copyLabel: '',
     };
@@ -90,7 +91,11 @@ export function VoucherPrintView({
       try {
         const saved = localStorage.getItem(LOCAL_VOUCHER_SETUP_KEY);
         if (saved) {
-          return { ...base, ...(JSON.parse(saved) as Partial<InvoicePageSetup>) };
+          return {
+            ...base,
+            ...(JSON.parse(saved) as Partial<InvoicePageSetup>),
+            showDigitalSignature: false,
+          };
         }
       } catch {
         // ignore invalid stored setup
@@ -100,6 +105,7 @@ export function VoucherPrintView({
   });
 
   const [showSetupBar, setShowSetupBar] = useState(true);
+  const [activeDscCert, setActiveDscCert] = useState<DesktopDscCertificate | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -179,6 +185,8 @@ export function VoucherPrintView({
               customWidthMm={setup.customWidthMm}
               customHeightMm={setup.customHeightMm}
               landscape={setup.orientation === 'landscape'}
+              onBeforeDscSign={setActiveDscCert}
+              onAfterDscSign={() => setActiveDscCert(null)}
             />
             <button
               type="button"
@@ -272,16 +280,6 @@ export function VoucherPrintView({
                   onChange={(e) => setSetup((s) => ({ ...s, showSignature: e.target.checked }))}
                 />
                 <span>Signature</span>
-              </label>
-              <label className="flex items-center gap-1.5 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={setup.showDigitalSignature}
-                  onChange={(e) =>
-                    setSetup((s) => ({ ...s, showDigitalSignature: e.target.checked }))
-                  }
-                />
-                <span>Digital Signature</span>
               </label>
               <label className="flex items-center gap-1.5 font-medium text-slate-700">
                 <input
@@ -396,7 +394,8 @@ export function VoucherPrintView({
             <PrintSignatoryBlock
               business={business}
               showSignature={setup.showSignature}
-              showDigitalSignature={setup.showDigitalSignature}
+              showDigitalSignature={Boolean(activeDscCert)}
+              dscCertificate={activeDscCert}
               showStamp={setup.showStamp}
               compact
               dateLabel={docDateFormatted}
@@ -550,7 +549,8 @@ export function VoucherPrintView({
                 <PrintSignatoryBlock
                   business={business}
                   showSignature={setup.showSignature}
-                  showDigitalSignature={setup.showDigitalSignature}
+                  showDigitalSignature={Boolean(activeDscCert)}
+                  dscCertificate={activeDscCert}
                   showStamp={setup.showStamp}
                   dateLabel={docDateFormatted}
                 />
@@ -718,7 +718,8 @@ export function VoucherPrintView({
                   <PrintSignatoryBlock
                     business={business}
                     showSignature={setup.showSignature}
-                    showDigitalSignature={setup.showDigitalSignature}
+                    showDigitalSignature={Boolean(activeDscCert)}
+                    dscCertificate={activeDscCert}
                     showStamp={setup.showStamp}
                     dateLabel={docDateFormatted}
                   />

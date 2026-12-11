@@ -1058,25 +1058,15 @@ export default function SettingsPage() {
                       </div>
 
                       <div className="sm:col-span-3 grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-lg border border-emerald-200/80 bg-emerald-50/50 p-3">
-                        <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(settings.digitalSignatureEnabled)}
-                            onChange={(e) =>
-                              setSettings({
-                                ...settings,
-                                digitalSignatureEnabled: e.target.checked,
-                              })
-                            }
-                          />
-                          <span>Show Verified Digital Signature on Prints</span>
-                        </label>
+                        <div className="text-[11px] font-semibold text-emerald-900 flex items-center">
+                          USB DSC Token Signatory (Printed ONLY when signed using USB DSC Token)
+                        </div>
                         <input
                           value={settings.signatoryName ?? ''}
                           onChange={(e) =>
                             setSettings({ ...settings, signatoryName: e.target.value })
                           }
-                          placeholder="Digital Signatory Name (e.g. Rajesh Verma)"
+                          placeholder="Default Signatory Name (Optional)"
                           className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                         />
                         <input

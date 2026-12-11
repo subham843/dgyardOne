@@ -7,6 +7,7 @@ interface PrintSignatoryBlockProps {
   business: InvoiceBusinessProfile;
   showSignature?: boolean;
   showDigitalSignature?: boolean;
+  dscCertificate?: { commonName: string; serialNumber?: string } | null;
   showStamp?: boolean;
   compact?: boolean;
   dateLabel?: string;
@@ -16,6 +17,7 @@ export function PrintSignatoryBlock({
   business,
   showSignature = true,
   showDigitalSignature = false,
+  dscCertificate = null,
   showStamp = true,
   compact = false,
   dateLabel,
@@ -23,8 +25,9 @@ export function PrintSignatoryBlock({
   const companyDisplay = business.legalName || business.name || 'Authorized Company';
   const hasSigImg = Boolean(showSignature && business.signatureDataUrl);
   const hasStampImg = Boolean(showStamp && business.stampDataUrl);
-  const hasDigitalSig = Boolean(showDigitalSignature);
-  const signerName = business.signatoryName?.trim() || companyDisplay;
+  const hasDigitalSig = Boolean(showDigitalSignature && dscCertificate);
+  const signerName =
+    dscCertificate?.commonName?.trim() || business.signatoryName?.trim() || companyDisplay;
   const signerRole = business.signatoryDesignation?.trim() || 'Authorised Signatory';
   const signedDate = dateLabel || new Date().toLocaleDateString('en-IN');
 

@@ -13,6 +13,7 @@ import {
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UpiQrBadge } from '@/components/upi-qr';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
+import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   PRINT_FORMAT_OPTIONS,
@@ -63,7 +64,7 @@ export function InvoicePrintView({
       showGstSplit: invoice.isGstInvoice,
       showTerms: true,
       showSignature: true,
-      showDigitalSignature: Boolean(business.digitalSignatureEnabled),
+      showDigitalSignature: false,
       showStamp: true,
       copyLabel: 'Original for Recipient',
     };
@@ -71,7 +72,11 @@ export function InvoicePrintView({
       try {
         const saved = localStorage.getItem(LOCAL_PAGE_SETUP_KEY);
         if (saved) {
-          return { ...base, ...(JSON.parse(saved) as Partial<InvoicePageSetup>) };
+          return {
+            ...base,
+            ...(JSON.parse(saved) as Partial<InvoicePageSetup>),
+            showDigitalSignature: false,
+          };
         }
       } catch {
         // ignore invalid saved setup
@@ -82,6 +87,7 @@ export function InvoicePrintView({
 
   const [showPageSetup, setShowPageSetup] = useState(true);
   const [copiedBill, setCopiedBill] = useState(false);
+  const [activeDscCert, setActiveDscCert] = useState<DesktopDscCertificate | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -253,6 +259,8 @@ export function InvoicePrintView({
               customWidthMm={setup.customWidthMm}
               customHeightMm={setup.customHeightMm}
               landscape={setup.orientation === 'landscape'}
+              onBeforeDscSign={setActiveDscCert}
+              onAfterDscSign={() => setActiveDscCert(null)}
             />
             <button
               type="button"
@@ -428,16 +436,6 @@ export function InvoicePrintView({
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
-                  checked={setup.showDigitalSignature}
-                  onChange={(e) =>
-                    setSetup((s) => ({ ...s, showDigitalSignature: e.target.checked }))
-                  }
-                />
-                <span>Digital Sign</span>
-              </label>
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
                   checked={setup.showStamp}
                   onChange={(e) => setSetup((s) => ({ ...s, showStamp: e.target.checked }))}
                 />
@@ -566,7 +564,8 @@ export function InvoicePrintView({
             <PrintSignatoryBlock
               business={business}
               showSignature={setup.showSignature}
-              showDigitalSignature={setup.showDigitalSignature}
+              showDigitalSignature={Boolean(activeDscCert)}
+              dscCertificate={activeDscCert}
               showStamp={setup.showStamp}
               compact
               dateLabel={new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}
@@ -869,7 +868,8 @@ export function InvoicePrintView({
                 <PrintSignatoryBlock
                   business={business}
                   showSignature={setup.showSignature}
-                  showDigitalSignature={setup.showDigitalSignature}
+                  showDigitalSignature={Boolean(activeDscCert)}
+                  dscCertificate={activeDscCert}
                   showStamp={setup.showStamp}
                   dateLabel={new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}
                 />

@@ -15,6 +15,8 @@ interface UsbDscSignButtonProps {
   customWidthMm: number;
   customHeightMm: number;
   landscape: boolean;
+  onBeforeDscSign?: (cert: DesktopDscCertificate) => void;
+  onAfterDscSign?: () => void;
 }
 
 export function UsbDscSignButton({
@@ -25,6 +27,8 @@ export function UsbDscSignButton({
   customWidthMm,
   customHeightMm,
   landscape,
+  onBeforeDscSign,
+  onAfterDscSign,
 }: UsbDscSignButtonProps) {
   const [isDesktopDsc, setIsDesktopDsc] = useState(false);
   const [open, setOpen] = useState(false);
@@ -88,6 +92,12 @@ export function UsbDscSignButton({
         // ignore
       }
       const chosen = certs.find((c) => c.thumbprint === selectedThumb);
+      if (chosen) {
+        onBeforeDscSign?.(chosen);
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        });
+      }
       const res = await dsc.exportSignedPdf({
         defaultFilename,
         thumbprint: selectedThumb,
@@ -108,6 +118,7 @@ export function UsbDscSignButton({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'USB Token signing failed');
     } finally {
+      onAfterDscSign?.();
       setSigning(false);
     }
   }
