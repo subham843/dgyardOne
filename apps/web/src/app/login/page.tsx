@@ -99,42 +99,23 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#F4F7FF] via-[#EEF2FF] to-[#FFF1F7] px-4 py-10 text-slate-900">
-      {/* Animated Light Pastel Aurora Orbs */}
-      <motion.div
-        aria-hidden="true"
-        animate={{ y: [0, 22, 0], x: [0, 14, 0], scale: [1, 1.06, 1] }}
-        transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
-        className="pointer-events-none absolute -top-28 -left-24 h-[440px] w-[440px] rounded-full bg-indigo-300/45 blur-[110px]"
-      />
-      <motion.div
-        aria-hidden="true"
-        animate={{ y: [0, -24, 0], x: [0, -18, 0], scale: [1, 1.08, 1] }}
-        transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut', delay: 1.5 }}
-        className="pointer-events-none absolute -bottom-28 -right-24 h-[440px] w-[440px] rounded-full bg-pink-300/40 blur-[115px]"
-      />
-      <motion.div
-        aria-hidden="true"
-        animate={{ opacity: [0.45, 0.75, 0.45] }}
-        transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
-        className="pointer-events-none absolute top-1/3 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-sky-200/50 blur-[100px]"
-      />
-
+    <div
+      className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10 text-slate-900"
+      style={{
+        backgroundColor: '#F4F7FF',
+        backgroundImage:
+          'radial-gradient(circle at 12% 14%, rgba(165, 180, 252, 0.42) 0%, transparent 46%), radial-gradient(circle at 88% 84%, rgba(249, 168, 212, 0.36) 0%, transparent 46%), radial-gradient(circle at 52% 38%, rgba(186, 230, 253, 0.44) 0%, transparent 48%), linear-gradient(135deg, #F4F7FF 0%, #EEF2FF 52%, #FFF1F7 100%)',
+      }}
+    >
       <div className="relative z-10 w-full max-w-[430px]">
         {/* Minimal Centered Light Brand Hero */}
-        <motion.div
-          initial={{ opacity: 0, y: -14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="mb-7 flex flex-col items-center text-center"
-        >
+        <div className="mb-7 flex flex-col items-center text-center">
           <div className="relative mb-3.5">
-            <motion.div
-              animate={{ scale: [1, 1.08, 1], opacity: [0.55, 0.88, 0.55] }}
-              transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
-              className="absolute -inset-2 rounded-[26px] border border-indigo-200 bg-indigo-300/30 blur-md"
+            <div
+              aria-hidden="true"
+              className="absolute -inset-2 rounded-[26px] border border-indigo-200/70 bg-indigo-200/40"
             />
-            <div className="relative rounded-[22px] border border-white bg-white/90 p-1 shadow-[0_14px_30px_-8px_rgba(79,70,229,0.22)] backdrop-blur-xl">
+            <div className="relative rounded-[22px] border border-white bg-white p-1 shadow-[0_14px_30px_-8px_rgba(79,70,229,0.22)]">
               <img
                 src="/dgyard-one-logo.png"
                 alt="D.G.Yard One"
@@ -146,18 +127,13 @@ export default function LoginPage() {
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
             D.G.Yard One
           </h1>
-          <span className="mt-1.5 inline-flex items-center rounded-full border border-indigo-200/80 bg-white/80 px-3 py-0.5 text-[11px] font-semibold tracking-wide text-indigo-700 shadow-sm backdrop-blur-md">
+          <span className="mt-1.5 inline-flex items-center rounded-full border border-indigo-200/80 bg-white px-3 py-0.5 text-[11px] font-semibold tracking-wide text-indigo-700 shadow-sm">
             Universal Business ERP Suite
           </span>
-        </motion.div>
+        </div>
 
-        {/* Bright Frosted Glassmorphic Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 18, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.45, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-          className="relative overflow-hidden rounded-[28px] border border-white bg-white/80 p-6 shadow-[0_24px_70px_-16px_rgba(79,70,229,0.22)] backdrop-blur-2xl sm:p-7"
-        >
+        {/* Bright Frosted Light Card (Compositor-safe across all Windows Chrome GPUs) */}
+        <div className="relative overflow-hidden rounded-[28px] border border-white bg-white/95 p-6 shadow-[0_24px_70px_-16px_rgba(79,70,229,0.22)] sm:p-7">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent"
@@ -212,11 +188,11 @@ export default function LoginPage() {
             </motion.div>
           )}
 
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             {showCreateOffline ? (
               <motion.form
                 key="offline-setup"
-                initial={{ opacity: 0, x: 16 }}
+                initial={false}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -16 }}
                 transition={{ duration: 0.2 }}
@@ -305,7 +281,7 @@ export default function LoginPage() {
             ) : (
               <motion.form
                 key="standard-login"
-                initial={{ opacity: 0, x: -16 }}
+                initial={false}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 16 }}
                 transition={{ duration: 0.2 }}
@@ -361,7 +337,7 @@ export default function LoginPage() {
               </motion.form>
             )}
           </AnimatePresence>
-        </motion.div>
+        </div>
 
         <div className="mt-5 flex items-center justify-center gap-2 text-[11px] font-medium text-slate-500">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
