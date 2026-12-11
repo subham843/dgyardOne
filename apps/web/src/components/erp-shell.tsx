@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
@@ -107,6 +107,37 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+const SIDEBAR_SCROLL_KEY = 'dgyard_sidebar_scroll_v1';
+let savedSidebarScrollTop = 0;
+
+function readSavedSidebarScroll(): number {
+  if (savedSidebarScrollTop > 0) return savedSidebarScrollTop;
+  if (typeof window === 'undefined') return 0;
+  try {
+    const val = Number(sessionStorage.getItem(SIDEBAR_SCROLL_KEY) || '0');
+    if (Number.isFinite(val) && val > 0) {
+      savedSidebarScrollTop = val;
+      return val;
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return 0;
+}
+
+function writeSavedSidebarScroll(top: number): void {
+  const safeTop = Math.max(0, Math.round(top));
+  savedSidebarScrollTop = safeTop;
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(SIDEBAR_SCROLL_KEY, String(safeTop));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
 export function ErpShell({
   title,
   subtitle,
@@ -120,6 +151,8 @@ export function ErpShell({
   const { prefs: industryPrefs } = useBusinessPreferences();
   const pathname = usePathname();
   const router = useRouter();
+  const desktopNavRef = useRef<HTMLElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
   const [desktopLicense, setDesktopLicense] = useState<DesktopLicenseStatus | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
@@ -454,6 +487,30 @@ export function ErpShell({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [user, router]);
 
+  useIsomorphicLayoutEffect(() => {
+    if (loading || !user) return;
+    const restore = (navEl: HTMLElement | null) => {
+      if (!navEl || navEl.clientHeight <= 0) return;
+      const saved = readSavedSidebarScroll();
+      if (saved > 0) {
+        navEl.scrollTop = saved;
+      }
+      const activeEl = navEl.querySelector<HTMLElement>('[data-nav-active="true"]');
+      if (activeEl) {
+        const navRect = navEl.getBoundingClientRect();
+        const itemRect = activeEl.getBoundingClientRect();
+        if (itemRect.top < navRect.top || itemRect.bottom > navRect.bottom) {
+          activeEl.scrollIntoView({ block: 'nearest' });
+          writeSavedSidebarScroll(navEl.scrollTop);
+        }
+      }
+    };
+    restore(desktopNavRef.current);
+    if (mobileOpen) {
+      restore(mobileNavRef.current);
+    }
+  }, [loading, user, pathname, mobileOpen]);
+
   if (loading || !user) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
@@ -482,7 +539,7 @@ export function ErpShell({
     return true;
   });
 
-  const navContent = (
+  const renderNavContent = (navRef: React.RefObject<HTMLElement>) => (
     <div className="flex h-full flex-col bg-white/85 backdrop-blur-2xl border-r border-slate-200/75">
       <div className="flex items-center justify-between border-b border-slate-200/60 px-4 py-4">
         <Link href="/dashboard" className="flex items-center gap-3 group">
@@ -513,7 +570,15 @@ export function ErpShell({
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+      <nav
+        ref={navRef}
+        onScroll={(e) => {
+          if (e.currentTarget.clientHeight > 0) {
+            writeSavedSidebarScroll(e.currentTarget.scrollTop);
+          }
+        }}
+        className="flex-1 overflow-y-auto px-3 py-3 space-y-4"
+      >
         {WEB_SIDEBAR_GROUPS.map((grp) => {
           const items = visibleNavItems.filter((i) => i.group === grp.key);
           if (items.length === 0) return null;
@@ -530,7 +595,13 @@ export function ErpShell({
                     <Link
                       key={item.key}
                       href={item.href}
-                      onClick={() => setMobileOpen(false)}
+                      data-nav-active={active ? 'true' : undefined}
+                      onClick={() => {
+                        if (navRef.current && navRef.current.clientHeight > 0) {
+                          writeSavedSidebarScroll(navRef.current.scrollTop);
+                        }
+                        setMobileOpen(false);
+                      }}
                       className={`group relative flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-colors duration-150 ${
                         active
                           ? 'text-white'
@@ -589,7 +660,12 @@ export function ErpShell({
         {user.permissions.includes(PERMISSIONS.SETTINGS_MANAGE) && (
           <Link
             href="/portal"
-            onClick={() => setMobileOpen(false)}
+            onClick={() => {
+              if (navRef.current && navRef.current.clientHeight > 0) {
+                writeSavedSidebarScroll(navRef.current.scrollTop);
+              }
+              setMobileOpen(false);
+            }}
             className="mb-2 flex w-full items-center justify-between rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100/80"
           >
             <span className="flex items-center gap-2">
@@ -614,7 +690,7 @@ export function ErpShell({
   return (
     <div className="flex min-h-screen">
       <aside className="hidden w-64 shrink-0 print:hidden lg:sticky lg:top-0 lg:block lg:h-screen">
-        {navContent}
+        {renderNavContent(desktopNavRef)}
       </aside>
 
       <AnimatePresence>
@@ -633,7 +709,7 @@ export function ErpShell({
               transition={{ type: 'spring', stiffness: 360, damping: 34 }}
               className="w-68 max-w-[82vw]"
             >
-              {navContent}
+              {renderNavContent(mobileNavRef)}
             </motion.div>
             <div
               className="flex-1 bg-slate-900/35 backdrop-blur-sm"
