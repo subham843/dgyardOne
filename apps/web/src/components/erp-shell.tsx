@@ -458,7 +458,7 @@ export function ErpShell({
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
         <img
-          src="/cosmotrack-logo.png"
+          src="/dgyard-one-logo.png"
           alt="D.G.Yard One"
           className="h-14 w-14 rounded-2xl object-cover shadow-xl shadow-indigo-500/20 animate-pulse"
         />
@@ -487,7 +487,7 @@ export function ErpShell({
       <div className="flex items-center justify-between border-b border-slate-200/60 px-4 py-4">
         <Link href="/dashboard" className="flex items-center gap-3 group">
           <img
-            src="/cosmotrack-logo.png"
+            src="/dgyard-one-logo.png"
             alt="D.G.Yard One"
             className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-md shadow-indigo-500/15 transition-transform duration-200 group-hover:scale-105"
           />

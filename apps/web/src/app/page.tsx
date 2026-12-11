@@ -298,7 +298,7 @@ export default function HomePage() {
             <motion.img
               whileHover={{ rotate: -4, scale: 1.05 }}
               transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-              src="/cosmotrack-logo.png"
+              src="/dgyard-one-logo.png"
               alt="D.G.Yard One"
               className="h-9 w-9 rounded-xl shadow-sm ring-1 ring-indigo-100"
             />
@@ -952,7 +952,7 @@ export default function HomePage() {
       <footer className="border-t border-slate-200 bg-white/90 px-4 py-8 text-xs text-slate-600 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <img src="/cosmotrack-logo.png" alt="D.G.Yard One" className="h-7 w-7 rounded-lg" />
+            <img src="/dgyard-one-logo.png" alt="D.G.Yard One" className="h-7 w-7 rounded-lg" />
             <span className="font-extrabold text-slate-900">D.G.Yard One</span>
             <span>&bull; Universal Business ERP Suite</span>
           </div>

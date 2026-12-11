@@ -136,7 +136,7 @@ export default function LoginPage() {
             />
             <div className="relative rounded-[22px] border border-white bg-white/90 p-1 shadow-[0_14px_30px_-8px_rgba(79,70,229,0.22)] backdrop-blur-xl">
               <img
-                src="/cosmotrack-logo.png"
+                src="/dgyard-one-logo.png"
                 alt="D.G.Yard One"
                 className="h-16 w-16 rounded-[18px] object-cover"
               />
