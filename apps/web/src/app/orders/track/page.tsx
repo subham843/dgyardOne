@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Copy, Download, Printer, Search, ShieldCheck } from 'lucide-react';
+import { StorefrontFooter, StorefrontHeader } from '@/components/storefront-chrome';
 import { apiFetch } from '@/lib/api-client';
 import type { StorefrontOrderLookupResponse } from '@/lib/storefront';
 
@@ -73,23 +74,16 @@ export default function OrderTrackerPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center justify-between print:hidden">
-          <Link href="/" className="text-xs font-bold text-indigo-600 hover:underline">
-            ← Back to D.G.Yard One Home
-          </Link>
-          <Link href="/login" className="text-xs font-bold text-slate-700 hover:text-indigo-600">
-            Customer Login
-          </Link>
-        </div>
+    <div className="flex min-h-screen flex-col bg-[#F5F5F7] text-[#1D1D1F]">
+      <StorefrontHeader />
 
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm print:hidden">
-          <h1 className="text-xl font-extrabold text-slate-900">
-            Track Order, Recover License Key &amp; Download GST Invoice
+      <main className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-10 sm:px-6">
+        <section className="rounded-[28px] border border-slate-200/80 bg-white p-6 shadow-sm print:hidden sm:p-8">
+          <h1 className="text-2xl font-bold tracking-tight text-[#1D1D1F]">
+            Track Order &amp; Download Invoice
           </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Enter your Order Reference (e.g. <code>DGY-...</code>) and registered email address.
+          <p className="mt-1.5 text-xs text-slate-500">
+            Enter your Order Reference (e.g. <code>DGY-...</code>) and email address.
           </p>
 
           <form
@@ -175,7 +169,7 @@ export default function OrderTrackerPage() {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-bold text-indigo-700"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      .cosmolicense
+                      Download Key File
                     </button>
                     {!data.license.activatedAt && (
                       <Link
@@ -319,7 +313,9 @@ export default function OrderTrackerPage() {
             </section>
           </>
         )}
-      </div>
-    </main>
+      </main>
+
+      <StorefrontFooter />
+    </div>
   );
 }

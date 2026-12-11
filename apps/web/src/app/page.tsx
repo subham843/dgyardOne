@@ -17,19 +17,17 @@ import {
   HardDrive,
   KeyRound,
   Layers,
-  Menu,
   Monitor,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   WEB_SIDEBAR_GROUPS,
   WEB_SIDEBAR_ITEMS,
   type LicensePlanTier,
 } from '@dgyard/shared';
+import { StorefrontFooter, StorefrontHeader } from '@/components/storefront-chrome';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import type { StorefrontResponse } from '@/lib/storefront';
@@ -43,8 +41,8 @@ const cycleLabels: Record<PriceCycle, string> = {
 };
 
 const planBadges: Record<LicensePlanTier, string> = {
-  OFFLINE: 'Desktop Offline Vault',
-  CLOUD: 'Cloud Web + Mobile',
+  OFFLINE: 'Works Offline on PC',
+  CLOUD: 'Web + Android App',
   HYBRID: 'Most Popular • Complete Suite',
 };
 
@@ -52,49 +50,49 @@ const INDUSTRY_SHOWCASES = [
   {
     id: 'pharma',
     label: 'Pharmacy & Cosmetics',
-    headline: 'Batch, Mfg/Expiry, Earliest-Expiry Dispatch & Composition built in.',
+    headline: 'Batch numbers, expiry dates & unit conversion built in.',
     activeFields: ['Batch Number', 'Mfg & Expiry Date', 'Earliest-Expiry Pick', 'MRP & Strip/Box Unit'],
     hiddenFields: ['Garment Size/Color', 'IMEI / Serial No.'],
     bullets: [
-      'Automatic earliest-expiry batch selection on every sales invoice',
-      'Strip / Box / Piece multi-unit conversion with MRP & GST compliance',
-      'Adaptive screens keep irrelevant garment sizes and IMEI boxes completely hidden',
+      'Automatic earliest-expiry batch selection on every sales bill',
+      'Strip, box, and piece multi-unit conversion with MRP and GST',
+      'Keeps irrelevant garment sizes and IMEI fields hidden automatically',
     ],
   },
   {
     id: 'apparel',
     label: 'Apparel & Footwear',
-    headline: 'Size, Color, Style variants & thermal barcode stickers.',
-    activeFields: ['Size & Color Matrix', 'Style / Brand Catalog', 'Thermal Barcode Labels', 'POS Express Billing'],
+    headline: 'Size, color, style options & barcode stickers.',
+    activeFields: ['Size & Color Matrix', 'Brand & Style Catalog', 'Barcode Stickers', 'Counter POS Billing'],
     hiddenFields: ['Medicine Batch No.', 'IMEI / Serial No.'],
     bullets: [
-      'Print custom thermal or laser barcode labels offline for every garment or shoe',
-      'Track Size / Shade / Style variants cleanly across bills, returns & challans',
-      'Fast counter POS billing with Cash, UPI QR & split payment support',
+      'Print thermal or A4 barcode labels offline for every garment or shoe',
+      'Track sizes and colors clearly across bills, returns, and challans',
+      'Fast counter POS billing with Cash, UPI QR, and card support',
     ],
   },
   {
     id: 'electronics',
     label: 'Mobiles & Electronics',
-    headline: 'IMEI / Serial number tracking & warranty months per item.',
-    activeFields: ['IMEI / Serial Numbers', 'Warranty Months', 'High-Value B2B GST', 'Customer Tier Rates'],
+    headline: 'IMEI / serial number tracking & warranty months per item.',
+    activeFields: ['IMEI / Serial Numbers', 'Warranty Months', 'B2B GST Invoices', 'Customer Tier Rates'],
     hiddenFields: ['Expiry Dates', 'Garment Size Matrix'],
     bullets: [
-      'Capture serial / IMEI numbers on Purchase Bills, Sales Invoices & Challans',
-      'Warranty validity printed automatically on customer GST tax invoices',
-      'E-Way Bill JSON & GSTR-1 portal-ready accounting exports',
+      'Record serial or IMEI numbers on purchase bills, sales, and challans',
+      'Print warranty duration automatically on customer invoices',
+      'Ready-to-upload GST and E-Way bill reports in one click',
     ],
   },
   {
     id: 'manufacturing',
     label: 'Manufacturing & Assembly',
-    headline: 'Bill of Materials (BOM) formulas & batch production runs.',
-    activeFields: ['BOM Formulas', 'Raw-to-Finished Runs', 'Multi-Godown Transfers', 'Double-Entry P&L'],
+    headline: 'Product recipes & raw-to-finished batch production.',
+    activeFields: ['Product Recipes', 'Finished Batch Runs', 'Godown Transfers', 'Profit & Loss'],
     hiddenFields: ['Retail Counter Add-ons'],
     bullets: [
-      'Define raw material formulas & standard yield per production batch',
-      '1-click production run deducts raw stock and adds finished goods automatically',
-      'Complete Financial Year closing, Trial Balance, P&L & Balance Sheet',
+      'Save raw material quantities needed for each finished product',
+      '1-click production entry updates raw and finished stock automatically',
+      'Complete financial year closing, balance sheet, and ledgers',
     ],
   },
 ] as const;
@@ -102,26 +100,26 @@ const INDUSTRY_SHOWCASES = [
 const CAPABILITY_PILLARS = [
   {
     icon: HardDrive,
-    title: 'Multi-Company PC Vaults',
-    desc: 'Create unlimited isolated local company folders on Windows with AES-256 encrypted backups and custom data paths.',
+    title: 'Works Offline on Windows',
+    desc: 'Run separate company folders right on your PC with encrypted backups and custom storage locations.',
     tone: 'from-indigo-500/15 to-violet-500/10 text-indigo-700 border-indigo-200/80',
   },
   {
     icon: Layers,
-    title: 'Adaptive Business Screens',
-    desc: 'Switch business profile once — medical batch/expiry stays away from garment stores, and vice-versa.',
+    title: 'Simple Screens for Your Trade',
+    desc: 'Pick your business type once — medicine batches never clutter a garment store, and vice versa.',
     tone: 'from-sky-500/15 to-cyan-500/10 text-sky-700 border-sky-200/80',
   },
   {
     icon: FileSpreadsheet,
-    title: 'Pro Accounting & Bulk Import',
-    desc: 'Customer tier price lists, CSV bulk import wizards, bank reconciliation, and automated Fiscal Year closing.',
+    title: 'Easy Accounts & Import',
+    desc: 'Customer-wise rates, Excel/CSV bulk upload, bank match, and clean year-end closing.',
     tone: 'from-emerald-500/15 to-teal-500/10 text-emerald-700 border-emerald-200/80',
   },
   {
     icon: ShieldCheck,
-    title: 'Tamper-Proof Licensing',
-    desc: 'Signed offline & cloud license keys bound cleanly to authorized devices.',
+    title: 'Protected Product Keys',
+    desc: 'Verified offline and online keys locked safely to your authorized computers and mobile devices.',
     tone: 'from-amber-500/15 to-orange-500/10 text-amber-700 border-amber-200/80',
   },
 ];
@@ -155,7 +153,6 @@ export default function HomePage() {
   const [storefrontError, setStorefrontError] = useState<string | null>(null);
   const [cycle, setCycle] = useState<PriceCycle>('YEARLY');
   const [activeIndustry, setActiveIndustry] = useState<string>('pharma');
-  const [menuOpen, setMenuOpen] = useState(false);
 
   // 7-Day Free Trial Modal
   const [showTrialModal, setShowTrialModal] = useState(false);
@@ -257,218 +254,63 @@ export default function HomePage() {
   }
 
   return (
-    <main className="relative min-h-screen overflow-x-clip bg-gradient-to-br from-[#F7F9FF] via-white to-[#FDF2F8]/50 text-slate-900">
-      {/* Ambient Background Glow */}
-      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-        <motion.div
-          animate={{ x: [0, 30, 0], y: [0, 20, 0], scale: [1, 1.07, 1] }}
-          transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -top-40 -left-32 h-[540px] w-[540px] rounded-full bg-indigo-200/40 blur-[130px]"
-        />
-        <motion.div
-          animate={{ x: [0, -35, 0], y: [0, -20, 0], scale: [1, 1.09, 1] }}
-          transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut', delay: 2 }}
-          className="absolute top-1/3 -right-40 h-[520px] w-[520px] rounded-full bg-fuchsia-200/35 blur-[130px]"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:28px_28px] opacity-30"
-        />
-      </div>
-
-      {/* Top Announcement Strip */}
-      <div className="relative z-40 bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-950 px-4 py-2.5 text-center text-xs font-medium text-slate-200">
-        <span>
-          Universal GST Billing, Offline Desktop Vault, Cloud Sync &amp; Field Mobile App — Built for Every Business
-        </span>
-        <button
-          type="button"
-          onClick={() => openTrialWithTier('HYBRID')}
-          className="ml-3 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 px-3 py-0.5 text-[11px] font-bold text-white shadow-sm transition-transform hover:scale-105"
-        >
-          <Sparkles className="h-3 w-3" />
-          Start 7-Day Free Trial
-        </button>
-      </div>
-
-      {/* Frosted Glass Navbar */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 backdrop-blur-2xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="group flex items-center gap-2.5">
-            <motion.img
-              whileHover={{ rotate: -4, scale: 1.05 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-              src="/dgyard-one-logo.png"
-              alt="D.G.Yard One"
-              className="h-9 w-9 rounded-xl shadow-sm ring-1 ring-indigo-100"
-            />
-            <div>
-              <div className="text-base font-extrabold tracking-tight text-slate-900">
-                D.G.Yard One
-              </div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
-                Universal Business ERP
-              </div>
-            </div>
-          </Link>
-
-          <nav className="hidden items-center gap-7 text-xs font-semibold text-slate-600 md:flex">
-            <a href="#industries" className="transition-colors hover:text-indigo-600">Industries</a>
-            <a href="#pricing" className="transition-colors hover:text-indigo-600">Editions &amp; Pricing</a>
-            <a href="#modules" className="transition-colors hover:text-indigo-600">Add-on Modules</a>
-            <a href="#downloads" className="transition-colors hover:text-indigo-600">Downloads</a>
-            <Link href="/orders/track" className="transition-colors hover:text-indigo-600">Track Order &amp; Invoice</Link>
-            <Link href="/activate" className="transition-colors hover:text-indigo-600">Activate Key</Link>
-          </nav>
-
-          <div className="hidden items-center gap-2.5 md:flex">
-            <Link
-              href={user ? '/dashboard' : '/login'}
-              className="rounded-xl border border-slate-200 bg-white/80 px-4 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50/50"
-            >
-              {user ? 'Open Workspace' : 'Customer Login'}
-            </Link>
-            <Link
-              href="/purchase"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-bold text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.5)] transition hover:from-indigo-500 hover:to-violet-500"
-            >
-              Buy License <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setMenuOpen((p) => !p)}
-            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 md:hidden"
-            aria-label="Toggle Menu"
-          >
-            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
-        </div>
-
-        <AnimatePresence>
-          {menuOpen && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="overflow-hidden border-t border-slate-200 bg-white/95 px-4 py-4 text-sm font-semibold md:hidden"
-            >
-              <div className="space-y-3">
-                <a href="#industries" onClick={() => setMenuOpen(false)} className="block text-slate-700">Industries</a>
-                <a href="#pricing" onClick={() => setMenuOpen(false)} className="block text-slate-700">Editions &amp; Pricing</a>
-                <a href="#modules" onClick={() => setMenuOpen(false)} className="block text-slate-700">Add-on Modules</a>
-                <a href="#downloads" onClick={() => setMenuOpen(false)} className="block text-slate-700">Downloads</a>
-                <Link href="/orders/track" className="block text-slate-700">Track Order &amp; Invoice</Link>
-                <Link href="/activate" className="block text-slate-700">Activate Key</Link>
-                <div className="flex gap-2 pt-2">
-                  <Link href={user ? '/dashboard' : '/login'} className="flex-1 rounded-xl border border-slate-300 py-2.5 text-center text-xs font-bold">
-                    {user ? 'Workspace' : 'Login'}
-                  </Link>
-                  <Link href="/purchase" className="flex-1 rounded-xl bg-indigo-600 py-2.5 text-center text-xs font-bold text-white">
-                    Buy License
-                  </Link>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </header>
+    <div className="min-h-screen bg-[#FBFBFD] text-[#1D1D1F]">
+      <StorefrontHeader onStartTrial={() => openTrialWithTier('HYBRID')} />
 
       {/* Hero Section */}
-      <section className="mx-auto max-w-7xl px-4 pb-16 pt-12 sm:px-6 lg:px-8 lg:pt-20">
+      <section className="mx-auto max-w-6xl px-4 pb-16 pt-12 sm:px-6 lg:pt-20">
         <div className="grid items-center gap-12 lg:grid-cols-12">
           <div className="lg:col-span-6">
-            <motion.div
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45 }}
-              className="inline-flex items-center gap-2 rounded-full border border-indigo-200/80 bg-white/90 px-3.5 py-1.5 text-[11px] font-bold text-indigo-700 shadow-sm backdrop-blur-md"
-            >
-              <Zap className="h-3.5 w-3.5 fill-indigo-600 text-indigo-600" />
-              One Platform &bull; Offline PC Vault + Cloud Sync + Android App
-            </motion.div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1 text-[12px] font-medium text-slate-600 shadow-sm">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              Windows PC &bull; Web Browser &bull; Android App
+            </div>
 
-            <motion.h1
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.08 }}
-              className="mt-5 text-4xl font-black tracking-tight text-slate-950 sm:text-5xl lg:text-[54px] lg:leading-[1.08]"
-            >
-              Billing, Inventory &amp; Accounting Built to{' '}
-              <span className="bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 bg-clip-text text-transparent">
-                Scale Every Trade.
-              </span>
-            </motion.h1>
+            <h1 className="mt-5 text-4xl font-bold tracking-tight text-[#1D1D1F] sm:text-5xl lg:text-[52px] lg:leading-[1.08]">
+              Simple Billing, Stock &amp; Accounts for{' '}
+              <span className="text-indigo-600">Every Business.</span>
+            </h1>
 
-            <motion.p
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.16 }}
-              className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg"
-            >
-              Run 100% locally inside isolated multi-company folders on Windows, or connect your
-              branches and field staff with real-time cloud sync — complete with GST invoices,
-              customer tier price lists, payroll, and Financial Year closing.
-            </motion.p>
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
+              Work offline on your Windows computer, sync branches online, and take orders from
+              your phone — all in one clean, easy-to-use app.
+            </p>
 
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.24 }}
-              className="mt-8 flex flex-wrap items-center gap-3.5"
-            >
-              <motion.button
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.98 }}
+            <div className="mt-8 flex flex-wrap items-center gap-3.5">
+              <button
                 type="button"
                 onClick={() => openTrialWithTier('HYBRID')}
-                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 px-6 py-3.5 text-sm font-extrabold text-white shadow-[0_14px_30px_-8px_rgba(79,70,229,0.55)]"
+                className="inline-flex items-center gap-2 rounded-full bg-[#1D1D1F] px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
               >
                 Start 7-Day Free Trial <ArrowRight className="h-4 w-4" />
-              </motion.button>
+              </button>
               <a
                 href="#pricing"
-                className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white/90 px-6 py-3.5 text-sm font-bold text-slate-800 shadow-sm backdrop-blur-md transition hover:border-indigo-200 hover:bg-indigo-50/50"
+                className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-6 py-3.5 text-sm font-semibold text-[#1D1D1F] transition hover:bg-slate-50"
               >
-                Compare Editions
+                See Plans &amp; Pricing
               </a>
-            </motion.div>
+            </div>
 
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.6, delay: 0.32 }}
-              className="mt-8 grid grid-cols-3 gap-4 border-t border-slate-200/80 pt-6 text-xs"
-            >
+            <div className="mt-9 grid grid-cols-3 gap-4 border-t border-slate-200/80 pt-6 text-xs">
               <div>
-                <div className="text-lg font-black text-slate-900">100% Isolated</div>
-                <div className="text-slate-500">Multi-tenant &amp; local vaults</div>
+                <div className="text-lg font-bold text-[#1D1D1F]">100% Private</div>
+                <div className="text-slate-500">Separate data per company</div>
               </div>
               <div>
-                <div className="text-lg font-black text-slate-900">Hardware-Locked</div>
-                <div className="text-slate-500">Tamper-proof licensing</div>
+                <div className="text-lg font-bold text-[#1D1D1F]">Works Offline</div>
+                <div className="text-slate-500">Bill even without internet</div>
               </div>
               <div>
-                <div className="text-lg font-black text-slate-900">All-in-One</div>
-                <div className="text-slate-500">POS, GST, BOM &amp; Ledger</div>
+                <div className="text-lg font-bold text-[#1D1D1F]">All-in-One</div>
+                <div className="text-slate-500">GST, Stock, Ledger &amp; Staff</div>
               </div>
-            </motion.div>
+            </div>
           </div>
 
-          {/* Interactive Glass Command Card Showcase */}
-          <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.6, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-            className="relative lg:col-span-6"
-          >
-            <div className="absolute -inset-4 rounded-[36px] bg-gradient-to-tr from-indigo-400/25 via-violet-400/20 to-pink-300/25 blur-2xl" />
-            <motion.div
-              whileHover={{ y: -4 }}
-              transition={{ type: 'spring', stiffness: 250, damping: 24 }}
-              className="relative overflow-hidden rounded-[30px] border border-white/90 bg-white/85 p-5 shadow-[0_30px_80px_-20px_rgba(79,70,229,0.28)] backdrop-blur-2xl sm:p-6"
-            >
+          {/* Clean Apple-style Showcase Card */}
+          <div className="relative lg:col-span-6">
+            <div className="overflow-hidden rounded-[28px] border border-slate-200/80 bg-white p-6 shadow-[0_24px_60px_-24px_rgba(15,23,42,0.12)]">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div className="flex items-center gap-2.5">
                   <div className="flex gap-1.5">
@@ -476,56 +318,56 @@ export default function HomePage() {
                     <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
                     <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
                   </div>
-                  <span className="text-xs font-bold text-slate-500">
-                    D.G.Yard One Command Suite &bull; FY 2026-27
+                  <span className="text-xs font-semibold text-slate-500">
+                    D.G.Yard One &bull; Business Workspace
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                  Offline + Cloud Synced
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  Offline + Cloud Ready
                 </span>
               </div>
 
               <div className="mt-4 grid grid-cols-3 gap-3">
-                <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 to-white p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
+                <div className="rounded-2xl bg-[#F5F5F7] p-3.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                     Fast Billing
                   </div>
-                  <div className="mt-1 text-xl font-black text-slate-900">1.4s</div>
-                  <div className="text-[11px] text-slate-500">Barcode + GST Invoice</div>
+                  <div className="mt-1 text-xl font-bold text-[#1D1D1F]">1.4s</div>
+                  <div className="text-[11px] text-slate-500">Barcode + GST Bill</div>
                 </div>
-                <div className="rounded-2xl border border-violet-100 bg-gradient-to-br from-violet-50/80 to-white p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-violet-600">
-                    Price Tiers
+                <div className="rounded-2xl bg-[#F5F5F7] p-3.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Party Rates
                   </div>
-                  <div className="mt-1 text-xl font-black text-slate-900">Auto</div>
-                  <div className="text-[11px] text-slate-500">Party-Wise Rate Sync</div>
+                  <div className="mt-1 text-xl font-bold text-[#1D1D1F]">Auto</div>
+                  <div className="text-[11px] text-slate-500">Last rate &amp; price list</div>
                 </div>
-                <div className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50/80 to-white p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">
-                    Vault Backup
+                <div className="rounded-2xl bg-[#F5F5F7] p-3.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Safe Backup
                   </div>
-                  <div className="mt-1 text-xl font-black text-slate-900">AES-256</div>
+                  <div className="mt-1 text-xl font-bold text-[#1D1D1F]">Locked</div>
                   <div className="text-[11px] text-slate-500">Encrypted Backups</div>
                 </div>
               </div>
 
-              <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50/90 p-4">
-                <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+              <div className="mt-4 rounded-2xl border border-slate-100 bg-[#F5F5F7]/70 p-4">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
                   <span className="inline-flex items-center gap-1.5">
                     <BarChart3 className="h-4 w-4 text-indigo-600" />
-                    Unified Modules Inside One License
+                    Included Tools
                   </span>
-                  <span className="text-[11px] text-indigo-600">Keyboard-First UX</span>
+                  <span className="text-[11px] text-slate-500">Keyboard Shortcuts Ready</span>
                 </div>
-                <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-semibold text-slate-600 sm:grid-cols-3">
+                <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-medium text-slate-700 sm:grid-cols-3">
                   {[
-                    'F8 Sales Voucher',
-                    'F9 Purchase Bill',
-                    'Tier Price Lists',
-                    'GST GSTR-1 JSON',
-                    'Thermal Barcodes',
-                    'FY Closing Engine',
+                    'Sales & POS Bills',
+                    'Purchase Bills',
+                    'Estimates & Challans',
+                    'GST Reports',
+                    'Barcode Stickers',
+                    'Day Book & Ledger',
                   ].map((tag) => (
                     <div
                       key={tag}
@@ -537,51 +379,46 @@ export default function HomePage() {
                   ))}
                 </div>
               </div>
-            </motion.div>
-          </motion.div>
+            </div>
+          </div>
         </div>
       </section>
 
       {/* Capability Pillars */}
-      <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {CAPABILITY_PILLARS.map((item, idx) => {
+          {CAPABILITY_PILLARS.map((item) => {
             const Icon = item.icon;
             return (
-              <motion.div
+              <div
                 key={item.title}
-                initial={{ opacity: 0, y: 18 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
-                transition={{ duration: 0.4, delay: idx * 0.07 }}
-                whileHover={{ y: -4 }}
-                className="rounded-3xl border border-slate-200/80 bg-white/85 p-5 shadow-sm backdrop-blur-xl transition-shadow hover:shadow-lg"
+                className="rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
               >
                 <div
                   className={`inline-flex h-10 w-10 items-center justify-center rounded-2xl border bg-gradient-to-br ${item.tone}`}
                 >
                   <Icon className="h-5 w-5" />
                 </div>
-                <h3 className="mt-4 text-sm font-extrabold text-slate-900">{item.title}</h3>
+                <h3 className="mt-4 text-sm font-bold text-[#1D1D1F]">{item.title}</h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{item.desc}</p>
-              </motion.div>
+              </div>
             );
           })}
         </div>
       </section>
 
-      {/* Adaptive Industry Switcher */}
-      <section id="industries" className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
-        <div className="rounded-[34px] border border-slate-200/80 bg-white/80 p-6 shadow-[0_20px_60px_-24px_rgba(15,23,42,0.12)] backdrop-blur-2xl sm:p-10">
+      {/* Industry Switcher */}
+      <section id="industries" className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+        <div className="rounded-[30px] border border-slate-200/80 bg-white p-6 shadow-sm sm:p-10">
           <div className="mx-auto max-w-2xl text-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-indigo-700">
-              <Cpu className="h-3.5 w-3.5" /> Industry-Adaptive Engine
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F5F7] px-3 py-1 text-[11px] font-semibold text-slate-700">
+              <Cpu className="h-3.5 w-3.5 text-indigo-600" /> Built for Every Business
             </span>
-            <h2 className="mt-3 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">
-              Tailors Every Screen to Your Exact Trade
+            <h2 className="mt-3 text-2xl font-bold tracking-tight text-[#1D1D1F] sm:text-3xl">
+              Shows Only What Your Shop Needs
             </h2>
-            <p className="mt-2 text-sm text-slate-600">
-              Select your business category once — only the fields your team actually uses stay visible.
+            <p className="mt-2 text-sm text-slate-500">
+              Pick your business type once — extra fields stay neatly hidden.
             </p>
           </div>
 
@@ -672,20 +509,20 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Editions & Pricing Matrix */}
-      <section id="pricing" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+      {/* Pricing Section */}
+      <section id="pricing" className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
         <div className="text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-violet-700">
-            Transparent Licensing
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F5F7] px-3 py-1 text-[11px] font-semibold text-slate-700">
+            Simple Pricing
           </span>
-          <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
-            Choose Offline Desktop, Cloud Sync, or Hybrid Pro
+          <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#1D1D1F] sm:text-4xl">
+            Pick Offline PC, Cloud Sync, or Both
           </h2>
-          <p className="mt-2 text-sm text-slate-600">
-            Switch between Monthly, Yearly, or One-Time Lifetime ownership any time.
+          <p className="mt-2 text-sm text-slate-500">
+            Choose Monthly, Yearly, or One-Time payment anytime.
           </p>
 
-          <div className="mt-7 inline-flex rounded-2xl border border-slate-200/90 bg-white/90 p-1.5 shadow-sm backdrop-blur-md">
+          <div className="mt-7 inline-flex rounded-full border border-slate-200 bg-white p-1 shadow-sm">
             {(['MONTHLY', 'YEARLY', 'PERPETUAL'] as const).map((item) => {
               const active = cycle === item;
               return (
@@ -693,15 +530,15 @@ export default function HomePage() {
                   key={item}
                   type="button"
                   onClick={() => setCycle(item)}
-                  className={`relative rounded-xl px-5 py-2 text-xs font-extrabold transition-colors ${
-                    active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                  className={`relative rounded-full px-5 py-2 text-xs font-semibold transition-colors ${
+                    active ? 'text-white' : 'text-slate-600 hover:text-[#1D1D1F]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="billingCyclePill"
                       transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-                      className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 shadow-sm"
+                      className="absolute inset-0 rounded-full bg-[#1D1D1F] shadow-sm"
                     />
                   )}
                   <span className="relative z-10">{cycleLabels[item]}</span>
@@ -718,22 +555,17 @@ export default function HomePage() {
         )}
 
         <div className="mt-10 grid gap-6 lg:grid-cols-3">
-          {plans.map((plan, idx) => {
+          {plans.map((plan) => {
             const p = priceFor(plan, cycle);
             const hasDiscount = p.regular > p.current && p.current > 0;
             const isHybrid = plan.planTier === 'HYBRID';
             return (
-              <motion.div
+              <div
                 key={plan.id}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: 0.45, delay: idx * 0.08 }}
-                whileHover={{ y: -6 }}
-                className={`relative flex flex-col justify-between rounded-[30px] border p-7 transition-shadow ${
+                className={`relative flex flex-col justify-between rounded-[28px] border p-7 transition-shadow ${
                   isHybrid
-                    ? 'border-indigo-400/90 bg-gradient-to-b from-indigo-50/70 via-white to-white shadow-[0_24px_70px_-18px_rgba(79,70,229,0.28)]'
-                    : 'border-slate-200/90 bg-white/90 shadow-sm hover:shadow-xl'
+                    ? 'border-indigo-400 bg-white shadow-[0_20px_50px_-20px_rgba(79,70,229,0.22)] ring-1 ring-indigo-500/20'
+                    : 'border-slate-200/80 bg-white shadow-sm hover:shadow-md'
                 }`}
               >
                 <div>
@@ -804,34 +636,34 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={() => openTrialWithTier(plan.planTier)}
-                    className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                    className="w-full rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                   >
                     Try Free for 7 Days
                   </button>
                 </div>
-              </motion.div>
+              </div>
             );
           })}
         </div>
       </section>
 
       {/* Module Rate Catalog */}
-      <section id="modules" className="border-y border-slate-200/80 bg-white/70 py-16 backdrop-blur-sm">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <section id="modules" className="border-y border-slate-200/80 bg-[#F5F5F7] py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-600">
-                <Layers className="h-3.5 w-3.5" /> Pay Only For What You Activate
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+                <Layers className="h-3.5 w-3.5" /> Add Only What You Use
               </span>
-              <h2 className="mt-1 text-2xl font-black text-slate-950 sm:text-3xl">
-                Module-Wise Add-On Rates ({cycleLabels[cycle]})
+              <h2 className="mt-1 text-2xl font-bold text-[#1D1D1F] sm:text-3xl">
+                Extra Add-On Rates ({cycleLabels[cycle]})
               </h2>
             </div>
             <Link
               href={`/purchase?cycle=${cycle}`}
-              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-600 hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:underline"
             >
-              Configure Custom License <ArrowRight className="h-3.5 w-3.5" />
+              Build Your Plan <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
@@ -878,43 +710,43 @@ export default function HomePage() {
       </section>
 
       {/* Downloads Section */}
-      <section id="downloads" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-[34px] border border-indigo-200/50 bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-950 p-8 text-white shadow-2xl sm:p-12">
+      <section id="downloads" className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+        <div className="relative overflow-hidden rounded-[32px] bg-[#1D1D1F] p-8 text-white shadow-xl sm:p-12">
           <div className="grid items-center gap-8 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-bold text-indigo-200">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-slate-200">
                 <Download className="h-3.5 w-3.5" /> Windows PC &amp; Android Ready
               </div>
-              <h2 className="mt-3 text-2xl font-black sm:text-4xl">
-                Download D.G.Yard One for Desktop &amp; Mobile
+              <h2 className="mt-3 text-2xl font-bold tracking-tight sm:text-4xl">
+                Download D.G.Yard One
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                Install the Windows Desktop app for offline multi-company billing &amp; encrypted
-                backups, or connect field staff via the Android APK.
+                Install the Windows desktop app for offline billing and safe backups, or connect
+                your field team using the Android app.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 {storefront?.config.windowsDownloadUrl ? (
                   <a
                     href={storefront.config.windowsDownloadUrl}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-3.5 text-xs font-extrabold text-slate-950 shadow-lg transition hover:bg-slate-100"
+                    className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-xs font-semibold text-[#1D1D1F] transition hover:bg-slate-100"
                   >
                     <Monitor className="h-4 w-4 text-indigo-600" />
-                    Download Windows Setup (.exe)
+                    Download for Windows (.exe)
                   </a>
                 ) : (
                   <button
                     type="button"
                     onClick={() => openTrialWithTier('OFFLINE')}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-3.5 text-xs font-extrabold text-slate-950 shadow-lg"
+                    className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-xs font-semibold text-[#1D1D1F] transition hover:bg-slate-100"
                   >
                     <Monitor className="h-4 w-4 text-indigo-600" />
-                    Request Windows Setup (.exe)
+                    Get Windows App (.exe)
                   </button>
                 )}
                 {storefront?.config.androidDownloadUrl && (
                   <a
                     href={storefront.config.androidDownloadUrl}
-                    className="inline-flex items-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-5 py-3.5 text-xs font-bold text-white transition hover:bg-white/20"
+                    className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-5 py-3 text-xs font-semibold text-white transition hover:bg-white/20"
                   >
                     <Smartphone className="h-4 w-4" />
                     Download Android APK
@@ -922,24 +754,24 @@ export default function HomePage() {
                 )}
                 <Link
                   href="/activate"
-                  className="inline-flex items-center gap-2 rounded-2xl border border-indigo-400/40 bg-indigo-500/25 px-5 py-3.5 text-xs font-bold text-indigo-100 transition hover:bg-indigo-500/35"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/25 px-5 py-3 text-xs font-semibold text-white transition hover:bg-white/10"
                 >
                   <KeyRound className="h-4 w-4" />
-                  Activate License Key
+                  Activate Key
                 </Link>
               </div>
             </div>
-            <div className="space-y-3 rounded-3xl border border-white/15 bg-white/5 p-6 text-xs backdrop-blur-md lg:col-span-5">
-              <div className="flex items-center gap-2 text-sm font-extrabold text-indigo-200">
-                <ShieldCheck className="h-5 w-5" /> Commercial Security Guarantee
+            <div className="space-y-3 rounded-3xl border border-white/15 bg-white/5 p-6 text-xs lg:col-span-5">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <ShieldCheck className="h-5 w-5 text-emerald-400" /> Safe &amp; Private Data
               </div>
               <p className="leading-relaxed text-slate-300">
-                Every license is digitally verified and device-protected. Your business records
-                stay isolated in your dedicated cloud or local PC workspace.
+                Every business account keeps its own private records, whether stored on your PC or
+                in the cloud.
               </p>
               <div className="border-t border-white/10 pt-3 text-[11px] text-slate-300">
-                Onboarding &amp; CSV data migration support:{' '}
-                <a href={`tel:${supportPhone}`} className="font-extrabold text-white underline">
+                Setup &amp; support helpline:{' '}
+                <a href={`tel:${supportPhone}`} className="font-semibold text-white underline">
                   {supportPhone}
                 </a>
               </div>
@@ -948,23 +780,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-200 bg-white/90 px-4 py-8 text-xs text-slate-600 sm:px-6 lg:px-8">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <img src="/dgyard-one-logo.png" alt="D.G.Yard One" className="h-7 w-7 rounded-lg" />
-            <span className="font-extrabold text-slate-900">D.G.Yard One</span>
-            <span>&bull; Universal Business ERP Suite</span>
-          </div>
-          <div className="flex flex-wrap gap-5 font-semibold">
-            <Link href="/purchase" className="hover:text-indigo-600">Buy License</Link>
-            <Link href="/orders/track" className="hover:text-indigo-600">Track Order / Invoice</Link>
-            <Link href="/activate" className="hover:text-indigo-600">Activate Key</Link>
-            <Link href="/login" className="hover:text-indigo-600">Customer Login</Link>
-            <Link href="/portal" className="hover:text-indigo-600">License Portal</Link>
-          </div>
-        </div>
-      </footer>
+      <StorefrontFooter />
 
       {/* 7-Day Free Trial Modal */}
       <AnimatePresence>
@@ -1109,6 +925,6 @@ export default function HomePage() {
           </motion.div>
         )}
       </AnimatePresence>
-    </main>
+    </div>
   );
 }
