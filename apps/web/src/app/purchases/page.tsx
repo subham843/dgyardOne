@@ -16,11 +16,32 @@ import {
 } from '@/components/quick-master-modals';
 import { ShortcutsHelpButton } from '@/components/shortcuts-popover';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
+import { VoucherPrintView } from '@/components/voucher-print-view';
 import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { scanPurchaseBillLocally, type BillScanResult } from '@/lib/image-scan';
+import type { InvoiceBusinessProfile, PrintFormatTemplate } from '@/lib/invoice-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
 interface BusinessPrefs {
+  name?: string;
+  legalName?: string | null;
+  tagline?: string | null;
+  gstin?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pinCode?: string | null;
+  logoDataUrl?: string | null;
+  invoicePageSize?: string | null;
+  invoiceFooterNote?: string | null;
+  signatureDataUrl?: string | null;
+  stampDataUrl?: string | null;
+  digitalSignatureEnabled?: boolean;
+  signatoryName?: string | null;
+  signatoryDesignation?: string | null;
+  defaultPrintFormat?: PrintFormatTemplate;
   enableBatchNumber: boolean;
   enableMfgDate: boolean;
   enableExpiryDate: boolean;
@@ -182,6 +203,7 @@ export default function PurchasesPage() {
   const [bills, setBills] = useState<PurchaseBill[]>([]);
   const [payments, setPayments] = useState<SupplierPayment[]>([]);
   const [returnsList, setReturnsList] = useState<PurchaseReturn[]>([]);
+  const [printReturn, setPrintReturn] = useState<PurchaseReturn | null>(null);
   const [scanningBill, setScanningBill] = useState(false);
   const [scanProgress, setScanProgress] = useState<string | null>(null);
   const [billReviewResult, setBillReviewResult] = useState<BillScanResult | null>(null);
@@ -960,7 +982,7 @@ export default function PurchasesPage() {
       title="Purchases & Stock-In"
       subtitle="Enter purchase bills, scan supplier invoices & record payments"
     >
-      <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 w-fit">
+      <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 w-fit print:hidden">
         {[
           { key: 'bills' as const, label: `Purchase Bills (${bills.length})` },
           { key: 'grns' as const, label: `Goods Receipts (${grns.length})` },
@@ -971,7 +993,10 @@ export default function PurchasesPage() {
           <button
             key={t.key}
             type="button"
-            onClick={() => setTab(t.key)}
+            onClick={() => {
+              setPrintReturn(null);
+              setTab(t.key);
+            }}
             className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
               tab === t.key ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'
             }`}
@@ -982,12 +1007,12 @@ export default function PurchasesPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 print:hidden">
           {error}
         </div>
       )}
       {success && (
-        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700 print:hidden">
           {success}
         </div>
       )}
@@ -1772,6 +1797,7 @@ export default function PurchasesPage() {
                   <th className="px-4 py-3">Mode / Ref</th>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3 text-right">Print</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1796,7 +1822,68 @@ export default function PurchasesPage() {
         </div>
       )}
 
-      {tab === 'returns' && (
+      {tab === 'returns' && printReturn && (
+        <VoucherPrintView
+          business={{
+            name: prefs.name || 'Authorized Company',
+            legalName: prefs.legalName,
+            tagline: prefs.tagline,
+            gstin: prefs.gstin,
+            phone: prefs.phone,
+            email: prefs.email,
+            address: prefs.address,
+            city: prefs.city,
+            state: prefs.state,
+            pinCode: prefs.pinCode,
+            logoDataUrl: prefs.logoDataUrl,
+            invoicePageSize: prefs.invoicePageSize,
+            invoiceFooterNote: prefs.invoiceFooterNote,
+            signatureDataUrl: prefs.signatureDataUrl,
+            stampDataUrl: prefs.stampDataUrl,
+            digitalSignatureEnabled: prefs.digitalSignatureEnabled,
+            signatoryName: prefs.signatoryName,
+            signatoryDesignation: prefs.signatoryDesignation,
+            defaultPrintFormat: prefs.defaultPrintFormat,
+          } satisfies InvoiceBusinessProfile}
+          voucher={{
+            docCategory: 'PURCHASE_RETURN',
+            docHeading: 'PURCHASE RETURN / DEBIT NOTE',
+            docNumber: printReturn.returnNumber,
+            docDate: printReturn.returnDate,
+            extraMeta: printReturn.purchaseBill?.billNumber
+              ? [{ label: 'Against Purchase Bill', value: printReturn.purchaseBill.billNumber }]
+              : undefined,
+            partyLabel: 'Returned To (Supplier)',
+            partyName: printReturn.supplier.name,
+            items:
+              printReturn.items && printReturn.items.length > 0
+                ? printReturn.items.map((it) => ({
+                    id: it.id,
+                    name: it.product.name,
+                    sublabel: `SKU: ${it.product.sku} • ${it.deductStock ? 'Stock Deducted' : 'No Stock Change'}`,
+                    quantity: it.quantity,
+                    unitPrice: it.quantity > 0 ? it.totalAmount / it.quantity : 0,
+                    totalAmount: it.totalAmount,
+                  }))
+                : [
+                    {
+                      id: printReturn.id,
+                      name: printReturn.reason || 'Purchase Goods Return / Debit Adjustment',
+                      quantity: 1,
+                      unitPrice: printReturn.totalAmount,
+                      totalAmount: printReturn.totalAmount,
+                    },
+                  ],
+            totalAmount: printReturn.totalAmount,
+            notesLabel: 'Return Reason & Notes',
+            notesText: printReturn.reason || prefs.invoiceFooterNote || undefined,
+            showReceiverSignature: true,
+          }}
+          onClose={() => setPrintReturn(null)}
+        />
+      )}
+
+      {tab === 'returns' && !printReturn && (
         <div className="space-y-6">
           <form
             onKeyDown={handleTallyEnter}
@@ -2166,6 +2253,7 @@ export default function PurchasesPage() {
                   <th className="px-4 py-3">Returned Items / Reason</th>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3 text-right">Print</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -2196,6 +2284,15 @@ export default function PurchasesPage() {
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">
                       ₹{r.totalAmount.toFixed(2)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setPrintReturn(r)}
+                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        Print / PDF
+                      </button>
                     </td>
                   </tr>
                 ))}

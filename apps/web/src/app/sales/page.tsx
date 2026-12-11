@@ -11,6 +11,7 @@ import {
 } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { InvoicePrintView } from '@/components/invoice-print-view';
+import { VoucherPrintView } from '@/components/voucher-print-view';
 import { MotionModal } from '@/components/motion-primitives';
 import {
   QuickDealerModal,
@@ -185,6 +186,7 @@ export default function SalesPage() {
     Array<{ id: string; roleCode?: string; profile: { fullName: string; mobile?: string } }>
   >([]);
   const [printInvoice, setPrintInvoice] = useState<SalesInvoice | null>(null);
+  const [printReturn, setPrintReturn] = useState<SalesReturnRow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -801,6 +803,7 @@ export default function SalesPage() {
             type="button"
             onClick={() => {
               setPrintInvoice(null);
+              setPrintReturn(null);
               setTab(t.key);
             }}
             className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
@@ -1366,7 +1369,59 @@ export default function SalesPage() {
         />
       )}
 
-      {tab === 'returns' && (
+      {tab === 'returns' && printReturn && (
+        <VoucherPrintView
+          business={businessProfile ?? { name: 'Authorized Company' }}
+          voucher={{
+            docCategory: 'SALES_RETURN',
+            docHeading: 'GOODS RETURN / CREDIT NOTE',
+            docNumber: printReturn.returnNumber,
+            docDate: printReturn.returnDate,
+            extraMeta: [
+              ...(printReturn.creditNotes.length > 0
+                ? [
+                    {
+                      label: 'Credit Note',
+                      value: printReturn.creditNotes.map((c) => c.noteNumber).join(', '),
+                    },
+                  ]
+                : []),
+              ...(printReturn.salesInvoice?.invoiceNumber
+                ? [{ label: 'Against Invoice', value: printReturn.salesInvoice.invoiceNumber }]
+                : []),
+            ],
+            partyLabel: 'Returned By (Party)',
+            partyName: printReturn.dealer.shopName,
+            items:
+              printReturn.items && printReturn.items.length > 0
+                ? printReturn.items.map((it) => ({
+                    id: it.id,
+                    name: it.product.name,
+                    sublabel: `SKU: ${it.product.sku} • ${it.restock ? 'Restocked' : 'Damaged/No Stock'}`,
+                    quantity: it.quantity,
+                    freeQuantity: it.freeQuantity,
+                    unitPrice: it.quantity > 0 ? it.totalAmount / it.quantity : 0,
+                    totalAmount: it.totalAmount,
+                  }))
+                : [
+                    {
+                      id: printReturn.id,
+                      name: printReturn.reason || 'Lump-Sum Goods Return / Credit Adjustment',
+                      quantity: 1,
+                      unitPrice: printReturn.totalAmount,
+                      totalAmount: printReturn.totalAmount,
+                    },
+                  ],
+            totalAmount: printReturn.totalAmount,
+            notesLabel: 'Return Reason & Remarks',
+            notesText: printReturn.reason || businessProfile?.invoiceFooterNote || undefined,
+            showReceiverSignature: true,
+          }}
+          onClose={() => setPrintReturn(null)}
+        />
+      )}
+
+      {tab === 'returns' && !printReturn && (
         <div className="space-y-6">
           <form
             onKeyDown={handleTallyEnter}
@@ -1786,6 +1841,7 @@ export default function SalesPage() {
                   <th className="px-4 py-3">Returned Items / Reason</th>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3 text-right">Print</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1820,6 +1876,15 @@ export default function SalesPage() {
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">
                       ₹{r.totalAmount.toFixed(2)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setPrintReturn(r)}
+                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        Print / PDF
+                      </button>
                     </td>
                   </tr>
                 ))}

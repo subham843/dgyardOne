@@ -150,6 +150,15 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
   const [licenses, setLicenses] = useState<LicenseRow[]>([]);
   const [devices, setDevices] = useState<DeviceActivationRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
+  const [mobileRelease, setMobileRelease] = useState({
+    latestVersion: '0.2.2',
+    minVersion: '',
+    apkUrl: '',
+    releaseNotes: '',
+    forceUpdate: false,
+    notifyAllUsers: true,
+  });
+  const [savingRelease, setSavingRelease] = useState(false);
   const [storefront, setStorefront] = useState<StorefrontResponse | null>(null);
   const [storefrontOrders, setStorefrontOrders] = useState<StorefrontOrderRow[]>([]);
   const [showStorefrontEditor, setShowStorefrontEditor] = useState(false);
@@ -209,7 +218,7 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
     setError(null);
     try {
       const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
-      const [sum, bizList, licList, shop, orders, devList, cpnList] = await Promise.all([
+      const [sum, bizList, licList, shop, orders, devList, cpnList, appRel] = await Promise.all([
         apiFetch<PlatformSummary>('/platform/summary'),
         apiFetch<TenantRow[]>(`/platform/businesses${qs}`),
         apiFetch<LicenseRow[]>('/platform/licenses'),
@@ -217,6 +226,13 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
         apiFetch<StorefrontOrderRow[]>('/platform/storefront/orders'),
         apiFetch<DeviceActivationRow[]>('/platform/devices').catch(() => []),
         apiFetch<CouponRow[]>('/platform/coupons').catch(() => []),
+        apiFetch<{
+          latestVersion: string;
+          minVersion: string | null;
+          apkUrl: string | null;
+          releaseNotes: string | null;
+          forceUpdate: boolean;
+        }>('/business/app-release').catch(() => null),
       ]);
       setSummary(sum);
       setCompanies(bizList);
@@ -225,6 +241,16 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
       setStorefrontOrders(orders);
       setDevices(devList);
       setCoupons(cpnList);
+      if (appRel) {
+        setMobileRelease((prev) => ({
+          ...prev,
+          latestVersion: appRel.latestVersion || '0.2.2',
+          minVersion: appRel.minVersion ?? '',
+          apkUrl: appRel.apkUrl ?? '',
+          releaseNotes: appRel.releaseNotes ?? '',
+          forceUpdate: Boolean(appRel.forceUpdate),
+        }));
+      }
       setKeyForm((prev) => ({
         ...prev,
         businessId: prev.businessId || bizList[0]?.id || '',
@@ -737,6 +763,50 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
           </div>
           <div className="mt-4 flex justify-end">
             <button type="button" onClick={() => void saveStorefront()} disabled={savingStorefront} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"><Save className="h-3.5 w-3.5" />{savingStorefront ? 'Saving…' : 'Save website settings'}</button>
+          </div>
+
+          <div className="mt-6 border-t border-slate-200 pt-5">
+            <h3 className="text-xs font-extrabold text-slate-900">Global Mobile APK Release (Super Admin Only)</h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">Push Android APK version &amp; force-update prompt to mobile users.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <label className="text-[10px] font-bold text-slate-600">Latest Version<input value={mobileRelease.latestVersion} onChange={(e) => setMobileRelease((p) => ({ ...p, latestVersion: e.target.value }))} placeholder="0.2.3" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+              <label className="text-[10px] font-bold text-slate-600">Min Version<input value={mobileRelease.minVersion} onChange={(e) => setMobileRelease((p) => ({ ...p, minVersion: e.target.value }))} placeholder="0.2.0" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+              <label className="text-[10px] font-bold text-slate-600">Direct APK URL<input value={mobileRelease.apkUrl} onChange={(e) => setMobileRelease((p) => ({ ...p, apkUrl: e.target.value }))} placeholder="https://..." className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+              <label className="text-[10px] font-bold text-slate-600 sm:col-span-2">Release Notes<input value={mobileRelease.releaseNotes} onChange={(e) => setMobileRelease((p) => ({ ...p, releaseNotes: e.target.value }))} placeholder="What's new..." className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /></label>
+              <div className="flex flex-col justify-end gap-1.5 text-[11px]">
+                <label className="flex items-center gap-1.5 font-semibold text-slate-700"><input type="checkbox" checked={mobileRelease.forceUpdate} onChange={(e) => setMobileRelease((p) => ({ ...p, forceUpdate: e.target.checked }))} /> Force Update</label>
+                <button
+                  type="button"
+                  disabled={savingRelease}
+                  onClick={async () => {
+                    setSavingRelease(true);
+                    setError(null);
+                    setNotice(null);
+                    try {
+                      await apiFetch('/business/app-release', {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                          latestVersion: mobileRelease.latestVersion.trim(),
+                          minVersion: mobileRelease.minVersion.trim() || null,
+                          apkUrl: mobileRelease.apkUrl.trim() || null,
+                          releaseNotes: mobileRelease.releaseNotes.trim() || null,
+                          forceUpdate: mobileRelease.forceUpdate,
+                          notifyAllUsers: mobileRelease.notifyAllUsers,
+                        }),
+                      });
+                      setNotice(`Mobile APK v${mobileRelease.latestVersion} published.`);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Unable to save APK release');
+                    } finally {
+                      setSavingRelease(false);
+                    }
+                  }}
+                  className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {savingRelease ? 'Publishing...' : 'Publish Mobile Release'}
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="mt-6 border-t border-slate-200 pt-5">

@@ -59,10 +59,38 @@ export class BusinessService {
       },
     });
     if (!business) throw new NotFoundException('Business not found');
+    const branding = await this.getPrintBranding(businessId);
     return {
       ...business,
+      ...branding,
       defaultTdsPercent: Number(business.defaultTdsPercent),
       defaultTcsPercent: Number(business.defaultTcsPercent),
+    };
+  }
+
+  private async getPrintBranding(businessId: string): Promise<{
+    signatureDataUrl: string | null;
+    stampDataUrl: string | null;
+    digitalSignatureEnabled: boolean;
+    signatoryName: string | null;
+    signatoryDesignation: string | null;
+    defaultPrintFormat: 'CLASSIC' | 'MODERN' | 'COMPACT';
+  }> {
+    const setting = await this.prisma.appSetting.findUnique({
+      where: { businessId_key: { businessId, key: 'PRINT_BRANDING' } },
+    });
+    const val = (setting?.value ?? {}) as Record<string, unknown>;
+    const rawFormat = typeof val.defaultPrintFormat === 'string' ? val.defaultPrintFormat : 'CLASSIC';
+    const defaultPrintFormat =
+      rawFormat === 'MODERN' || rawFormat === 'COMPACT' ? rawFormat : 'CLASSIC';
+    return {
+      signatureDataUrl: typeof val.signatureDataUrl === 'string' ? val.signatureDataUrl : null,
+      stampDataUrl: typeof val.stampDataUrl === 'string' ? val.stampDataUrl : null,
+      digitalSignatureEnabled: Boolean(val.digitalSignatureEnabled),
+      signatoryName: typeof val.signatoryName === 'string' ? val.signatoryName : null,
+      signatoryDesignation:
+        typeof val.signatoryDesignation === 'string' ? val.signatoryDesignation : null,
+      defaultPrintFormat,
     };
   }
 
@@ -78,7 +106,8 @@ export class BusinessService {
       },
     });
     if (!business) throw new NotFoundException('Business not found');
-    return business;
+    const branding = await this.getPrintBranding(businessId);
+    return { ...business, ...branding };
   }
 
   async updateSettings(
@@ -115,12 +144,27 @@ export class BusinessService {
       upiPayeeName?: string | null;
       defaultTdsPercent?: number;
       defaultTcsPercent?: number;
+      signatureDataUrl?: string | null;
+      stampDataUrl?: string | null;
+      digitalSignatureEnabled?: boolean;
+      signatoryName?: string | null;
+      signatoryDesignation?: string | null;
+      defaultPrintFormat?: 'CLASSIC' | 'MODERN' | 'COMPACT';
     },
   ) {
     const existing = await this.prisma.business.findUnique({ where: { id: businessId } });
     if (!existing) throw new NotFoundException('Business not found');
 
-    const { applyIndustryPreset, ...rest } = data;
+    const {
+      applyIndustryPreset,
+      signatureDataUrl,
+      stampDataUrl,
+      digitalSignatureEnabled,
+      signatoryName,
+      signatoryDesignation,
+      defaultPrintFormat,
+      ...rest
+    } = data;
     const presetFlags =
       applyIndustryPreset && data.industryType && INDUSTRY_PRESETS[data.industryType]
         ? INDUSTRY_PRESETS[data.industryType].flags
@@ -138,6 +182,44 @@ export class BusinessService {
       where: { id: businessId },
       data: cleanedData,
     });
+
+    const hasBrandingPatch =
+      signatureDataUrl !== undefined ||
+      stampDataUrl !== undefined ||
+      digitalSignatureEnabled !== undefined ||
+      signatoryName !== undefined ||
+      signatoryDesignation !== undefined ||
+      defaultPrintFormat !== undefined;
+
+    if (hasBrandingPatch) {
+      const prevBranding = await this.getPrintBranding(businessId);
+      const nextBranding: Prisma.InputJsonObject = {
+        signatureDataUrl:
+          signatureDataUrl === undefined ? prevBranding.signatureDataUrl : signatureDataUrl || null,
+        stampDataUrl:
+          stampDataUrl === undefined ? prevBranding.stampDataUrl : stampDataUrl || null,
+        digitalSignatureEnabled:
+          digitalSignatureEnabled === undefined
+            ? prevBranding.digitalSignatureEnabled
+            : Boolean(digitalSignatureEnabled),
+        signatoryName:
+          signatoryName === undefined
+            ? prevBranding.signatoryName
+            : signatoryName?.trim() || null,
+        signatoryDesignation:
+          signatoryDesignation === undefined
+            ? prevBranding.signatoryDesignation
+            : signatoryDesignation?.trim() || null,
+        defaultPrintFormat: defaultPrintFormat ?? prevBranding.defaultPrintFormat,
+      };
+      await this.prisma.appSetting.upsert({
+        where: { businessId_key: { businessId, key: 'PRINT_BRANDING' } },
+        create: { businessId, key: 'PRINT_BRANDING', value: nextBranding },
+        update: { value: nextBranding },
+      });
+    }
+
+    const finalBranding = await this.getPrintBranding(businessId);
 
     await this.auditService.record({
       businessId,
@@ -157,7 +239,7 @@ export class BusinessService {
       newValues: data,
     });
 
-    return updated;
+    return { ...updated, ...finalBranding };
   }
 
   async createBranch(
@@ -1037,9 +1119,15 @@ export class BusinessService {
   }
 
   async getAppRelease(businessId: string) {
-    const setting = await this.prisma.appSetting.findUnique({
+    let setting = await this.prisma.appSetting.findUnique({
       where: { businessId_key: { businessId, key: 'MOBILE_APP_RELEASE' } },
     });
+    if (!setting) {
+      setting = await this.prisma.appSetting.findFirst({
+        where: { key: 'MOBILE_APP_RELEASE' },
+        orderBy: { updatedAt: 'desc' },
+      });
+    }
     if (!setting) {
       return {
         latestVersion: '0.1.0',

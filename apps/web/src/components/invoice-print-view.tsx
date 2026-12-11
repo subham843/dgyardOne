@@ -10,19 +10,23 @@ import {
   Settings2,
   Share2,
 } from 'lucide-react';
+import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UpiQrBadge } from '@/components/upi-qr';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
+  PRINT_FORMAT_OPTIONS,
   amountToIndianWords,
   buildFormattedWhatsAppShareUrl,
   formatInvoiceShareMessage,
   parseStoredPageSize,
   resolvePageCssDimensions,
+  triggerCleanPrint,
   type InvoiceBusinessProfile,
   type InvoiceMarginPreset,
   type InvoiceOrientation,
   type InvoicePagePreset,
   type InvoicePageSetup,
+  type PrintFormatTemplate,
   type PrintableInvoice,
 } from '@/lib/invoice-print';
 
@@ -51,11 +55,15 @@ export function InvoicePrintView({
       customHeightMm: defaultSize.customHeightMm,
       orientation: 'portrait',
       margin: 'normal',
+      template: business.defaultPrintFormat || 'CLASSIC',
       showLogo: true,
       showHsn: invoice.isGstInvoice,
       showFreeQty: true,
       showGstSplit: invoice.isGstInvoice,
       showTerms: true,
+      showSignature: true,
+      showDigitalSignature: Boolean(business.digitalSignatureEnabled),
+      showStamp: true,
       copyLabel: 'Original for Recipient',
     };
     if (typeof window !== 'undefined') {
@@ -146,12 +154,22 @@ export function InvoicePrintView({
         @media print {
           @page {
             size: ${pageCss.cssSize};
-            margin: ${pageCss.marginCss};
+            margin: 0 !important;
           }
           body {
             background: #ffffff !important;
+            background-image: none !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
+          }
+          .dgyard-bill-sheet {
+            width: 100% !important;
+            max-width: 100% !important;
+            padding: ${pageCss.marginCss} !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            margin: 0 !important;
           }
         }
       `}</style>
@@ -228,7 +246,7 @@ export function InvoicePrintView({
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => triggerCleanPrint('')}
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700"
             >
               <Printer className="h-3.5 w-3.5" />
@@ -238,7 +256,23 @@ export function InvoicePrintView({
         </div>
 
         {showPageSetup && (
-          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-6">
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Bill Format (3 Styles)</label>
+              <select
+                value={setup.template}
+                onChange={(e) =>
+                  setSetup((s) => ({ ...s, template: e.target.value as PrintFormatTemplate }))
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-medium"
+              >
+                {PRINT_FORMAT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="mb-1 block font-semibold text-slate-700">Page Size</label>
               <select
@@ -373,6 +407,32 @@ export function InvoicePrintView({
                 />
                 <span>Footer</span>
               </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={setup.showSignature}
+                  onChange={(e) => setSetup((s) => ({ ...s, showSignature: e.target.checked }))}
+                />
+                <span>Signature</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={setup.showDigitalSignature}
+                  onChange={(e) =>
+                    setSetup((s) => ({ ...s, showDigitalSignature: e.target.checked }))
+                  }
+                />
+                <span>Digital Sign</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={setup.showStamp}
+                  onChange={(e) => setSetup((s) => ({ ...s, showStamp: e.target.checked }))}
+                />
+                <span>Stamp</span>
+              </label>
             </div>
           </div>
         )}
@@ -380,11 +440,11 @@ export function InvoicePrintView({
 
       {/* Actual Printable Sheet */}
       <div className="overflow-x-auto pb-4 print:overflow-visible print:pb-0">
-        {pageCss.isThermal ? (
-          /* ================= THERMAL RECEIPT FORMAT (58mm / 80mm / Narrow Custom) ================= */
+        {pageCss.isThermal || setup.template === 'COMPACT' ? (
+          /* ================= FORMAT 3: COMPACT / THERMAL RECEIPT ================= */
           <div
-            style={{ width: pageCss.previewWidthCss, maxWidth: '100%' }}
-            className="mx-auto border border-slate-300 bg-white p-3 font-mono text-[11px] leading-tight text-slate-900 shadow-sm print:w-full print:border-0 print:p-0 print:shadow-none"
+            style={{ width: pageCss.isThermal ? pageCss.previewWidthCss : '440px', maxWidth: '100%' }}
+            className="dgyard-bill-sheet mx-auto rounded-lg border border-slate-300 bg-white p-4 font-mono text-[11px] leading-tight text-slate-900 shadow-sm"
           >
             <div className="border-b border-dashed border-slate-400 pb-2 text-center">
               {setup.showLogo && business.logoDataUrl && (
@@ -472,11 +532,11 @@ export function InvoicePrintView({
               </div>
             </div>
 
-            {business.upiId && invoice.balanceAmount > 0 && (
+                {business.upiId && invoice.balanceAmount > 0 && (
               <div className="flex justify-center border-b border-dashed border-slate-400 py-2">
                 <UpiQrBadge
                   upiId={business.upiId}
-                  payeeName={business.upiPayeeName || business.name || 'D.G.Yard One'}
+                  payeeName={business.upiPayeeName || business.name || 'Authorized Company'}
                   amount={invoice.balanceAmount}
                   reference={invoice.invoiceNumber}
                   size={84}
@@ -492,12 +552,25 @@ export function InvoicePrintView({
                 <div>*** Thank You! Visit Again ***</div>
               </div>
             )}
+
+            <PrintSignatoryBlock
+              business={business}
+              showSignature={setup.showSignature}
+              showDigitalSignature={setup.showDigitalSignature}
+              showStamp={setup.showStamp}
+              compact
+              dateLabel={new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}
+            />
           </div>
         ) : (
-          /* ================= STANDARD GST SHEET (A4 / A5 / LETTER / CUSTOM) ================= */
+          /* ================= FORMAT 1 & 2: CLASSIC GST OR MODERN EXECUTIVE ================= */
           <div
             style={{ width: pageCss.previewWidthCss, maxWidth: '100%' }}
-            className="mx-auto rounded-lg border border-slate-300 bg-white p-6 text-slate-900 shadow-sm print:w-full print:rounded-none print:border-0 print:p-0 print:shadow-none sm:p-8"
+            className={`dgyard-bill-sheet mx-auto bg-white p-6 text-slate-900 shadow-sm sm:p-8 ${
+              setup.template === 'MODERN'
+                ? 'rounded-xl border-t-4 border-x border-b border-indigo-600'
+                : 'rounded-lg border border-slate-300'
+            }`}
           >
             {/* Copy Header & Top Strip */}
             <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -519,7 +592,7 @@ export function InvoicePrintView({
                 )}
                 <div className="min-w-0 flex-1">
                   <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
-                    {business.name || 'D.G.Yard One'}
+                    {business.name || 'Authorized Company'}
                   </h2>
                   {business.legalName && business.legalName !== business.name && (
                     <div className="text-[11px] font-medium text-slate-600">
@@ -774,7 +847,7 @@ export function InvoicePrintView({
                   <div className="shrink-0">
                     <UpiQrBadge
                       upiId={business.upiId}
-                      payeeName={business.upiPayeeName || business.name || 'D.G.Yard One'}
+                      payeeName={business.upiPayeeName || business.name || 'Authorized Company'}
                       amount={invoice.balanceAmount}
                       reference={invoice.invoiceNumber}
                       size={88}
@@ -782,13 +855,14 @@ export function InvoicePrintView({
                   </div>
                 )}
               </div>
-              <div className="flex flex-col justify-between p-4 text-right sm:col-span-5">
-                <div className="text-[11px] font-bold text-slate-800">
-                  For {business.name || 'D.G.Yard One'}
-                </div>
-                <div className="mt-10 border-t border-dashed border-slate-300 pt-1 text-[10px] text-slate-500">
-                  Authorised Signatory
-                </div>
+              <div className="p-4 sm:col-span-5">
+                <PrintSignatoryBlock
+                  business={business}
+                  showSignature={setup.showSignature}
+                  showDigitalSignature={setup.showDigitalSignature}
+                  showStamp={setup.showStamp}
+                  dateLabel={new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}
+                />
               </div>
             </div>
           </div>

@@ -5,9 +5,11 @@ import Link from 'next/link';
 import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
+import { VoucherPrintView } from '@/components/voucher-print-view';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
+import type { InvoiceBusinessProfile } from '@/lib/invoice-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
 interface Dealer {
@@ -272,111 +274,74 @@ export default function DeliveryChallansPage() {
       )}
 
       {printChallan && (
-        <div className="rounded-2xl border border-slate-300 bg-white p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
-            <h3 className="text-sm font-bold text-slate-900">
-              Print Delivery Challan — {printChallan.challanNumber}
-            </h3>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-              >
-                Print Challan
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrintChallan(null)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap justify-between gap-4 border-b border-slate-300 pb-4">
-            <div>
-              <div className="text-lg font-extrabold text-slate-900">
-                {prefs.name || 'D.G.Yard One'}
-              </div>
-              {prefs.gstin && <div className="text-xs font-semibold">GSTIN: {prefs.gstin}</div>}
-              {prefs.phone && <div className="text-xs text-slate-600">Ph: {prefs.phone}</div>}
-            </div>
-            <div className="text-right text-xs">
-              <div className="text-sm font-extrabold uppercase text-indigo-700">
-                DELIVERY CHALLAN ({printChallan.challanType.replace('_', ' ')})
-              </div>
-              <div className="mt-1 font-bold">{printChallan.challanNumber}</div>
-              <div>Date: {new Date(printChallan.challanDate).toLocaleDateString('en-IN')}</div>
-              <div>Dispatch From: {printChallan.godown.name}</div>
-            </div>
-          </div>
-
-          <div className="my-3 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
-            <div>
-              <div className="font-bold uppercase text-slate-500">Consignee / Party</div>
-              <div className="font-bold text-slate-900">
-                {printChallan.dealer.shopName || printChallan.dealer.name}
-              </div>
-              <div>{printChallan.dealer.mobile}</div>
-            </div>
-            <div className="space-y-0.5 sm:text-right">
-              {printChallan.transporterName && <div>Transporter: {printChallan.transporterName}</div>}
-              {printChallan.vehicleNumber && <div>Vehicle #: {printChallan.vehicleNumber}</div>}
-              {printChallan.lrNumber && <div>LR / GR #: {printChallan.lrNumber}</div>}
-              {printChallan.ewayBillNumber && <div>E-Way Bill: {printChallan.ewayBillNumber}</div>}
-            </div>
-          </div>
-
-          <table className="min-w-full border border-slate-300 text-xs">
-            <thead className="bg-slate-100 text-left font-bold uppercase text-slate-700">
-              <tr>
-                <th className="border-b border-slate-300 px-2.5 py-2">#</th>
-                <th className="border-b border-slate-300 px-2.5 py-2">Description of Goods</th>
-                <th className="border-b border-slate-300 px-2.5 py-2 text-right">Qty</th>
-                <th className="border-b border-slate-300 px-2.5 py-2 text-right">Approx Rate</th>
-                <th className="border-b border-slate-300 px-2.5 py-2 text-right">Value</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {printChallan.items.map((it, idx) => (
-                <tr key={it.id}>
-                  <td className="px-2.5 py-2">{idx + 1}</td>
-                  <td className="px-2.5 py-2">
-                    <div className="font-semibold">{it.product.name}</div>
-                    <div className="text-[11px] text-slate-500">
-                      SKU: {it.product.sku}
-                      {it.batchNumber ? ` • Batch: ${it.batchNumber}` : ''}
-                      {it.variantLabel ? ` • ${it.variantLabel}` : ''}
-                      {it.serialNumbers ? ` • S/N: ${it.serialNumbers}` : ''}
-                    </div>
-                  </td>
-                  <td className="px-2.5 py-2 text-right font-semibold">{it.quantity}</td>
-                  <td className="px-2.5 py-2 text-right">₹{it.unitPrice.toFixed(2)}</td>
-                  <td className="px-2.5 py-2 text-right font-semibold">
-                    ₹{it.totalAmount.toFixed(2)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <div className="mt-8 flex items-end justify-between text-xs">
-            <div className="text-slate-600">
-              <div className="font-semibold">Receiver&apos;s Signature</div>
-              <div className="mt-6 w-44 border-t border-dashed border-slate-400 pt-1">
-                Received in good condition
-              </div>
-            </div>
-            <div className="text-right">
-              <div className="font-bold">For {prefs.name || 'D.G.Yard One'}</div>
-              <div className="mt-6 w-44 border-t border-dashed border-slate-400 pt-1">
-                Authorised Signatory
-              </div>
-            </div>
-          </div>
-        </div>
+        <VoucherPrintView
+          business={{
+            name: prefs.name || 'Authorized Company',
+            legalName: prefs.legalName,
+            tagline: prefs.tagline,
+            gstin: prefs.gstin,
+            phone: prefs.phone,
+            email: prefs.email,
+            address: prefs.address,
+            city: prefs.city,
+            state: prefs.state,
+            pinCode: prefs.pinCode,
+            logoDataUrl: prefs.logoDataUrl,
+            invoicePageSize: prefs.invoicePageSize,
+            invoiceFooterNote: prefs.invoiceFooterNote,
+            signatureDataUrl: prefs.signatureDataUrl,
+            stampDataUrl: prefs.stampDataUrl,
+            digitalSignatureEnabled: prefs.digitalSignatureEnabled,
+            signatoryName: prefs.signatoryName,
+            signatoryDesignation: prefs.signatoryDesignation,
+            defaultPrintFormat: prefs.defaultPrintFormat,
+          } satisfies InvoiceBusinessProfile}
+          voucher={{
+            docCategory: 'CHALLAN',
+            docHeading: `DELIVERY CHALLAN (${printChallan.challanType.replace(/_/g, ' ')})`,
+            docNumber: printChallan.challanNumber,
+            docDate: printChallan.challanDate,
+            extraMeta: [
+              { label: 'Dispatch From', value: printChallan.godown.name },
+              ...(printChallan.transporterName
+                ? [{ label: 'Transporter', value: printChallan.transporterName }]
+                : []),
+              ...(printChallan.vehicleNumber
+                ? [{ label: 'Vehicle #', value: printChallan.vehicleNumber }]
+                : []),
+              ...(printChallan.lrNumber ? [{ label: 'LR / GR #', value: printChallan.lrNumber }] : []),
+              ...(printChallan.ewayBillNumber
+                ? [{ label: 'E-Way Bill', value: printChallan.ewayBillNumber }]
+                : []),
+            ],
+            partyLabel: 'Consignee / Party',
+            partyName: printChallan.dealer.shopName || printChallan.dealer.name,
+            partySublabel: `${printChallan.dealer.name} • ${printChallan.dealer.mobile}`,
+            partyGstin: printChallan.dealer.gstin,
+            items: printChallan.items.map((it) => ({
+              id: it.id,
+              name: it.product.name,
+              sublabel: [
+                `SKU: ${it.product.sku}`,
+                it.batchNumber ? `Batch: ${it.batchNumber}` : null,
+                it.variantLabel || null,
+                it.serialNumbers ? `S/N: ${it.serialNumbers}` : null,
+              ]
+                .filter(Boolean)
+                .join(' • '),
+              quantity: it.quantity,
+              unitPrice: it.unitPrice,
+              totalAmount: it.totalAmount,
+            })),
+            totalAmount: printChallan.items.reduce((s, it) => s + Number(it.totalAmount ?? 0), 0),
+            notesLabel: 'Challan Declaration',
+            notesText:
+              prefs.invoiceFooterNote ||
+              'Goods dispatched on approval / transit under Delivery Challan.',
+            showReceiverSignature: true,
+          }}
+          onClose={() => setPrintChallan(null)}
+        />
       )}
 
       {tab === 'create' && !printChallan && (

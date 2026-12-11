@@ -1,6 +1,17 @@
 export type InvoicePagePreset = 'A4' | 'A5' | 'LETTER' | 'THERMAL_80' | 'THERMAL_58' | 'CUSTOM';
 export type InvoiceOrientation = 'portrait' | 'landscape';
 export type InvoiceMarginPreset = 'compact' | 'normal' | 'wide';
+export type PrintFormatTemplate = 'CLASSIC' | 'MODERN' | 'COMPACT';
+
+export const PRINT_FORMAT_OPTIONS: Array<{
+  value: PrintFormatTemplate;
+  label: string;
+  description: string;
+}> = [
+  { value: 'CLASSIC', label: 'Format 1 • Classic GST', description: 'Traditional bordered commercial layout' },
+  { value: 'MODERN', label: 'Format 2 • Modern Executive', description: 'Clean indigo minimal corporate design' },
+  { value: 'COMPACT', label: 'Format 3 • Compact / Thermal', description: 'Condensed single-column fast receipt' },
+];
 
 export interface InvoicePageSetup {
   preset: InvoicePagePreset;
@@ -8,11 +19,15 @@ export interface InvoicePageSetup {
   customHeightMm: number;
   orientation: InvoiceOrientation;
   margin: InvoiceMarginPreset;
+  template?: PrintFormatTemplate;
   showLogo: boolean;
   showHsn: boolean;
   showFreeQty: boolean;
   showGstSplit: boolean;
   showTerms: boolean;
+  showSignature?: boolean;
+  showDigitalSignature?: boolean;
+  showStamp?: boolean;
   copyLabel: string;
 }
 
@@ -32,6 +47,29 @@ export interface InvoiceBusinessProfile {
   invoiceFooterNote?: string | null;
   upiId?: string | null;
   upiPayeeName?: string | null;
+  signatureDataUrl?: string | null;
+  stampDataUrl?: string | null;
+  digitalSignatureEnabled?: boolean;
+  signatoryName?: string | null;
+  signatoryDesignation?: string | null;
+  defaultPrintFormat?: PrintFormatTemplate;
+}
+
+/**
+ * Triggers window.print() while clearing document.title so browsers/PDF exporters
+ * never stamp an app brand name or URL at the top of printed vouchers.
+ */
+export function triggerCleanPrint(fallbackTitle = ''): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const prevTitle = document.title;
+  document.title = fallbackTitle;
+  const restore = () => {
+    document.title = prevTitle;
+    window.removeEventListener('afterprint', restore);
+  };
+  window.addEventListener('afterprint', restore);
+  window.print();
+  window.setTimeout(restore, 1200);
 }
 
 export interface PrintableInvoiceItem {
@@ -252,7 +290,7 @@ export function formatInvoiceShareMessage(
   inv: PrintableInvoice,
   business?: InvoiceBusinessProfile | null,
 ): string {
-  const company = business?.name?.trim() || 'D.G.Yard One';
+  const company = business?.name?.trim() || 'Authorized Seller';
   const dateStr = new Date(inv.invoiceDate).toLocaleDateString('en-IN');
   const lines: string[] = [
     `*${company}*`,

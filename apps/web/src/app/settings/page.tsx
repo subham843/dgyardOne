@@ -11,6 +11,7 @@ import {
 } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { LicenseActivationPanel, type LicenseStatusResponse } from '@/components/license-gate';
+import { SignaturePadModal } from '@/components/signature-pad-modal';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { resetLocalBrowserCacheAndRehydrate } from '@/lib/local-db';
@@ -18,9 +19,11 @@ import { createDesktopOfflineCompany } from '@/lib/offline-company';
 import type { DesktopDataCenterInfo } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
+  PRINT_FORMAT_OPTIONS,
   parseStoredPageSize,
   serializePageSizeSetting,
   type InvoicePagePreset,
+  type PrintFormatTemplate,
 } from '@/lib/invoice-print';
 import { setCachedApiGet } from '@/lib/offline-sync';
 
@@ -52,6 +55,12 @@ interface BusinessSettings {
   upiPayeeName: string | null;
   defaultTdsPercent: number;
   defaultTcsPercent: number;
+  signatureDataUrl?: string | null;
+  stampDataUrl?: string | null;
+  digitalSignatureEnabled?: boolean;
+  signatoryName?: string | null;
+  signatoryDesignation?: string | null;
+  defaultPrintFormat?: PrintFormatTemplate;
   workingHoursStart: string;
   workingHoursEnd: string;
   photoRetentionDays: number;
@@ -95,17 +104,7 @@ interface RestorePreview {
   restored?: Record<string, number>;
 }
 
-type SettingsTab = 'general' | 'license' | 'app_update' | 'backup' | 'audit';
-
-interface MobileAppReleaseState {
-  latestVersion: string;
-  minVersion: string;
-  apkUrl: string;
-  releaseNotes: string;
-  forceUpdate: boolean;
-  notifyAllUsers: boolean;
-  updatedAt?: string | null;
-}
+type SettingsTab = 'general' | 'license' | 'backup' | 'audit';
 
 export default function SettingsPage() {
   const { user, updateSessionSubscription, logout, activateOfflineSession } = useAuth();
@@ -115,16 +114,7 @@ export default function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>('general');
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatusResponse | null>(null);
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
-  const [appRelease, setAppRelease] = useState<MobileAppReleaseState>({
-    latestVersion: '0.1.0',
-    minVersion: '',
-    apkUrl: '',
-    releaseNotes: '',
-    forceUpdate: false,
-    notifyAllUsers: true,
-    updatedAt: null,
-  });
-  const [releaseSaving, setReleaseSaving] = useState(false);
+  const [sigPadOpen, setSigPadOpen] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [auditFilter, setAuditFilter] = useState('');
 
@@ -164,29 +154,8 @@ export default function SettingsPage() {
 
   const loadSettings = useCallback(async () => {
     try {
-      const [data, rel] = await Promise.all([
-        apiFetch<BusinessSettings>('/business/settings'),
-        apiFetch<{
-          latestVersion: string;
-          minVersion: string | null;
-          apkUrl: string | null;
-          releaseNotes: string | null;
-          forceUpdate: boolean;
-          updatedAt: string | null;
-        }>('/business/app-release').catch(() => null),
-      ]);
+      const data = await apiFetch<BusinessSettings>('/business/settings');
       setSettings(data);
-      if (rel) {
-        setAppRelease((prev) => ({
-          ...prev,
-          latestVersion: rel.latestVersion || '0.1.0',
-          minVersion: rel.minVersion ?? '',
-          apkUrl: rel.apkUrl ?? '',
-          releaseNotes: rel.releaseNotes ?? '',
-          forceUpdate: Boolean(rel.forceUpdate),
-          updatedAt: rel.updatedAt ?? null,
-        }));
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load settings');
     }
@@ -242,40 +211,47 @@ export default function SettingsPage() {
     }
   }, [tab, loadAuditLogs, loadLicenseStatus, loadBackupCenter]);
 
-  async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function resizeImageToPng(file: File, maxW: number, maxH: number): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Unable to read image file'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image format'));
+        img.onload = () => {
+          const scale = Math.min(1, maxW / img.width, maxH / img.height);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas context unavailable'));
+            return;
+          }
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleBrandingAssetChange(
+    e: React.ChangeEvent<HTMLInputElement>,
+    field: 'logoDataUrl' | 'signatureDataUrl' | 'stampDataUrl',
+    maxW: number,
+    maxH: number,
+  ) {
     const file = e.target.files?.[0];
     if (!file || !settings) return;
     setError(null);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('Unable to read image file'));
-        reader.onload = () => {
-          const img = new Image();
-          img.onerror = () => reject(new Error('Invalid image format'));
-          img.onload = () => {
-            const maxW = 420;
-            const maxH = 180;
-            const scale = Math.min(1, maxW / img.width, maxH / img.height);
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(img.width * scale));
-            canvas.height = Math.max(1, Math.round(img.height * scale));
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              reject(new Error('Canvas context unavailable'));
-              return;
-            }
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            resolve(canvas.toDataURL('image/png'));
-          };
-          img.src = String(reader.result || '');
-        };
-        reader.readAsDataURL(file);
-      });
-      setSettings({ ...settings, logoDataUrl: dataUrl });
+      const dataUrl = await resizeImageToPng(file, maxW, maxH);
+      setSettings({ ...settings, [field]: dataUrl });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load company logo');
+      setError(err instanceof Error ? err.message : 'Failed to load image');
     } finally {
       e.target.value = '';
     }
@@ -317,6 +293,12 @@ export default function SettingsPage() {
           upiPayeeName: settings.upiPayeeName?.trim() || null,
           defaultTdsPercent: Number(settings.defaultTdsPercent || 0),
           defaultTcsPercent: Number(settings.defaultTcsPercent || 0),
+          signatureDataUrl: settings.signatureDataUrl ?? null,
+          stampDataUrl: settings.stampDataUrl ?? null,
+          digitalSignatureEnabled: Boolean(settings.digitalSignatureEnabled),
+          signatoryName: settings.signatoryName?.trim() || null,
+          signatoryDesignation: settings.signatoryDesignation?.trim() || null,
+          defaultPrintFormat: settings.defaultPrintFormat || 'CLASSIC',
           workingHoursStart: settings.workingHoursStart,
           workingHoursEnd: settings.workingHoursEnd,
           photoRetentionDays: settings.photoRetentionDays,
@@ -704,17 +686,6 @@ export default function SettingsPage() {
         {canManage && (
           <button
             type="button"
-            onClick={() => setTab('app_update')}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-              tab === 'app_update' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            Mobile App Updates
-          </button>
-        )}
-        {canManage && (
-          <button
-            type="button"
             onClick={() => setTab('backup')}
             className={`rounded-md px-3 py-1.5 text-xs font-medium ${
               tab === 'backup' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
@@ -866,7 +837,7 @@ export default function SettingsPage() {
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                          onChange={(e) => void handleLogoFileChange(e)}
+                          onChange={(e) => void handleBrandingAssetChange(e, 'logoDataUrl', 420, 180)}
                           className="hidden"
                         />
                       </label>
@@ -980,6 +951,149 @@ export default function SettingsPage() {
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                         />
                       </div>
+
+                      <div className="sm:col-span-3 border-t border-indigo-200/70 pt-3 grid grid-cols-1 gap-4 lg:grid-cols-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-800">
+                            Default Document Print Format (Bills, Quotations, Challans, Returns)
+                          </label>
+                          <select
+                            value={settings.defaultPrintFormat || 'CLASSIC'}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                defaultPrintFormat: e.target.value as PrintFormatTemplate,
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                          >
+                            {PRINT_FORMAT_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-800">
+                            Authorised Signature (Upload or Draw)
+                          </label>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            {settings.signatureDataUrl ? (
+                              <img
+                                src={settings.signatureDataUrl}
+                                alt="Signature"
+                                className="h-10 max-w-[110px] rounded border border-slate-300 bg-white p-1 object-contain"
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-400">No signature</span>
+                            )}
+                            <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">
+                              Upload
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={(e) =>
+                                  void handleBrandingAssetChange(e, 'signatureDataUrl', 360, 140)
+                                }
+                                className="hidden"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setSigPadOpen(true)}
+                              className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                            >
+                              Draw Pad
+                            </button>
+                            {settings.signatureDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setSettings({ ...settings, signatureDataUrl: null })}
+                                className="text-[11px] font-semibold text-rose-600 hover:underline"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-800">
+                            Company Stamp / Seal (PNG/JPG)
+                          </label>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            {settings.stampDataUrl ? (
+                              <img
+                                src={settings.stampDataUrl}
+                                alt="Stamp"
+                                className="h-10 w-10 rounded border border-slate-300 bg-white p-1 object-contain"
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-400">No stamp</span>
+                            )}
+                            <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">
+                              Upload Stamp
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={(e) =>
+                                  void handleBrandingAssetChange(e, 'stampDataUrl', 240, 240)
+                                }
+                                className="hidden"
+                              />
+                            </label>
+                            {settings.stampDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setSettings({ ...settings, stampDataUrl: null })}
+                                className="text-[11px] font-semibold text-rose-600 hover:underline"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-3 grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-lg border border-emerald-200/80 bg-emerald-50/50 p-3">
+                        <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(settings.digitalSignatureEnabled)}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                digitalSignatureEnabled: e.target.checked,
+                              })
+                            }
+                          />
+                          <span>Show Verified Digital Signature on Prints</span>
+                        </label>
+                        <input
+                          value={settings.signatoryName ?? ''}
+                          onChange={(e) =>
+                            setSettings({ ...settings, signatoryName: e.target.value })
+                          }
+                          placeholder="Digital Signatory Name (e.g. Rajesh Verma)"
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                        <input
+                          value={settings.signatoryDesignation ?? ''}
+                          onChange={(e) =>
+                            setSettings({ ...settings, signatoryDesignation: e.target.value })
+                          }
+                          placeholder="Designation (e.g. Managing Director)"
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+
+                      <SignaturePadModal
+                        open={sigPadOpen}
+                        onClose={() => setSigPadOpen(false)}
+                        onSave={(dataUrl) => setSettings({ ...settings, signatureDataUrl: dataUrl })}
+                      />
                     </div>
                   );
                 })()}
@@ -1737,169 +1851,6 @@ export default function SettingsPage() {
                 )}
               </>
             )}
-          </div>
-        </div>
-      )}
-
-      {tab === 'app_update' && canManage && (
-        <div className="max-w-2xl space-y-5">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setReleaseSaving(true);
-              setError(null);
-              setMessage(null);
-              try {
-                const res = await apiFetch<{
-                  latestVersion: string;
-                  minVersion: string | null;
-                  apkUrl: string | null;
-                  releaseNotes: string | null;
-                  forceUpdate: boolean;
-                  updatedAt: string | null;
-                }>('/business/app-release', {
-                  method: 'PATCH',
-                  body: JSON.stringify({
-                    latestVersion: appRelease.latestVersion.trim(),
-                    minVersion: appRelease.minVersion.trim() || null,
-                    apkUrl: appRelease.apkUrl.trim() || null,
-                    releaseNotes: appRelease.releaseNotes.trim() || null,
-                    forceUpdate: appRelease.forceUpdate,
-                    notifyAllUsers: appRelease.notifyAllUsers,
-                  }),
-                });
-                setAppRelease((prev) => ({
-                  ...prev,
-                  updatedAt: res.updatedAt ?? prev.updatedAt,
-                }));
-                setMessage(
-                  appRelease.notifyAllUsers
-                    ? `Mobile app release v${res.latestVersion} saved & update alert pushed to all staff.`
-                    : `Mobile app release v${res.latestVersion} saved.`,
-                );
-              } catch (err) {
-                setError(err instanceof Error ? err.message : 'Failed to save app release');
-              } finally {
-                setReleaseSaving(false);
-              }
-            }}
-            className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-          >
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Android APK Release &amp; Force Update
-              </h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Publish a new APK version link here. Staff mobile apps check this on launch and
-                display an instant Update Popup.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Latest App Version (e.g. 0.2.0)
-                </label>
-                <input
-                  value={appRelease.latestVersion}
-                  onChange={(e) =>
-                    setAppRelease((p) => ({ ...p, latestVersion: e.target.value }))
-                  }
-                  placeholder="0.2.0"
-                  required
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Minimum Supported Version (Optional)
-                </label>
-                <input
-                  value={appRelease.minVersion}
-                  onChange={(e) => setAppRelease((p) => ({ ...p, minVersion: e.target.value }))}
-                  placeholder="0.1.0"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Direct Android APK Download URL
-              </label>
-              <input
-                type="url"
-                value={appRelease.apkUrl}
-                onChange={(e) => setAppRelease((p) => ({ ...p, apkUrl: e.target.value }))}
-                placeholder="https://drive.google.com/... or https://your-domain.com/dgyard.apk"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Release Notes (What&apos;s New)
-              </label>
-              <textarea
-                rows={2}
-                value={appRelease.releaseNotes}
-                onChange={(e) => setAppRelease((p) => ({ ...p, releaseNotes: e.target.value }))}
-                placeholder="e.g. Faster billing, push notifications & smooth animations."
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="space-y-2 pt-1 text-xs">
-              <label className="flex items-center gap-2 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={appRelease.forceUpdate}
-                  onChange={(e) =>
-                    setAppRelease((p) => ({ ...p, forceUpdate: e.target.checked }))
-                  }
-                />
-                Require mandatory update (hide Skip button on older builds)
-              </label>
-              <label className="flex items-center gap-2 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={appRelease.notifyAllUsers}
-                  onChange={(e) =>
-                    setAppRelease((p) => ({ ...p, notifyAllUsers: e.target.checked }))
-                  }
-                />
-                Send Push Notification alert to all staff phones when saved
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-[11px] text-slate-500">
-                {appRelease.updatedAt
-                  ? `Last published: ${new Date(appRelease.updatedAt).toLocaleString('en-IN')}`
-                  : 'No custom APK release published yet'}
-              </span>
-              <button
-                type="submit"
-                disabled={releaseSaving}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-              >
-                {releaseSaving ? 'Publishing...' : 'Publish App Release'}
-              </button>
-            </div>
-          </form>
-
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 text-xs text-slate-700">
-            <div className="font-bold text-indigo-900">
-              Silent OTA Updates (`expo-updates` Enabled)
-            </div>
-            <p className="mt-1 leading-relaxed text-slate-600">
-              For UI tweaks and JavaScript fixes without changing native plugins, run{' '}
-              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-indigo-800">
-                eas update --branch preview
-              </code>{' '}
-              inside <code className="font-mono">apps/mobile</code> to push instant over-the-air
-              updates automatically when staff open the app.
-            </p>
           </div>
         </div>
       )}

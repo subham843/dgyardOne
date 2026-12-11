@@ -248,11 +248,11 @@ export function buildTallyLedgerPrintHtml(
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>${escapeHtml(ledger.accountName)} - ${escapeHtml(ledger.title)}</title>
+  <title>&nbsp;</title>
   <style>
-    @page { size: ${pageCss.cssSize}; margin: ${pageCss.marginCss}; }
+    @page { size: ${pageCss.cssSize}; margin: 0 !important; }
     * { box-sizing: border-box; }
-    body { font-family: monospace; color: #0f172a; margin: 0; padding: 4px; font-size: 10.5px; line-height: 1.35; background: #fff; }
+    body { font-family: monospace; color: #0f172a; margin: 0; padding: ${pageCss.marginCss}; font-size: 10.5px; line-height: 1.35; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .head { text-align: center; border-bottom: 1px dashed #64748b; padding-bottom: 6px; margin-bottom: 6px; }
     .logo-box img { max-height: 44px; max-width: 120px; object-fit: contain; margin-bottom: 4px; }
     .co-name { font-size: 13px; font-weight: 800; text-transform: uppercase; }
@@ -321,18 +321,20 @@ export function buildTallyLedgerPrintHtml(
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>${escapeHtml(ledger.accountName)} - ${escapeHtml(ledger.title)}</title>
+  <title>&nbsp;</title>
   <style>
-    @page { size: ${pageCss.cssSize}; margin: ${pageCss.marginCss}; }
+    @page { size: ${pageCss.cssSize}; margin: 0 !important; }
     * { box-sizing: border-box; }
     body {
       font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
       color: #0f172a;
       margin: 0;
-      padding: 0;
+      padding: ${pageCss.marginCss};
       font-size: 11px;
       line-height: 1.4;
       background: #ffffff;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
     .sheet {
       width: 100%;

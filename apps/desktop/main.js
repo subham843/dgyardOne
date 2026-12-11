@@ -89,7 +89,7 @@ function buildDesktopMenu() {
     {
       label: 'File',
       submenu: [
-        { label: 'Print Current Screen', accelerator: 'CmdOrCtrl+P', click: () => mainWindow?.webContents.print() },
+        { label: 'Print Current Screen', accelerator: 'CmdOrCtrl+P', click: () => mainWindow?.webContents.print({ printBackground: true }) },
         { type: 'separator' },
         { role: 'quit', label: 'Exit D.G.Yard One' },
       ],

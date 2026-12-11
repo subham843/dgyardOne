@@ -5,9 +5,11 @@ import Link from 'next/link';
 import { PERMISSIONS, calculateLineTotals } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
+import { VoucherPrintView } from '@/components/voucher-print-view';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
+import type { InvoiceBusinessProfile } from '@/lib/invoice-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
 interface Dealer {
@@ -305,122 +307,68 @@ export default function QuotationsPage() {
       )}
 
       {printQuote && (
-        <div className="rounded-2xl border border-slate-300 bg-white p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
-            <h3 className="text-sm font-bold text-slate-900">
-              Print Estimate — {printQuote.quotationNumber}
-            </h3>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-              >
-                Print / Save PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrintQuote(null)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-300 pb-4">
-            <div className="flex items-start gap-3">
-              {prefs.logoDataUrl && (
-                <img
-                  src={prefs.logoDataUrl}
-                  alt={prefs.name}
-                  className="h-14 w-16 rounded border border-slate-200 object-contain p-1"
-                />
-              )}
-              <div>
-                <div className="text-lg font-extrabold text-slate-900">
-                  {prefs.name || 'D.G.Yard One'}
-                </div>
-                {prefs.gstin && <div className="text-xs font-semibold">GSTIN: {prefs.gstin}</div>}
-                {prefs.phone && <div className="text-xs text-slate-600">Ph: {prefs.phone}</div>}
-              </div>
-            </div>
-            <div className="text-right text-xs">
-              <div className="text-sm font-extrabold uppercase tracking-wider text-indigo-700">
-                QUOTATION / ESTIMATE
-              </div>
-              <div className="mt-1 font-bold">{printQuote.quotationNumber}</div>
-              <div>Date: {new Date(printQuote.quotationDate).toLocaleDateString('en-IN')}</div>
-              {printQuote.validUntil && (
-                <div>
-                  Valid Until: {new Date(printQuote.validUntil).toLocaleDateString('en-IN')}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="my-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-            <span className="font-bold uppercase text-slate-500">Prepared For: </span>
-            <span className="font-bold text-slate-900">
-              {printQuote.dealer.shopName || printQuote.dealer.name}
-            </span>{' '}
-            ({printQuote.dealer.mobile})
-          </div>
-
-          <table className="min-w-full border border-slate-300 text-xs">
-            <thead className="bg-slate-100 text-left font-bold uppercase text-slate-700">
-              <tr>
-                <th className="border-b border-slate-300 px-2.5 py-2">#</th>
-                <th className="border-b border-slate-300 px-2.5 py-2">Item</th>
-                <th className="border-b border-slate-300 px-2.5 py-2 text-right">Qty</th>
-                <th className="border-b border-slate-300 px-2.5 py-2 text-right">Rate</th>
-                <th className="border-b border-slate-300 px-2.5 py-2 text-right">Disc%</th>
-                <th className="border-b border-slate-300 px-2.5 py-2 text-right">GST%</th>
-                <th className="border-b border-slate-300 px-2.5 py-2 text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {printQuote.items.map((it, idx) => (
-                <tr key={it.id}>
-                  <td className="px-2.5 py-2">{idx + 1}</td>
-                  <td className="px-2.5 py-2 font-medium">
-                    {it.product.name}
-                    {it.variantLabel ? (
-                      <span className="ml-1.5 text-[11px] text-slate-500">({it.variantLabel})</span>
-                    ) : null}
-                  </td>
-                  <td className="px-2.5 py-2 text-right">{it.quantity}</td>
-                  <td className="px-2.5 py-2 text-right">₹{it.unitPrice.toFixed(2)}</td>
-                  <td className="px-2.5 py-2 text-right">{it.discountPercent}%</td>
-                  <td className="px-2.5 py-2 text-right">{it.taxPercent}%</td>
-                  <td className="px-2.5 py-2 text-right font-semibold">
-                    ₹{it.totalAmount.toFixed(2)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <div className="mt-4 flex flex-wrap justify-between gap-4 text-xs">
-            <div className="max-w-md whitespace-pre-line text-slate-600">
-              {printQuote.termsAndNotes}
-            </div>
-            <div className="w-56 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div className="flex justify-between">
-                <span>Subtotal</span>
-                <span>₹{printQuote.subtotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>GST</span>
-                <span>₹{printQuote.taxAmount.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between border-t border-slate-300 pt-1 text-sm font-bold text-slate-900">
-                <span>Estimated Total</span>
-                <span>₹{printQuote.totalAmount.toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <VoucherPrintView
+          business={{
+            name: prefs.name || 'Authorized Company',
+            legalName: prefs.legalName,
+            tagline: prefs.tagline,
+            gstin: prefs.gstin,
+            phone: prefs.phone,
+            email: prefs.email,
+            address: prefs.address,
+            city: prefs.city,
+            state: prefs.state,
+            pinCode: prefs.pinCode,
+            logoDataUrl: prefs.logoDataUrl,
+            invoicePageSize: prefs.invoicePageSize,
+            invoiceFooterNote: prefs.invoiceFooterNote,
+            signatureDataUrl: prefs.signatureDataUrl,
+            stampDataUrl: prefs.stampDataUrl,
+            digitalSignatureEnabled: prefs.digitalSignatureEnabled,
+            signatoryName: prefs.signatoryName,
+            signatoryDesignation: prefs.signatoryDesignation,
+            defaultPrintFormat: prefs.defaultPrintFormat,
+          } satisfies InvoiceBusinessProfile}
+          voucher={{
+            docCategory: 'QUOTATION',
+            docHeading: 'QUOTATION / ESTIMATE',
+            docNumber: printQuote.quotationNumber,
+            docDate: printQuote.quotationDate,
+            extraMeta: printQuote.validUntil
+              ? [
+                  {
+                    label: 'Valid Until',
+                    value: new Date(printQuote.validUntil).toLocaleDateString('en-IN'),
+                  },
+                ]
+              : undefined,
+            partyLabel: 'Prepared For',
+            partyName: printQuote.dealer.shopName || printQuote.dealer.name,
+            partySublabel: `${printQuote.dealer.name} • ${printQuote.dealer.mobile}`,
+            partyGstin: printQuote.dealer.gstin,
+            items: printQuote.items.map((it) => ({
+              id: it.id,
+              name: it.product.name,
+              sublabel: [
+                `SKU: ${it.product.sku}`,
+                it.variantLabel || null,
+              ]
+                .filter(Boolean)
+                .join(' • '),
+              quantity: it.quantity,
+              unitPrice: it.unitPrice,
+              discountPercent: it.discountPercent,
+              taxPercent: it.taxPercent,
+              totalAmount: it.totalAmount,
+            })),
+            subtotal: printQuote.subtotal,
+            taxAmount: printQuote.taxAmount,
+            totalAmount: printQuote.totalAmount,
+            notesLabel: 'Terms & Validity Notes',
+            notesText: printQuote.termsAndNotes || prefs.invoiceFooterNote || undefined,
+          }}
+          onClose={() => setPrintQuote(null)}
+        />
       )}
 
       {tab === 'create' && !printQuote && (

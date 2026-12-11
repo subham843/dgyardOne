@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { INDUSTRY_PROFILES, PERMISSIONS } from '@dgyard/shared';
 import { AllowExpiredSubscription } from '../common/decorators/allow-expired-subscription.decorator';
@@ -40,6 +40,12 @@ const updateBusinessSchema = z.object({
   upiPayeeName: z.string().max(120).nullable().optional(),
   defaultTdsPercent: z.number().min(0).max(30).optional(),
   defaultTcsPercent: z.number().min(0).max(30).optional(),
+  signatureDataUrl: z.string().max(750000).nullable().optional(),
+  stampDataUrl: z.string().max(750000).nullable().optional(),
+  digitalSignatureEnabled: z.boolean().optional(),
+  signatoryName: z.string().max(120).nullable().optional(),
+  signatoryDesignation: z.string().max(120).nullable().optional(),
+  defaultPrintFormat: z.enum(['CLASSIC', 'MODERN', 'COMPACT']).optional(),
 });
 
 const createBranchSchema = z.object({
@@ -205,6 +211,9 @@ export class BusinessController {
     @Body(new ZodValidationPipe(appReleaseSchema))
     body: z.infer<typeof appReleaseSchema>,
   ) {
+    if (!user.isPlatformAdmin) {
+      throw new ForbiddenException('Only Platform Super Admin can publish global mobile app updates');
+    }
     return this.businessService.updateAppRelease(user.businessId, user.memberId, body);
   }
 

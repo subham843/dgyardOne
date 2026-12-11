@@ -7,6 +7,7 @@ import {
   type IndustryProfileCode,
 } from '@dgyard/shared';
 import { apiFetch, readInstantCache } from './api-client';
+import type { PrintFormatTemplate } from './invoice-print';
 
 export interface BusinessIndustryPreferences extends IndustryFeatureFlags {
   id?: string;
@@ -15,7 +16,20 @@ export interface BusinessIndustryPreferences extends IndustryFeatureFlags {
   tagline?: string | null;
   gstin?: string | null;
   phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pinCode?: string | null;
   logoDataUrl?: string | null;
+  invoicePageSize?: string | null;
+  invoiceFooterNote?: string | null;
+  signatureDataUrl?: string | null;
+  stampDataUrl?: string | null;
+  digitalSignatureEnabled?: boolean;
+  signatoryName?: string | null;
+  signatoryDesignation?: string | null;
+  defaultPrintFormat?: PrintFormatTemplate;
   upiId?: string | null;
   upiPayeeName?: string | null;
   defaultTdsPercent?: number;
