@@ -119,6 +119,17 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
     anyOfPermissions: [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.COLLECTIONS_CREATE],
   },
   {
+    key: 'khata',
+    label: 'Khata & Reminders',
+    href: '/khata',
+    group: 'FINANCE',
+    anyOfPermissions: [
+      PERMISSIONS.COLLECTIONS_VIEW,
+      PERMISSIONS.DEALERS_VIEW,
+      PERMISSIONS.ACCOUNTING_VIEW,
+    ],
+  },
+  {
     key: 'expenses',
     label: 'Expenses',
     href: '/expenses',

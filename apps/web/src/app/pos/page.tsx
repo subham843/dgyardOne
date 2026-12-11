@@ -6,6 +6,7 @@ import { ErpShell } from '@/components/erp-shell';
 import { UpiQrBadge } from '@/components/upi-qr';
 import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
+import { triggerCleanPrint } from '@/lib/invoice-print';
 
 interface Dealer {
   id: string;
@@ -13,6 +14,7 @@ interface Dealer {
   shopName: string;
   mobile: string;
   gstin: string | null;
+  loyaltyPoints?: number;
 }
 
 interface Godown {
@@ -77,6 +79,9 @@ export default function PosCounterPage() {
   const [receipt, setReceipt] = useState<CompletedReceipt | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number } | null>(null);
+  const [redeemPoints, setRedeemPoints] = useState('');
 
   const loadPosData = useCallback(async () => {
     const cProds = readInstantCache<Product[]>('/masters/products?activeOnly=true');
@@ -238,6 +243,8 @@ export default function PosCounterPage() {
           godownId: godownId || undefined,
           isGstInvoice,
           invoiceDate: new Date().toISOString().slice(0, 10),
+          couponCode: appliedCoupon?.code || undefined,
+          redeemLoyaltyPoints: Number(redeemPoints) > 0 ? Math.floor(Number(redeemPoints)) : undefined,
           items: itemsPayload,
         },
         `POS Bill (${party?.shopName || party?.name || 'Walk-in'})`,
@@ -292,6 +299,9 @@ export default function PosCounterPage() {
       });
       setCart([]);
       setCashTendered('');
+      setCouponInput('');
+      setAppliedCoupon(null);
+      setRedeemPoints('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'POS checkout failed');
     } finally {
@@ -321,7 +331,7 @@ export default function PosCounterPage() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => triggerCleanPrint()}
                 className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
               >
                 Print 80mm Receipt
@@ -618,10 +628,67 @@ export default function PosCounterPage() {
                 <span>GST Tax</span>
                 <span>₹{cartSummary.tax.toFixed(2)}</span>
               </div>
+              {appliedCoupon && (
+                <div className="flex justify-between font-semibold text-emerald-700">
+                  <span>Coupon ({appliedCoupon.code})</span>
+                  <span>-₹{appliedCoupon.discountAmount.toFixed(2)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-extrabold text-slate-900">
                 <span>Payable Total</span>
-                <span>₹{cartSummary.total.toFixed(2)}</span>
+                <span>
+                  ₹{Math.max(0, cartSummary.total - (appliedCoupon?.discountAmount ?? 0)).toFixed(2)}
+                </span>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <input
+                value={couponInput}
+                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                placeholder="Coupon code"
+                className="flex-1 min-w-[100px] rounded-lg border border-slate-300 px-2.5 py-1.5 uppercase"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!couponInput.trim()) return;
+                  setError(null);
+                  try {
+                    const v = await apiFetch<{ code: string; discountAmount: number }>(
+                      '/sales/coupons/validate',
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({ code: couponInput, billSubtotal: cartSummary.subtotal }),
+                      },
+                    );
+                    setAppliedCoupon(v);
+                  } catch (err) {
+                    setAppliedCoupon(null);
+                    setError(err instanceof Error ? err.message : 'Invalid coupon');
+                  }
+                }}
+                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100"
+              >
+                Apply
+              </button>
+              {(() => {
+                const activeParty = dealers.find((d) => d.id === (dealerId || dealers[0]?.id));
+                if (!activeParty || !(activeParty.loyaltyPoints && activeParty.loyaltyPoints > 0)) {
+                  return null;
+                }
+                return (
+                  <input
+                    type="number"
+                    min={0}
+                    max={activeParty.loyaltyPoints}
+                    value={redeemPoints}
+                    onChange={(e) => setRedeemPoints(e.target.value)}
+                    placeholder={`Redeem (${activeParty.loyaltyPoints} pts)`}
+                    className="w-32 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5"
+                  />
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 text-xs">

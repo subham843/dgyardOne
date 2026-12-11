@@ -53,6 +53,18 @@ export class BusinessService {
         upiPayeeName: true,
         defaultTdsPercent: true,
         defaultTcsPercent: true,
+        gstScheme: true,
+        compositionRatePercent: true,
+        creditLimitMode: true,
+        defaultDueDays: true,
+        overdueInterestPercent: true,
+        autoRemindEnabled: true,
+        einvoiceEnabled: true,
+        gstPortalGspProvider: true,
+        gstPortalUsername: true,
+        baseCurrency: true,
+        loyaltyPointsPer100: true,
+        loyaltyRedeemValue: true,
         workingHoursStart: true,
         workingHoursEnd: true,
         photoRetentionDays: true,
@@ -65,6 +77,9 @@ export class BusinessService {
       ...branding,
       defaultTdsPercent: Number(business.defaultTdsPercent),
       defaultTcsPercent: Number(business.defaultTcsPercent),
+      compositionRatePercent: Number(business.compositionRatePercent),
+      overdueInterestPercent: Number(business.overdueInterestPercent),
+      loyaltyRedeemValue: Number(business.loyaltyRedeemValue),
     };
   }
 
@@ -144,6 +159,18 @@ export class BusinessService {
       upiPayeeName?: string | null;
       defaultTdsPercent?: number;
       defaultTcsPercent?: number;
+      gstScheme?: string;
+      compositionRatePercent?: number;
+      creditLimitMode?: string;
+      defaultDueDays?: number;
+      overdueInterestPercent?: number;
+      autoRemindEnabled?: boolean;
+      einvoiceEnabled?: boolean;
+      gstPortalGspProvider?: string | null;
+      gstPortalUsername?: string | null;
+      baseCurrency?: string;
+      loyaltyPointsPer100?: number;
+      loyaltyRedeemValue?: number;
       signatureDataUrl?: string | null;
       stampDataUrl?: string | null;
       digitalSignatureEnabled?: boolean;

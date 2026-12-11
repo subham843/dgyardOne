@@ -55,6 +55,18 @@ interface BusinessSettings {
   upiPayeeName: string | null;
   defaultTdsPercent: number;
   defaultTcsPercent: number;
+  gstScheme?: 'REGULAR' | 'COMPOSITION' | 'UNREGISTERED';
+  compositionRatePercent?: number;
+  creditLimitMode?: 'WARN' | 'BLOCK';
+  defaultDueDays?: number;
+  overdueInterestPercent?: number;
+  autoRemindEnabled?: boolean;
+  einvoiceEnabled?: boolean;
+  gstPortalGspProvider?: string | null;
+  gstPortalUsername?: string | null;
+  baseCurrency?: string;
+  loyaltyPointsPer100?: number;
+  loyaltyRedeemValue?: number;
   signatureDataUrl?: string | null;
   stampDataUrl?: string | null;
   digitalSignatureEnabled?: boolean;
@@ -293,6 +305,18 @@ export default function SettingsPage() {
           upiPayeeName: settings.upiPayeeName?.trim() || null,
           defaultTdsPercent: Number(settings.defaultTdsPercent || 0),
           defaultTcsPercent: Number(settings.defaultTcsPercent || 0),
+          gstScheme: settings.gstScheme || 'REGULAR',
+          compositionRatePercent: Number(settings.compositionRatePercent ?? 1),
+          creditLimitMode: settings.creditLimitMode || 'WARN',
+          defaultDueDays: Number(settings.defaultDueDays ?? 30),
+          overdueInterestPercent: Number(settings.overdueInterestPercent ?? 0),
+          autoRemindEnabled: Boolean(settings.autoRemindEnabled),
+          einvoiceEnabled: Boolean(settings.einvoiceEnabled),
+          gstPortalGspProvider: settings.gstPortalGspProvider?.trim() || null,
+          gstPortalUsername: settings.gstPortalUsername?.trim() || null,
+          baseCurrency: (settings.baseCurrency || 'INR').toUpperCase(),
+          loyaltyPointsPer100: Number(settings.loyaltyPointsPer100 ?? 1),
+          loyaltyRedeemValue: Number(settings.loyaltyRedeemValue ?? 1),
           signatureDataUrl: settings.signatureDataUrl ?? null,
           stampDataUrl: settings.stampDataUrl ?? null,
           digitalSignatureEnabled: Boolean(settings.digitalSignatureEnabled),
@@ -1318,6 +1342,154 @@ export default function SettingsPage() {
                       }
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                     />
+                  </div>
+                </div>
+              </div>
+              <div className="sm:col-span-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-indigo-900">
+                  GST Compliance, Credit Control, Loyalty &amp; Multi-Currency
+                </h3>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4 text-xs">
+                  <div>
+                    <label className="block font-medium text-slate-700">GST Scheme</label>
+                    <select
+                      value={settings.gstScheme ?? 'REGULAR'}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          gstScheme: e.target.value as 'REGULAR' | 'COMPOSITION' | 'UNREGISTERED',
+                        })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    >
+                      <option value="REGULAR">Regular GST</option>
+                      <option value="COMPOSITION">Composition (CMP-08)</option>
+                      <option value="UNREGISTERED">Unregistered</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700">Composition Rate %</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={20}
+                      value={settings.compositionRatePercent ?? 1}
+                      onChange={(e) =>
+                        setSettings({ ...settings, compositionRatePercent: Number(e.target.value) || 1 })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700">Credit Limit Mode</label>
+                    <select
+                      value={settings.creditLimitMode ?? 'WARN'}
+                      onChange={(e) =>
+                        setSettings({ ...settings, creditLimitMode: e.target.value as 'WARN' | 'BLOCK' })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    >
+                      <option value="WARN">Warn Only</option>
+                      <option value="BLOCK">Strict Block (Admin Override)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700">Default Due Days</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={365}
+                      value={settings.defaultDueDays ?? 30}
+                      onChange={(e) =>
+                        setSettings({ ...settings, defaultDueDays: Number(e.target.value) || 0 })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700">Overdue Interest % (p.a.)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={60}
+                      value={settings.overdueInterestPercent ?? 0}
+                      onChange={(e) =>
+                        setSettings({ ...settings, overdueInterestPercent: Number(e.target.value) || 0 })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700">Base Currency</label>
+                    <select
+                      value={settings.baseCurrency ?? 'INR'}
+                      onChange={(e) => setSettings({ ...settings, baseCurrency: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    >
+                      {['INR', 'USD', 'AED', 'EUR', 'GBP', 'SGD'].map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700">Loyalty Pts / ₹100</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={settings.loyaltyPointsPer100 ?? 1}
+                      onChange={(e) =>
+                        setSettings({ ...settings, loyaltyPointsPer100: Number(e.target.value) || 0 })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700">1 Point Value (₹)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0.1}
+                      max={100}
+                      value={settings.loyaltyRedeemValue ?? 1}
+                      onChange={(e) =>
+                        setSettings({ ...settings, loyaltyRedeemValue: Number(e.target.value) || 1 })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-medium text-slate-700">E-Invoice GSP Provider (Optional)</label>
+                    <input
+                      value={settings.gstPortalGspProvider ?? ''}
+                      onChange={(e) =>
+                        setSettings({ ...settings, gstPortalGspProvider: e.target.value })
+                      }
+                      placeholder="e.g. ClearTax / MastersIndia / NIC Direct"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex items-end gap-4 pb-1">
+                    <label className="flex items-center gap-1.5 font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.einvoiceEnabled)}
+                        onChange={(e) => setSettings({ ...settings, einvoiceEnabled: e.target.checked })}
+                      />
+                      Enable E-Invoice (IRN)
+                    </label>
+                    <label className="flex items-center gap-1.5 font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.autoRemindEnabled)}
+                        onChange={(e) => setSettings({ ...settings, autoRemindEnabled: e.target.checked })}
+                      />
+                      Auto Overdue Reminders
+                    </label>
                   </div>
                 </div>
               </div>

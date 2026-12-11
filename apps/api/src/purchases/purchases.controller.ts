@@ -53,6 +53,11 @@ const createBillSchema = z.object({
   receiveStockNow: z.boolean().optional(),
   supplierInvoiceNumber: z.string().min(1).max(80),
   purchaseDate: z.string().min(8),
+  dueDate: z.string().optional(),
+  isReverseCharge: z.boolean().optional(),
+  costCentreId: z.string().uuid().optional(),
+  currencyCode: z.string().min(3).max(6).optional(),
+  exchangeRate: z.number().positive().max(100000).optional(),
   items: z
     .array(
       z.object({
@@ -66,6 +71,7 @@ const createBillSchema = z.object({
         taxPercent: z.number().min(0).max(100).optional(),
         serialNumbers: z.string().max(1500).optional(),
         variantLabel: z.string().max(120).optional(),
+        useAlternateUnit: z.boolean().optional(),
       }),
     )
     .min(1),

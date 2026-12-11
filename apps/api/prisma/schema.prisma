@@ -186,6 +186,18 @@ model Business {
   maxDevices             Int                  @default(5) @map("max_devices")
   enabledModules         String[]             @default([]) @map("enabled_modules")
   cloudBackupEnabled     Boolean              @default(true) @map("cloud_backup_enabled")
+  gstScheme              String               @default("REGULAR") @map("gst_scheme")
+  compositionRatePercent Decimal              @default(1) @map("composition_rate_percent") @db.Decimal(5, 2)
+  creditLimitMode        String               @default("WARN") @map("credit_limit_mode")
+  defaultDueDays         Int                  @default(30) @map("default_due_days")
+  overdueInterestPercent Decimal              @default(0) @map("overdue_interest_percent") @db.Decimal(5, 2)
+  autoRemindEnabled      Boolean              @default(false) @map("auto_remind_enabled")
+  einvoiceEnabled        Boolean              @default(false) @map("einvoice_enabled")
+  gstPortalGspProvider   String?              @map("gst_portal_gsp_provider")
+  gstPortalUsername      String?              @map("gst_portal_username")
+  baseCurrency           String               @default("INR") @map("base_currency")
+  loyaltyPointsPer100    Int                  @default(1) @map("loyalty_points_per_100")
+  loyaltyRedeemValue     Decimal              @default(1) @map("loyalty_redeem_value") @db.Decimal(8, 2)
   isActive               Boolean              @default(true) @map("is_active")
   createdAt              DateTime @default(now()) @map("created_at")
   updatedAt              DateTime @updatedAt @map("updated_at")
@@ -248,6 +260,12 @@ model Business {
   deliveryChallans     DeliveryChallan[]
   bomRecipes           BomRecipe[]
   productionOrders     ProductionOrder[]
+  costCentres          CostCentre[]
+  khataEntries         KhataEntry[]
+  paymentReminderLogs  PaymentReminderLog[]
+  recurringInvoices    RecurringInvoice[]
+  couponCodes          CouponCode[]
+  loyaltyTransactions  LoyaltyTransaction[]
 
   @@map("businesses")
 }
@@ -276,8 +294,9 @@ model Branch {
   salesInvoices   SalesInvoice[]
   payments        Payment[]
   expenses        Expense[]
-  quotations      Quotation[]
-  deliveryChallans DeliveryChallan[]
+  quotations        Quotation[]
+  deliveryChallans  DeliveryChallan[]
+  recurringInvoices RecurringInvoice[]
 
   @@unique([businessId, code])
   @@map("branches")
@@ -309,6 +328,7 @@ model Godown {
   purchaseReturnItems PurchaseReturnItem[]
   deliveryChallans    DeliveryChallan[]
   productionOrders    ProductionOrder[]
+  recurringInvoices   RecurringInvoice[]
 
   @@unique([businessId, code])
   @@map("godowns")
@@ -490,6 +510,7 @@ model Supplier {
   purchaseBills    PurchaseBill[]
   purchaseReturns  PurchaseReturn[]
   supplierPayments SupplierPayment[]
+  khataEntries     KhataEntry[]
 
   @@index([businessId, name])
   @@map("suppliers")
@@ -725,6 +746,12 @@ model PurchaseBill {
   taxAmount             Decimal  @default(0) @map("tax_amount") @db.Decimal(14, 2)
   totalAmount           Decimal  @map("total_amount") @db.Decimal(14, 2)
   paidAmount            Decimal  @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  dueDate               DateTime? @map("due_date")
+  isReverseCharge       Boolean  @default(false) @map("is_reverse_charge")
+  rcmTaxAmount          Decimal  @default(0) @map("rcm_tax_amount") @db.Decimal(14, 2)
+  currencyCode          String   @default("INR") @map("currency_code")
+  exchangeRate          Decimal  @default(1) @map("exchange_rate") @db.Decimal(12, 4)
+  costCentreId          String?  @map("cost_centre_id") @db.Uuid
   status                String   @default("POSTED")
   createdAt             DateTime @default(now()) @map("created_at")
 
@@ -732,6 +759,7 @@ model PurchaseBill {
   branch          Branch             @relation(fields: [branchId], references: [id])
   supplier        Supplier           @relation(fields: [supplierId], references: [id])
   goodsReceipt    GoodsReceipt?      @relation(fields: [goodsReceiptId], references: [id])
+  costCentre      CostCentre?        @relation(fields: [costCentreId], references: [id])
   items           PurchaseBillItem[]
   purchaseReturns PurchaseReturn[]
 
@@ -935,6 +963,8 @@ model Dealer {
   category              String?
   creditLimit           Decimal  @default(0) @map("credit_limit") @db.Decimal(14, 2)
   openingBalance        Decimal  @default(0) @map("opening_balance") @db.Decimal(14, 2)
+  portalToken           String?  @unique @map("portal_token")
+  loyaltyPoints         Int      @default(0) @map("loyalty_points")
   assignedSalespersonId String?  @map("assigned_salesperson_id") @db.Uuid
   isActive              Boolean  @default(true) @map("is_active")
   createdAt             DateTime @default(now()) @map("created_at")
@@ -952,6 +982,10 @@ model Dealer {
   visits              DealerVisit[]
   quotations          Quotation[]
   deliveryChallans    DeliveryChallan[]
+  khataEntries        KhataEntry[]
+  paymentReminders    PaymentReminderLog[]
+  recurringInvoices   RecurringInvoice[]
+  loyaltyTransactions LoyaltyTransaction[]
 
   @@index([businessId, mobile])
   @@index([businessId, shopName])
@@ -1055,17 +1089,36 @@ model SalesInvoice {
   tdsAmount       Decimal       @default(0) @map("tds_amount") @db.Decimal(14, 2)
   tcsAmount       Decimal       @default(0) @map("tcs_amount") @db.Decimal(14, 2)
   totalAmount     Decimal       @map("total_amount") @db.Decimal(14, 2)
-  paidAmount      Decimal       @default(0) @map("paid_amount") @db.Decimal(14, 2)
-  status          InvoiceStatus @default(POSTED)
-  pdfStorageKey   String?       @map("pdf_storage_key")
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @updatedAt @map("updated_at")
+  paidAmount            Decimal       @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  dueDate               DateTime?     @map("due_date")
+  currencyCode          String        @default("INR") @map("currency_code")
+  exchangeRate          Decimal       @default(1) @map("exchange_rate") @db.Decimal(12, 4)
+  foreignTotalAmount    Decimal       @default(0) @map("foreign_total_amount") @db.Decimal(14, 2)
+  couponCode            String?       @map("coupon_code")
+  couponDiscount        Decimal       @default(0) @map("coupon_discount") @db.Decimal(14, 2)
+  loyaltyPointsRedeemed Int           @default(0) @map("loyalty_points_redeemed")
+  loyaltyDiscount       Decimal       @default(0) @map("loyalty_discount") @db.Decimal(14, 2)
+  loyaltyPointsEarned   Int           @default(0) @map("loyalty_points_earned")
+  isReverseCharge       Boolean       @default(false) @map("is_reverse_charge")
+  rcmTaxAmount          Decimal       @default(0) @map("rcm_tax_amount") @db.Decimal(14, 2)
+  irn                   String?
+  ackNumber             String?       @map("ack_number")
+  ackDate               DateTime?     @map("ack_date")
+  signedQrCode          String?       @map("signed_qr_code")
+  ewayBillNumber        String?       @map("eway_bill_number")
+  ewayBillDate          DateTime?     @map("eway_bill_date")
+  costCentreId          String?       @map("cost_centre_id") @db.Uuid
+  status                InvoiceStatus @default(POSTED)
+  pdfStorageKey         String?       @map("pdf_storage_key")
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
 
   business           Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
   branch             Branch              @relation(fields: [branchId], references: [id])
   godown             Godown              @relation(fields: [godownId], references: [id])
   dealer             Dealer              @relation(fields: [dealerId], references: [id])
   salesOrder         SalesOrder?         @relation(fields: [salesOrderId], references: [id])
+  costCentre         CostCentre?         @relation(fields: [costCentreId], references: [id])
   items              SalesInvoiceItem[]
   paymentAllocations PaymentAllocation[]
   salesReturns       SalesReturn[]
@@ -1467,11 +1520,13 @@ model JournalEntry {
   referenceType String?  @map("reference_type")
   referenceId   String?  @map("reference_id")
   narration     String?
+  costCentreId  String?  @map("cost_centre_id") @db.Uuid
   isPosted      Boolean  @default(true) @map("is_posted")
   createdAt     DateTime @default(now()) @map("created_at")
 
-  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  lines    JournalLine[]
+  business   Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  costCentre CostCentre?   @relation(fields: [costCentreId], references: [id])
+  lines      JournalLine[]
 
   @@unique([businessId, entryNumber])
   @@index([businessId, entryDate])
@@ -1505,11 +1560,13 @@ model Expense {
   amount      Decimal     @db.Decimal(14, 2)
   paymentMode PaymentMode @map("payment_mode")
   remarks     String?
-  receiptUrl  String?     @map("receipt_url")
-  createdAt   DateTime    @default(now()) @map("created_at")
+  receiptUrl   String?     @map("receipt_url")
+  costCentreId String?     @map("cost_centre_id") @db.Uuid
+  createdAt    DateTime    @default(now()) @map("created_at")
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  branch   Branch   @relation(fields: [branchId], references: [id])
+  business   Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branch     Branch      @relation(fields: [branchId], references: [id])
+  costCentre CostCentre? @relation(fields: [costCentreId], references: [id])
 
   @@map("expenses")
 }
@@ -1937,6 +1994,8 @@ model Quotation {
   discountAmount   Decimal   @default(0) @map("discount_amount") @db.Decimal(14, 2)
   taxAmount        Decimal   @default(0) @map("tax_amount") @db.Decimal(14, 2)
   totalAmount      Decimal   @default(0) @map("total_amount") @db.Decimal(14, 2)
+  currencyCode     String    @default("INR") @map("currency_code")
+  exchangeRate     Decimal   @default(1) @map("exchange_rate") @db.Decimal(12, 4)
   termsAndNotes    String?   @map("terms_and_notes")
   convertedOrderId String?   @map("converted_order_id") @db.Uuid
   convertedInvId   String?   @map("converted_invoice_id") @db.Uuid
@@ -2067,4 +2126,130 @@ model ProductionOrder {
 
   @@index([businessId, productionDate])
   @@map("production_orders")
+}
+
+// ============================================================================
+// 11. KHATA BOOK, COST CENTRES, RECURRING BILLS, LOYALTY & COUPONS
+// ============================================================================
+
+model CostCentre {
+  id          String   @id @default(uuid()) @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  code        String
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  business       Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  salesInvoices  SalesInvoice[]
+  purchaseBills  PurchaseBill[]
+  expenses       Expense[]
+  journalEntries JournalEntry[]
+
+  @@unique([businessId, code])
+  @@map("cost_centres")
+}
+
+model KhataEntry {
+  id             String      @id @default(uuid()) @db.Uuid
+  businessId     String      @map("business_id") @db.Uuid
+  partyType      String      @default("DEALER") @map("party_type")
+  dealerId       String?     @map("dealer_id") @db.Uuid
+  supplierId     String?     @map("supplier_id") @db.Uuid
+  entryType      String      @map("entry_type")
+  amount         Decimal     @db.Decimal(14, 2)
+  entryDate      DateTime    @default(now()) @map("entry_date")
+  paymentMode    PaymentMode @default(CASH) @map("payment_mode")
+  note           String?
+  journalEntryId String?     @map("journal_entry_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  dealer   Dealer?   @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, entryDate])
+  @@index([businessId, dealerId])
+  @@index([businessId, supplierId])
+  @@map("khata_entries")
+}
+
+model PaymentReminderLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  dealerId      String   @map("dealer_id") @db.Uuid
+  channel       String   @default("WHATSAPP")
+  overdueAmount Decimal  @default(0) @map("overdue_amount") @db.Decimal(14, 2)
+  message       String
+  sentAt        DateTime @default(now()) @map("sent_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  dealer   Dealer   @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, sentAt])
+  @@map("payment_reminder_logs")
+}
+
+model RecurringInvoice {
+  id           String    @id @default(uuid()) @db.Uuid
+  businessId   String    @map("business_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  godownId     String    @map("godown_id") @db.Uuid
+  dealerId     String    @map("dealer_id") @db.Uuid
+  title        String
+  frequency    String    @default("MONTHLY")
+  nextRunDate  DateTime  @map("next_run_date")
+  lastRunAt    DateTime? @map("last_run_at")
+  totalRuns    Int       @default(0) @map("total_runs")
+  isGstInvoice Boolean   @default(true) @map("is_gst_invoice")
+  currencyCode String    @default("INR") @map("currency_code")
+  exchangeRate Decimal   @default(1) @map("exchange_rate") @db.Decimal(12, 4)
+  itemsJson    Json      @map("items_json")
+  autoRemind   Boolean   @default(false) @map("auto_remind")
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [branchId], references: [id])
+  godown   Godown   @relation(fields: [godownId], references: [id])
+  dealer   Dealer   @relation(fields: [dealerId], references: [id])
+
+  @@index([businessId, nextRunDate, isActive])
+  @@map("recurring_invoices")
+}
+
+model CouponCode {
+  id                String    @id @default(uuid()) @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  code              String
+  discountType      String    @default("PERCENT") @map("discount_type")
+  discountValue     Decimal   @map("discount_value") @db.Decimal(10, 2)
+  minBillAmount     Decimal   @default(0) @map("min_bill_amount") @db.Decimal(14, 2)
+  maxDiscountAmount Decimal?  @map("max_discount_amount") @db.Decimal(14, 2)
+  expiresAt         DateTime? @map("expires_at")
+  usageCount        Int       @default(0) @map("usage_count")
+  isActive          Boolean   @default(true) @map("is_active")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, code])
+  @@map("coupon_codes")
+}
+
+model LoyaltyTransaction {
+  id             String   @id @default(uuid()) @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  dealerId       String   @map("dealer_id") @db.Uuid
+  salesInvoiceId String?  @map("sales_invoice_id") @db.Uuid
+  pointsDelta    Int      @map("points_delta")
+  reason         String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  dealer   Dealer   @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, dealerId])
+  @@map("loyalty_transactions")
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   Check,
   Copy,
@@ -88,6 +89,26 @@ export function InvoicePrintView({
   const [showPageSetup, setShowPageSetup] = useState(true);
   const [copiedBill, setCopiedBill] = useState(false);
   const [activeDscCert, setActiveDscCert] = useState<DesktopDscCertificate | null>(null);
+  const [irnQrSvg, setIrnQrSvg] = useState('');
+
+  useEffect(() => {
+    const raw = invoice.signedQrCode?.trim();
+    if (!raw) {
+      setIrnQrSvg('');
+      return;
+    }
+    let active = true;
+    void QRCode.toString(raw, { type: 'svg', margin: 1, width: 76 })
+      .then((svg) => {
+        if (active) setIrnQrSvg(svg);
+      })
+      .catch(() => {
+        if (active) setIrnQrSvg('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [invoice.signedQrCode]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -582,6 +603,17 @@ export function InvoicePrintView({
               </div>
             </div>
 
+                {irnQrSvg && (
+                  <div className="shrink-0 text-center">
+                    <div
+                      className="rounded border border-slate-300 bg-white p-1"
+                      dangerouslySetInnerHTML={{ __html: irnQrSvg }}
+                    />
+                    <div className="mt-0.5 text-[8px] font-bold uppercase text-slate-600">
+                      E-Invoice QR
+                    </div>
+                  </div>
+                )}
                 {business.upiId && invoice.balanceAmount > 0 && (
               <div className="flex justify-center border-b border-dashed border-slate-400 py-2">
                 <UpiQrBadge
@@ -696,6 +728,29 @@ export function InvoicePrintView({
                   <>
                     <div className="text-slate-500">Dispatch From</div>
                     <div className="text-right font-medium">{invoice.godown.name}</div>
+                  </>
+                )}
+
+                {invoice.ewayBillNumber && (
+                  <>
+                    <div className="text-slate-500">E-Way Bill</div>
+                    <div className="text-right font-semibold">{invoice.ewayBillNumber}</div>
+                  </>
+                )}
+
+                {invoice.isReverseCharge && (
+                  <>
+                    <div className="text-slate-500">Reverse Charge</div>
+                    <div className="text-right font-semibold">Yes (RCM)</div>
+                  </>
+                )}
+
+                {invoice.irn && (
+                  <>
+                    <div className="text-slate-500">E-Invoice IRN</div>
+                    <div className="truncate text-right font-mono text-[10px] font-semibold" title={invoice.irn}>
+                      {invoice.irn.slice(0, 16)}…
+                    </div>
                   </>
                 )}
 
@@ -866,6 +921,14 @@ export function InvoicePrintView({
                   <span>Grand Total</span>
                   <span className="tabular-nums">₹{invoice.totalAmount.toFixed(2)}</span>
                 </div>
+                {invoice.currencyCode && invoice.currencyCode !== 'INR' && Number(invoice.foreignTotalAmount) > 0 && (
+                  <div className="flex justify-between text-[11px] font-semibold text-indigo-700">
+                    <span>{invoice.currencyCode} (@ {Number(invoice.exchangeRate || 1)})</span>
+                    <span className="tabular-nums">
+                      {invoice.currencyCode} {Number(invoice.foreignTotalAmount).toFixed(2)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-[11px] text-emerald-700">
                   <span>Paid Amount</span>
                   <span className="font-semibold tabular-nums">
@@ -894,6 +957,17 @@ export function InvoicePrintView({
                       : '1. Goods once sold will not be taken back without prior approval.\n2. We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.'}
                   </div>
                 </div>
+                {irnQrSvg && (
+                  <div className="shrink-0 text-center">
+                    <div
+                      className="rounded border border-slate-300 bg-white p-1"
+                      dangerouslySetInnerHTML={{ __html: irnQrSvg }}
+                    />
+                    <div className="mt-0.5 text-[8px] font-bold uppercase text-slate-600">
+                      E-Invoice QR
+                    </div>
+                  </div>
+                )}
                 {business.upiId && invoice.balanceAmount > 0 && (
                   <div className="shrink-0">
                     <UpiQrBadge

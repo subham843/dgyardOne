@@ -8,6 +8,7 @@ import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { downloadCsv } from '@/lib/export-utils';
+import { triggerCleanPrint } from '@/lib/invoice-print';
 import { deriveTallyParticulars, formatTallyVoucherType } from '@/lib/ledger-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
@@ -120,7 +121,20 @@ interface BankReconRes {
   }>;
 }
 
-type AccTab = 'pnl' | 'balance' | 'trial' | 'cashbank' | 'reconcile' | 'fiscal' | 'ledger' | 'journals' | 'coa';
+type AccTab =
+  | 'pnl'
+  | 'balance'
+  | 'trial'
+  | 'daybook'
+  | 'ageing'
+  | 'vouchers'
+  | 'costcentres'
+  | 'cashbank'
+  | 'reconcile'
+  | 'fiscal'
+  | 'ledger'
+  | 'journals'
+  | 'coa';
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
 interface FiscalYearRow {
@@ -181,6 +195,58 @@ export default function AccountsPage() {
 
   // Fiscal Year Closing state
   const [fiscalYears, setFiscalYears] = useState<FiscalYearRow[]>([]);
+  // Day Book, Ageing, Contra/Party Notes & Cost Centres
+  const [dayBook, setDayBook] = useState<{
+    rows: Array<{
+      id: string;
+      date: string;
+      voucherNo: string;
+      voucherType: string;
+      partyOrLedger: string;
+      narration: string;
+      debitAmount: number;
+      creditAmount: number;
+      amount: number;
+      mode?: string;
+      costCentre?: string | null;
+    }>;
+    summary: Record<string, number>;
+  } | null>(null);
+  const [dayType, setDayType] = useState('ALL');
+  const [daySearch, setDaySearch] = useState('');
+  const [ageingData, setAgeingData] = useState<{
+    defaultDueDays: number;
+    annualInterestPercent: number;
+    receivableSummary: Record<string, number>;
+    payableSummary: Record<string, number>;
+    receivables: Array<Record<string, unknown>>;
+    payables: Array<Record<string, unknown>>;
+  } | null>(null);
+  const [ageingKind, setAgeingKind] = useState<'RECEIVABLE' | 'PAYABLE'>('RECEIVABLE');
+  const [costCentres, setCostCentres] = useState<
+    Array<{ id: string; code: string; name: string; revenue: number; directPurchases: number; expenses: number; netProfit: number }>
+  >([]);
+  const [ccForm, setCcForm] = useState({ code: '', name: '', description: '' });
+  const [contraForm, setContraForm] = useState({
+    entryDate: todayStr(),
+    fromAccount: 'CASH' as 'CASH' | 'BANK',
+    toAccount: 'BANK' as 'CASH' | 'BANK',
+    amount: '',
+    narration: '',
+    costCentreId: '',
+  });
+  const [noteForm, setNoteForm] = useState({
+    noteType: 'DEBIT_NOTE' as 'DEBIT_NOTE' | 'CREDIT_NOTE',
+    partyType: 'DEALER' as 'DEALER' | 'SUPPLIER',
+    partyId: '',
+    entryDate: todayStr(),
+    taxableAmount: '',
+    taxAmount: '0',
+    narration: '',
+    costCentreId: '',
+  });
+  const [partyDealers, setPartyDealers] = useState<Array<{ id: string; shopName: string; name: string }>>([]);
+  const [partySuppliers, setPartySuppliers] = useState<Array<{ id: string; name: string }>>([]);
   const [fyForm, setFyForm] = useState(() => {
     const y = new Date().getFullYear();
     const startYear = new Date().getMonth() >= 3 ? y : y - 1;
@@ -204,7 +270,7 @@ export default function AccountsPage() {
       if (to) qs.set('to', to);
       const qStr = qs.toString() ? `?${qs.toString()}` : '';
 
-      const [accs, tb, pl, bs, cb, bb, jvs, bks, fys] = await Promise.all([
+      const [accs, tb, pl, bs, cb, bb, jvs, bks, fys, ccPnl] = await Promise.all([
         apiFetch<ChartAccount[]>('/accounting/accounts'),
         apiFetch<TrialBalanceRes>(`/accounting/trial-balance${qStr}`),
         apiFetch<ProfitLossRes>(`/accounting/profit-loss${qStr}`),
@@ -214,6 +280,9 @@ export default function AccountsPage() {
         apiFetch<JournalRow[]>(`/accounting/journals${qStr}`),
         apiFetch<BankAccRow[]>('/accounting/bank-accounts'),
         apiFetch<FiscalYearRow[]>('/accounting/fiscal-years').catch(() => []),
+        apiFetch<
+          Array<{ id: string; code: string; name: string; revenue: number; directPurchases: number; expenses: number; netProfit: number }>
+        >(`/accounting/cost-centres/pnl${qStr}`).catch(() => []),
       ]);
       setAccounts(accs);
       setTrial(tb);
@@ -224,6 +293,7 @@ export default function AccountsPage() {
       setJournals(jvs);
       setBanks(bks);
       setFiscalYears(fys);
+      setCostCentres(ccPnl);
       if (!selectedAccountId && accs[0]) setSelectedAccountId(accs[0].id);
       if (!reconBankId && bks[0]) setReconBankId(bks[0].id);
     } catch (err) {
@@ -245,6 +315,31 @@ export default function AccountsPage() {
       .then(setAccountLedger)
       .catch(() => {});
   }, [selectedAccountId, from, to]);
+
+  useEffect(() => {
+    if (tab === 'daybook') {
+      const qs = new URLSearchParams();
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      if (dayType !== 'ALL') qs.set('voucherType', dayType);
+      if (daySearch.trim()) qs.set('search', daySearch.trim());
+      void apiFetch<typeof dayBook>(`/accounting/day-book?${qs.toString()}`)
+        .then(setDayBook)
+        .catch(() => {});
+    } else if (tab === 'ageing') {
+      void apiFetch<typeof ageingData>(`/accounting/ageing${to ? `?asOf=${to}` : ''}`)
+        .then(setAgeingData)
+        .catch(() => {});
+    } else if (tab === 'vouchers' && partyDealers.length === 0) {
+      void Promise.all([
+        apiFetch<Array<{ id: string; shopName: string; name: string }>>('/dealers').catch(() => []),
+        apiFetch<Array<{ id: string; name: string }>>('/suppliers').catch(() => []),
+      ]).then(([dlrs, sups]) => {
+        setPartyDealers(dlrs);
+        setPartySuppliers(sups);
+      });
+    }
+  }, [tab, from, to, dayType, daySearch, partyDealers.length]);
 
   const accountOptions: TallyOption[] = useMemo(
     () =>
@@ -459,6 +554,10 @@ export default function AccountsPage() {
             { key: 'pnl' as const, label: 'Profit & Loss' },
             { key: 'balance' as const, label: 'Balance Sheet' },
             { key: 'trial' as const, label: 'Trial Balance' },
+            { key: 'daybook' as const, label: 'Day Book' },
+            { key: 'ageing' as const, label: 'Bill Ageing' },
+            { key: 'vouchers' as const, label: 'Contra / Notes' },
+            { key: 'costcentres' as const, label: `Cost Centres (${costCentres.length})` },
             { key: 'cashbank' as const, label: 'Cash & Bank Book' },
             { key: 'reconcile' as const, label: 'Bank Reconciliation' },
             { key: 'fiscal' as const, label: 'FY Closing' },
@@ -497,7 +596,7 @@ export default function AccountsPage() {
           />
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => triggerCleanPrint()}
             className="rounded-lg border border-slate-300 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
           >
             Print / PDF
@@ -1428,6 +1527,477 @@ export default function AccountsPage() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'daybook' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 print:hidden">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                value={dayType}
+                onChange={(e) => setDayType(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+              >
+                {['ALL', 'SALES', 'PURCHASE', 'RECEIPT', 'PAYMENT', 'EXPENSE', 'KHATA', 'CONTRA', 'DEBIT_NOTE', 'CREDIT_NOTE', 'JOURNAL'].map((vt) => (
+                  <option key={vt} value={vt}>
+                    {vt.replace('_', ' ')}
+                  </option>
+                ))}
+              </select>
+              <input
+                value={daySearch}
+                onChange={(e) => setDaySearch(e.target.value)}
+                placeholder="Search voucher # or party..."
+                className="w-56 rounded-lg border border-slate-300 px-3 py-1.5"
+              />
+            </div>
+            {dayBook && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadCsv(
+                    'day-book',
+                    ['Date', 'Voucher #', 'Type', 'Party / Ledger', 'Narration', 'Amount'],
+                    dayBook.rows.map((r) => [
+                      new Date(r.date).toLocaleDateString('en-IN'),
+                      r.voucherNo,
+                      r.voucherType,
+                      r.partyOrLedger,
+                      r.narration,
+                      r.amount,
+                    ]),
+                  )
+                }
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Export CSV
+              </button>
+            )}
+          </div>
+
+          {dayBook && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+              {[
+                { label: 'Vouchers', val: `${dayBook.summary.count ?? 0}` },
+                { label: 'Sales', val: `₹${(dayBook.summary.totalSales ?? 0).toFixed(0)}` },
+                { label: 'Purchases', val: `₹${(dayBook.summary.totalPurchases ?? 0).toFixed(0)}` },
+                { label: 'Receipts', val: `₹${(dayBook.summary.totalReceipts ?? 0).toFixed(0)}` },
+                { label: 'Payments', val: `₹${(dayBook.summary.totalPayments ?? 0).toFixed(0)}` },
+                { label: 'Expenses', val: `₹${(dayBook.summary.totalExpenses ?? 0).toFixed(0)}` },
+              ].map((k) => (
+                <div key={k.label} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                  <div className="text-[11px] font-semibold text-slate-500">{k.label}</div>
+                  <div className="mt-0.5 text-sm font-black text-slate-900 tabular-nums">{k.val}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead className="bg-slate-50 text-left font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Vch #</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Party / Particulars</th>
+                  <th className="px-4 py-3">Narration</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(dayBook?.rows ?? []).map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-2.5 text-slate-600">{new Date(r.date).toLocaleDateString('en-IN')}</td>
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">{r.voucherNo}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                        {r.voucherType}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 font-medium text-slate-900">
+                      {r.partyOrLedger}
+                      {r.costCentre && <span className="ml-1.5 text-[10px] text-slate-500">[{r.costCentre}]</span>}
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-600">{r.narration}</td>
+                    <td className="px-4 py-2.5 text-right font-bold tabular-nums">₹{r.amount.toFixed(2)}</td>
+                  </tr>
+                ))}
+                {(!dayBook || dayBook.rows.length === 0) && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                      No transactions in this period.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'ageing' && ageingData && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex gap-2">
+              {(['RECEIVABLE', 'PAYABLE'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setAgeingKind(k)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                    ageingKind === k ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {k === 'RECEIVABLE' ? 'Customer Receivables' : 'Supplier Payables'}
+                </button>
+              ))}
+            </div>
+            <div className="text-xs text-slate-500">
+              Credit Terms: {ageingData.defaultDueDays}d • Overdue Interest: {ageingData.annualInterestPercent}% p.a.
+            </div>
+          </div>
+
+          {(() => {
+            const s = ageingKind === 'RECEIVABLE' ? ageingData.receivableSummary : ageingData.payableSummary;
+            const list = ageingKind === 'RECEIVABLE' ? ageingData.receivables : ageingData.payables;
+            return (
+              <>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+                  {[
+                    { label: 'Not Due', val: s.notDue ?? 0, cls: 'text-slate-900' },
+                    { label: '0–30 Days', val: s.bucket0_30 ?? 0, cls: 'text-amber-700' },
+                    { label: '31–60 Days', val: s.bucket31_60 ?? 0, cls: 'text-orange-700' },
+                    { label: '61–90 Days', val: s.bucket61_90 ?? 0, cls: 'text-rose-700' },
+                    { label: '90+ Days', val: s.bucket90Plus ?? 0, cls: 'text-red-800' },
+                    { label: 'Total Pending', val: s.totalPending ?? 0, cls: 'text-indigo-900' },
+                  ].map((b) => (
+                    <div key={b.label} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                      <div className="text-[11px] font-semibold text-slate-500">{b.label}</div>
+                      <div className={`mt-0.5 text-sm font-black tabular-nums ${b.cls}`}>₹{b.val.toFixed(2)}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <table className="min-w-full divide-y divide-slate-200 text-xs">
+                    <thead className="bg-slate-50 text-left font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Bill #</th>
+                        <th className="px-4 py-3">Party</th>
+                        <th className="px-4 py-3">Bill Date / Due</th>
+                        <th className="px-4 py-3 text-right">Overdue</th>
+                        <th className="px-4 py-3 text-right">Pending</th>
+                        <th className="px-4 py-3 text-right">Interest</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {list.map((b) => (
+                        <tr key={String(b.id)}>
+                          <td className="px-4 py-2.5 font-semibold text-slate-900">{String(b.billNo)}</td>
+                          <td className="px-4 py-2.5">{String(b.partyName)}</td>
+                          <td className="px-4 py-2.5 text-slate-600">
+                            {new Date(String(b.billDate)).toLocaleDateString('en-IN')} →{' '}
+                            {new Date(String(b.dueDate)).toLocaleDateString('en-IN')}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-semibold text-rose-700">
+                            {Number(b.overdueDays) > 0 ? `${String(b.overdueDays)} days` : 'Within Terms'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-bold tabular-nums">
+                            ₹{Number(b.pendingAmount).toFixed(2)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
+                            ₹{Number(b.interestAccrued ?? 0).toFixed(2)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
+      {tab === 'vouchers' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError(null);
+              setSuccess(null);
+              try {
+                const res = await apiFetch<{ entryNumber: string }>('/accounting/vouchers/contra', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    ...contraForm,
+                    amount: Number(contraForm.amount),
+                    costCentreId: contraForm.costCentreId || undefined,
+                  }),
+                });
+                setSuccess(`Contra Voucher ${res.entryNumber} posted!`);
+                setContraForm((f) => ({ ...f, amount: '', narration: '' }));
+                await loadAll();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Contra failed');
+              }
+            }}
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
+          >
+            <h3 className="text-sm font-bold text-slate-900">Contra Voucher (Cash ↔ Bank Transfer)</h3>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">From Account</label>
+                <select
+                  value={contraForm.fromAccount}
+                  onChange={(e) => {
+                    const fromA = e.target.value as 'CASH' | 'BANK';
+                    setContraForm((f) => ({ ...f, fromAccount: fromA, toAccount: fromA === 'CASH' ? 'BANK' : 'CASH' }));
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+                >
+                  <option value="CASH">Cash Account (1001)</option>
+                  <option value="BANK">Bank Account (1002)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">To Account</label>
+                <select
+                  value={contraForm.toAccount}
+                  onChange={(e) => setContraForm((f) => ({ ...f, toAccount: e.target.value as 'CASH' | 'BANK' }))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+                >
+                  <option value="BANK">Bank Account (1002)</option>
+                  <option value="CASH">Cash Account (1001)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">Date</label>
+                <input
+                  type="date"
+                  value={contraForm.entryDate}
+                  onChange={(e) => setContraForm((f) => ({ ...f, entryDate: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">Amount (₹) *</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={contraForm.amount}
+                  onChange={(e) => setContraForm((f) => ({ ...f, amount: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-bold"
+                />
+              </div>
+            </div>
+            <input
+              value={contraForm.narration}
+              onChange={(e) => setContraForm((f) => ({ ...f, narration: e.target.value }))}
+              placeholder="Narration (e.g. Cash deposited to HDFC Bank)"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={!canManage}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              Post Contra Voucher
+            </button>
+          </form>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError(null);
+              setSuccess(null);
+              try {
+                const res = await apiFetch<{ entryNumber: string }>('/accounting/vouchers/party-note', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    ...noteForm,
+                    taxableAmount: Number(noteForm.taxableAmount),
+                    taxAmount: Number(noteForm.taxAmount || 0),
+                    costCentreId: noteForm.costCentreId || undefined,
+                  }),
+                });
+                setSuccess(`${noteForm.noteType.replace('_', ' ')} ${res.entryNumber} posted!`);
+                setNoteForm((f) => ({ ...f, taxableAmount: '', taxAmount: '0', narration: '' }));
+                await loadAll();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Note posting failed');
+              }
+            }}
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
+          >
+            <h3 className="text-sm font-bold text-slate-900">Standalone Debit / Credit Note Voucher</h3>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <select
+                value={noteForm.noteType}
+                onChange={(e) => setNoteForm((f) => ({ ...f, noteType: e.target.value as 'DEBIT_NOTE' | 'CREDIT_NOTE' }))}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-semibold"
+              >
+                <option value="DEBIT_NOTE">Debit Note</option>
+                <option value="CREDIT_NOTE">Credit Note</option>
+              </select>
+              <select
+                value={noteForm.partyType}
+                onChange={(e) => setNoteForm((f) => ({ ...f, partyType: e.target.value as 'DEALER' | 'SUPPLIER', partyId: '' }))}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+              >
+                <option value="DEALER">Customer / Dealer</option>
+                <option value="SUPPLIER">Supplier</option>
+              </select>
+              <select
+                required
+                value={noteForm.partyId}
+                onChange={(e) => setNoteForm((f) => ({ ...f, partyId: e.target.value }))}
+                className="col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+              >
+                <option value="">-- Select Party --</option>
+                {noteForm.partyType === 'DEALER'
+                  ? partyDealers.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.shopName || d.name}
+                      </option>
+                    ))
+                  : partySuppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+              </select>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                required
+                placeholder="Taxable ₹ *"
+                value={noteForm.taxableAmount}
+                onChange={(e) => setNoteForm((f) => ({ ...f, taxableAmount: e.target.value }))}
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="GST Tax ₹"
+                value={noteForm.taxAmount}
+                onChange={(e) => setNoteForm((f) => ({ ...f, taxAmount: e.target.value }))}
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+            </div>
+            <input
+              required
+              value={noteForm.narration}
+              onChange={(e) => setNoteForm((f) => ({ ...f, narration: e.target.value }))}
+              placeholder="Reason / rate difference / scheme adjustment *"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={!canManage}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              Post Note Voucher
+            </button>
+          </form>
+        </div>
+      )}
+
+      {tab === 'costcentres' && (
+        <div className="space-y-4">
+          {canManage && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setError(null);
+                setSuccess(null);
+                try {
+                  await apiFetch('/accounting/cost-centres', {
+                    method: 'POST',
+                    body: JSON.stringify(ccForm),
+                  });
+                  setSuccess(`Cost Centre "${ccForm.name}" created.`);
+                  setCcForm({ code: '', name: '', description: '' });
+                  await loadAll();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Failed to create cost centre');
+                }
+              }}
+              className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs"
+            >
+              <div>
+                <label className="mb-1 block font-semibold">Code *</label>
+                <input
+                  required
+                  value={ccForm.code}
+                  onChange={(e) => setCcForm((f) => ({ ...f, code: e.target.value }))}
+                  placeholder="DEPT-01"
+                  className="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold">Department / Project Name *</label>
+                <input
+                  required
+                  value={ccForm.name}
+                  onChange={(e) => setCcForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="Retail Showroom / Online Division"
+                  className="w-60 rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg bg-indigo-600 px-4 py-1.5 font-semibold text-white hover:bg-indigo-700"
+              >
+                + Add Cost Centre
+              </button>
+            </form>
+          )}
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead className="bg-slate-50 text-left font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Code</th>
+                  <th className="px-4 py-3">Cost Centre / Department</th>
+                  <th className="px-4 py-3 text-right">Sales Revenue</th>
+                  <th className="px-4 py-3 text-right">Direct Purchases</th>
+                  <th className="px-4 py-3 text-right">Expenses</th>
+                  <th className="px-4 py-3 text-right">Net Profit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {costCentres.map((cc) => (
+                  <tr key={cc.id}>
+                    <td className="px-4 py-2.5 font-mono font-semibold">{cc.code}</td>
+                    <td className="px-4 py-2.5 font-bold text-slate-900">{cc.name}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">₹{cc.revenue.toFixed(2)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">₹{cc.directPurchases.toFixed(2)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">₹{cc.expenses.toFixed(2)}</td>
+                    <td
+                      className={`px-4 py-2.5 text-right font-bold tabular-nums ${
+                        cc.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      ₹{cc.netProfit.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+                {costCentres.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                      Create cost centres above and tag them on Bills or Expenses to view department P&amp;L.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { OrderStatus, type Prisma } from '@prisma/client';
 import { calculateLineTotals, PERMISSIONS } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
@@ -138,6 +140,14 @@ export class SalesService {
       isPartialDispatch?: boolean;
       isGstInvoice?: boolean;
       invoiceDate?: string;
+      dueDate?: string;
+      currencyCode?: string;
+      exchangeRate?: number;
+      couponCode?: string;
+      redeemLoyaltyPoints?: number;
+      isReverseCharge?: boolean;
+      costCentreId?: string;
+      overrideCreditLimit?: boolean;
       tdsAmount?: number;
       tcsAmount?: number;
       items: Array<{
@@ -148,6 +158,7 @@ export class SalesService {
         discountPercent?: number;
         serialNumbers?: string;
         variantLabel?: string;
+        useAlternateUnit?: boolean;
       }>;
     },
   ) {
@@ -174,7 +185,8 @@ export class SalesService {
 
     const branchId = await this.resolveBranchId(user.businessId, input.branchId ?? user.branchId);
     const godownId = await this.resolveGodownId(user.businessId, input.godownId ?? user.godownId);
-    const isGst = input.isGstInvoice !== false;
+    const isRegularGst = business.gstScheme === 'REGULAR' || !business.gstScheme;
+    const isGst = isRegularGst && input.isGstInvoice !== false;
 
     const productIds = [...new Set(input.items.map((i) => i.productId))];
     const products = await this.prisma.product.findMany({
@@ -194,19 +206,25 @@ export class SalesService {
 
       const defaultPrice =
         Number(prod.dealerPrice) > 0 ? Number(prod.dealerPrice) : Number(prod.sellingPrice);
-      const unitPrice =
+      const enteredUnitPrice =
         typeof it.unitPrice === 'number' && Number.isFinite(it.unitPrice) && it.unitPrice >= 0
           ? Number(it.unitPrice.toFixed(2))
           : defaultPrice;
       const discPct = it.discountPercent ?? 0;
       if (discPct > 0) hasDiscount = true;
 
+      const convFactor =
+        it.useAlternateUnit && prod.secondaryUnitName && Number(prod.unitConversionRate) > 1
+          ? Math.max(1, Math.round(Number(prod.unitConversionRate)))
+          : 1;
+      const baseQty = it.quantity * convFactor;
+
       const calc = calculateLineTotals({
         quantity: it.quantity,
-        unitPrice,
+        unitPrice: enteredUnitPrice,
         discountPercent: discPct,
         taxPercent: Number(prod.taxPercent),
-        isGstApplicable: isGst,
+        isGstApplicable: isGst && !input.isReverseCharge,
       });
 
       subtotal += calc.grossAmount;
@@ -214,16 +232,24 @@ export class SalesService {
       taxAmount += calc.taxAmount;
       totalAmount += calc.netAmount;
 
+      const storedUnitPrice =
+        convFactor > 1 ? Number((calc.grossAmount / baseQty).toFixed(2)) : enteredUnitPrice;
+      const uomNote =
+        convFactor > 1 && prod.secondaryUnitName
+          ? `${it.quantity} ${prod.secondaryUnitName} (×${convFactor})`
+          : null;
+      const variantLabel = [it.variantLabel?.trim(), uomNote].filter(Boolean).join(' • ') || null;
+
       return {
         productId: prod.id,
-        quantity: it.quantity,
+        quantity: baseQty,
         freeQuantity: it.freeQuantity ?? 0,
-        unitPrice,
+        unitPrice: storedUnitPrice,
         discountAmount: calc.discountAmount,
         taxAmount: calc.taxAmount,
         totalAmount: calc.netAmount,
         serialNumbers: it.serialNumbers?.trim() || null,
-        variantLabel: it.variantLabel?.trim() || null,
+        variantLabel,
       };
     });
 
@@ -236,7 +262,116 @@ export class SalesService {
     taxAmount = Number(taxAmount.toFixed(2));
     const tdsAmount = Number((input.tdsAmount ?? 0).toFixed(2));
     const tcsAmount = Number((input.tcsAmount ?? 0).toFixed(2));
-    totalAmount = Number((totalAmount + tcsAmount - tdsAmount).toFixed(2));
+
+    let couponDiscount = 0;
+    let appliedCouponId: string | null = null;
+    let appliedCouponCode: string | null = null;
+    if (input.couponCode?.trim()) {
+      const cleanCode = input.couponCode.trim().toUpperCase();
+      const coupon = await this.prisma.couponCode.findUnique({
+        where: { businessId_code: { businessId: user.businessId, code: cleanCode } },
+      });
+      if (!coupon || !coupon.isActive) {
+        throw new BadRequestException(`Coupon code "${cleanCode}" is invalid or inactive`);
+      }
+      if (coupon.expiresAt && coupon.expiresAt.getTime() < Date.now()) {
+        throw new BadRequestException(`Coupon code "${cleanCode}" has expired`);
+      }
+      if (subtotal < Number(coupon.minBillAmount)) {
+        throw new BadRequestException(
+          `Coupon "${cleanCode}" requires minimum bill of ₹${Number(coupon.minBillAmount).toFixed(2)}`,
+        );
+      }
+      const rawDisc =
+        coupon.discountType === 'FLAT'
+          ? Number(coupon.discountValue)
+          : Number(((subtotal * Number(coupon.discountValue)) / 100).toFixed(2));
+      couponDiscount =
+        coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
+          ? Math.min(rawDisc, Number(coupon.maxDiscountAmount))
+          : rawDisc;
+      couponDiscount = Number(Math.min(couponDiscount, totalAmount).toFixed(2));
+      appliedCouponId = coupon.id;
+      appliedCouponCode = coupon.code;
+    }
+
+    const redeemPoints = Math.max(0, Math.round(input.redeemLoyaltyPoints ?? 0));
+    let loyaltyDiscount = 0;
+    if (redeemPoints > 0) {
+      if (dealer.loyaltyPoints < redeemPoints) {
+        throw new BadRequestException(
+          `Insufficient loyalty points (Available: ${dealer.loyaltyPoints}, Requested: ${redeemPoints})`,
+        );
+      }
+      const redeemVal = Number(business.loyaltyRedeemValue ?? 1);
+      loyaltyDiscount = Number(Math.min(totalAmount - couponDiscount, redeemPoints * redeemVal).toFixed(2));
+    }
+
+    totalAmount = Number(
+      Math.max(0, totalAmount + tcsAmount - tdsAmount - couponDiscount - loyaltyDiscount).toFixed(2),
+    );
+    const rcmTaxAmount = input.isReverseCharge
+      ? Number((((subtotal - discountAmount) * 18) / 100).toFixed(2))
+      : 0;
+
+    // Strict Credit Limit Enforcement
+    const creditLimit = Number(dealer.creditLimit ?? 0);
+    if (creditLimit > 0) {
+      const [invAgg, retAgg, payAgg, khataRows] = await Promise.all([
+        this.prisma.salesInvoice.aggregate({
+          where: { businessId: user.businessId, dealerId: dealer.id, status: { not: 'CANCELLED' } },
+          _sum: { totalAmount: true },
+        }),
+        this.prisma.salesReturn.aggregate({
+          where: { businessId: user.businessId, dealerId: dealer.id },
+          _sum: { totalAmount: true },
+        }),
+        this.prisma.payment.aggregate({
+          where: { businessId: user.businessId, dealerId: dealer.id },
+          _sum: { amount: true },
+        }),
+        this.prisma.khataEntry.findMany({
+          where: { businessId: user.businessId, dealerId: dealer.id },
+          select: { entryType: true, amount: true },
+        }),
+      ]);
+      const khataNet = khataRows.reduce(
+        (s, k) => s + (k.entryType === 'GAVE' ? Number(k.amount) : -Number(k.amount)),
+        0,
+      );
+      const currentDue =
+        Number(dealer.openingBalance) +
+        Number(invAgg._sum.totalAmount ?? 0) -
+        Number(retAgg._sum.totalAmount ?? 0) -
+        Number(payAgg._sum.amount ?? 0) +
+        khataNet;
+      const projectedDue = Number((currentDue + totalAmount).toFixed(2));
+      if (projectedDue > creditLimit) {
+        if (input.overrideCreditLimit) {
+          if (!user.permissions.includes(PERMISSIONS.CREDIT_LIMIT_APPROVE)) {
+            throw new ForbiddenException('Overriding party credit limit requires approval permission');
+          }
+        } else if (business.creditLimitMode === 'BLOCK') {
+          throw new BadRequestException(
+            `Credit limit exceeded for ${dealer.shopName}. Limit: ₹${creditLimit.toFixed(2)}, Current Due: ₹${currentDue.toFixed(2)}, Projected: ₹${projectedDue.toFixed(2)}.`,
+          );
+        }
+      }
+    }
+
+    const currencyCode = (input.currencyCode || business.baseCurrency || 'INR').trim().toUpperCase();
+    const exchangeRate =
+      input.exchangeRate && Number.isFinite(input.exchangeRate) && input.exchangeRate > 0
+        ? Number(input.exchangeRate.toFixed(4))
+        : 1;
+    const foreignTotalAmount =
+      currencyCode !== 'INR' && exchangeRate > 0
+        ? Number((totalAmount / exchangeRate).toFixed(2))
+        : totalAmount;
+    const loyaltyPointsEarned =
+      business.loyaltyPointsPer100 > 0
+        ? Math.floor((totalAmount / 100) * business.loyaltyPointsPer100)
+        : 0;
 
     const invoice = await this.prisma.$transaction(async (tx) => {
       const invoiceNumber = await this.sequenceService.nextNumber(
@@ -246,6 +381,9 @@ export class SalesService {
         'INV-',
       );
       const invoiceDate = input.invoiceDate ? new Date(input.invoiceDate) : new Date();
+      const dueDate = input.dueDate
+        ? new Date(input.dueDate)
+        : new Date(invoiceDate.getTime() + (business.defaultDueDays ?? 30) * 86400_000);
 
       const createdInvoice = await tx.salesInvoice.create({
         data: {
@@ -254,11 +392,23 @@ export class SalesService {
           godownId,
           dealerId: dealer.id,
           salesOrderId: input.salesOrderId ?? null,
+          costCentreId: input.costCentreId ?? null,
           invoiceNumber,
           invoiceDate,
+          dueDate,
           isGstInvoice: isGst,
+          currencyCode,
+          exchangeRate,
+          foreignTotalAmount,
+          couponCode: appliedCouponCode,
+          couponDiscount,
+          loyaltyPointsRedeemed: redeemPoints,
+          loyaltyDiscount,
+          loyaltyPointsEarned,
+          isReverseCharge: Boolean(input.isReverseCharge),
+          rcmTaxAmount,
           subtotal,
-          discountAmount,
+          discountAmount: Number((discountAmount + couponDiscount + loyaltyDiscount).toFixed(2)),
           taxAmount,
           tdsAmount,
           tcsAmount,
@@ -270,6 +420,43 @@ export class SalesService {
           items: { include: { product: { select: { id: true, name: true, sku: true } } } },
         },
       });
+
+      if (appliedCouponId) {
+        await tx.couponCode.update({
+          where: { id: appliedCouponId },
+          data: { usageCount: { increment: 1 } },
+        });
+      }
+
+      if (redeemPoints > 0 || loyaltyPointsEarned > 0) {
+        const netPts = loyaltyPointsEarned - redeemPoints;
+        await tx.dealer.update({
+          where: { id: dealer.id },
+          data: { loyaltyPoints: { increment: netPts } },
+        });
+        if (redeemPoints > 0) {
+          await tx.loyaltyTransaction.create({
+            data: {
+              businessId: user.businessId,
+              dealerId: dealer.id,
+              salesInvoiceId: createdInvoice.id,
+              pointsDelta: -redeemPoints,
+              reason: `Redeemed on Invoice ${invoiceNumber}`,
+            },
+          });
+        }
+        if (loyaltyPointsEarned > 0) {
+          await tx.loyaltyTransaction.create({
+            data: {
+              businessId: user.businessId,
+              dealerId: dealer.id,
+              salesInvoiceId: createdInvoice.id,
+              pointsDelta: loyaltyPointsEarned,
+              reason: `Earned on Invoice ${invoiceNumber}`,
+            },
+          });
+        }
+      }
 
       // Deduct stock via FEFO across batches in chosen godown
       for (const item of invoiceItems) {
@@ -923,5 +1110,360 @@ export class SalesService {
     }
 
     return { dealerId, rates };
+  }
+
+  async listCoupons(businessId: string) {
+    const rows = await this.prisma.couponCode.findMany({
+      where: { businessId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map((c) => ({
+      ...c,
+      discountValue: Number(c.discountValue),
+      minBillAmount: Number(c.minBillAmount),
+      maxDiscountAmount: c.maxDiscountAmount ? Number(c.maxDiscountAmount) : null,
+    }));
+  }
+
+  async createCoupon(
+    businessId: string,
+    input: {
+      code: string;
+      discountType: 'PERCENT' | 'FLAT';
+      discountValue: number;
+      minBillAmount?: number;
+      maxDiscountAmount?: number | null;
+      expiresAt?: string | null;
+    },
+  ) {
+    const code = input.code.trim().toUpperCase();
+    const existing = await this.prisma.couponCode.findUnique({
+      where: { businessId_code: { businessId, code } },
+    });
+    if (existing) throw new ConflictException(`Coupon "${code}" already exists`);
+    const created = await this.prisma.couponCode.create({
+      data: {
+        businessId,
+        code,
+        discountType: input.discountType,
+        discountValue: Number(input.discountValue.toFixed(2)),
+        minBillAmount: Number((input.minBillAmount ?? 0).toFixed(2)),
+        maxDiscountAmount:
+          input.maxDiscountAmount && input.maxDiscountAmount > 0
+            ? Number(input.maxDiscountAmount.toFixed(2))
+            : null,
+        expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+      },
+    });
+    return { ...created, discountValue: Number(created.discountValue) };
+  }
+
+  async validateCoupon(businessId: string, code: string, billSubtotal: number) {
+    const cleanCode = code.trim().toUpperCase();
+    const coupon = await this.prisma.couponCode.findUnique({
+      where: { businessId_code: { businessId, code: cleanCode } },
+    });
+    if (!coupon || !coupon.isActive) {
+      throw new BadRequestException(`Coupon "${cleanCode}" is invalid or inactive`);
+    }
+    if (coupon.expiresAt && coupon.expiresAt.getTime() < Date.now()) {
+      throw new BadRequestException(`Coupon "${cleanCode}" has expired`);
+    }
+    if (billSubtotal < Number(coupon.minBillAmount)) {
+      throw new BadRequestException(
+        `Minimum bill ₹${Number(coupon.minBillAmount).toFixed(2)} required for "${cleanCode}"`,
+      );
+    }
+    const raw =
+      coupon.discountType === 'FLAT'
+        ? Number(coupon.discountValue)
+        : Number(((billSubtotal * Number(coupon.discountValue)) / 100).toFixed(2));
+    const discountAmount =
+      coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
+        ? Math.min(raw, Number(coupon.maxDiscountAmount))
+        : raw;
+    return {
+      code: coupon.code,
+      discountType: coupon.discountType,
+      discountValue: Number(coupon.discountValue),
+      discountAmount: Number(Math.min(discountAmount, billSubtotal).toFixed(2)),
+    };
+  }
+
+  async toggleCoupon(businessId: string, id: string, isActive: boolean) {
+    const existing = await this.prisma.couponCode.findFirst({ where: { id, businessId } });
+    if (!existing) throw new NotFoundException('Coupon not found');
+    return this.prisma.couponCode.update({ where: { id }, data: { isActive } });
+  }
+
+  async listRecurringInvoices(businessId: string) {
+    return this.prisma.recurringInvoice.findMany({
+      where: { businessId },
+      include: {
+        dealer: { select: { id: true, shopName: true, name: true, mobile: true } },
+        godown: { select: { id: true, name: true } },
+      },
+      orderBy: [{ isActive: 'desc' }, { nextRunDate: 'asc' }],
+    });
+  }
+
+  async createRecurringInvoice(
+    user: AuthenticatedUser,
+    input: {
+      dealerId: string;
+      godownId?: string;
+      title: string;
+      frequency: 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+      nextRunDate: string;
+      isGstInvoice?: boolean;
+      currencyCode?: string;
+      exchangeRate?: number;
+      autoRemind?: boolean;
+      items: Array<{ productId: string; quantity: number; unitPrice?: number; discountPercent?: number }>;
+    },
+  ) {
+    const [branchId, godownId, dealer] = await Promise.all([
+      this.resolveBranchId(user.businessId, user.branchId),
+      this.resolveGodownId(user.businessId, input.godownId ?? user.godownId),
+      this.prisma.dealer.findFirst({ where: { id: input.dealerId, businessId: user.businessId } }),
+    ]);
+    if (!dealer) throw new NotFoundException('Dealer not found');
+
+    return this.prisma.recurringInvoice.create({
+      data: {
+        businessId: user.businessId,
+        branchId,
+        godownId,
+        dealerId: dealer.id,
+        title: input.title.trim(),
+        frequency: input.frequency,
+        nextRunDate: new Date(input.nextRunDate),
+        isGstInvoice: input.isGstInvoice !== false,
+        currencyCode: (input.currencyCode || 'INR').toUpperCase(),
+        exchangeRate: input.exchangeRate ?? 1,
+        autoRemind: Boolean(input.autoRemind),
+        itemsJson: input.items as unknown as Prisma.InputJsonValue,
+      },
+      include: {
+        dealer: { select: { id: true, shopName: true, name: true } },
+      },
+    });
+  }
+
+  async toggleRecurringInvoice(businessId: string, id: string, isActive: boolean) {
+    const existing = await this.prisma.recurringInvoice.findFirst({ where: { id, businessId } });
+    if (!existing) throw new NotFoundException('Recurring schedule not found');
+    return this.prisma.recurringInvoice.update({ where: { id }, data: { isActive } });
+  }
+
+  private computeNextRunDate(current: Date, frequency: string): Date {
+    const next = new Date(current.getTime());
+    if (frequency === 'WEEKLY') next.setDate(next.getDate() + 7);
+    else if (frequency === 'QUARTERLY') next.setMonth(next.getMonth() + 3);
+    else if (frequency === 'YEARLY') next.setFullYear(next.getFullYear() + 1);
+    else next.setMonth(next.getMonth() + 1);
+    return next;
+  }
+
+  async runRecurringInvoiceNow(user: AuthenticatedUser, id: string) {
+    const schedule = await this.prisma.recurringInvoice.findFirst({
+      where: { id, businessId: user.businessId },
+    });
+    if (!schedule) throw new NotFoundException('Recurring invoice schedule not found');
+    const items = Array.isArray(schedule.itemsJson)
+      ? (schedule.itemsJson as Array<{ productId: string; quantity: number; unitPrice?: number; discountPercent?: number }>)
+      : [];
+    if (items.length === 0) throw new BadRequestException('Recurring schedule has no items');
+
+    const invoice = await this.createInvoice(user, {
+      dealerId: schedule.dealerId,
+      branchId: schedule.branchId,
+      godownId: schedule.godownId,
+      isGstInvoice: schedule.isGstInvoice,
+      currencyCode: schedule.currencyCode,
+      exchangeRate: Number(schedule.exchangeRate),
+      overrideCreditLimit: true,
+      items,
+    });
+
+    const nextDate = this.computeNextRunDate(schedule.nextRunDate, schedule.frequency);
+    await this.prisma.recurringInvoice.update({
+      where: { id: schedule.id },
+      data: {
+        lastRunAt: new Date(),
+        totalRuns: { increment: 1 },
+        nextRunDate: nextDate,
+      },
+    });
+
+    return { scheduleId: schedule.id, nextRunDate: nextDate.toISOString(), invoice };
+  }
+
+  @Cron('0 8 * * *')
+  async processDueRecurringInvoices() {
+    const now = new Date();
+    const dueRows = await this.prisma.recurringInvoice.findMany({
+      where: { isActive: true, nextRunDate: { lte: now } },
+      take: 50,
+    });
+    for (const row of dueRows) {
+      try {
+        const owner = await this.prisma.businessMember.findFirst({
+          where: { businessId: row.businessId, isActive: true },
+          include: {
+            profile: { select: { fullName: true } },
+            role: { include: { rolePermissions: { include: { permission: true } } } },
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+        if (!owner) continue;
+        const syntheticUser: AuthenticatedUser = {
+          memberId: owner.id,
+          profileId: owner.profileId,
+          businessId: row.businessId,
+          branchId: row.branchId,
+          godownId: row.godownId,
+          roleCode: owner.role.code as AuthenticatedUser['roleCode'],
+          permissions: owner.role.rolePermissions.map(
+            (rp) => rp.permission.code,
+          ) as AuthenticatedUser['permissions'],
+          fullName: owner.profile.fullName,
+          mobile: '',
+          isPlatformAdmin: false,
+        };
+        await this.runRecurringInvoiceNow(syntheticUser, row.id);
+      } catch {
+        // Individual recurring failures do not halt other tenants
+      }
+    }
+  }
+
+  async generateEinvoice(
+    user: AuthenticatedUser,
+    invoiceId: string,
+    input?: { irn?: string; ackNumber?: string },
+  ) {
+    const invoice = await this.prisma.salesInvoice.findFirst({
+      where: { id: invoiceId, businessId: user.businessId },
+      include: {
+        business: true,
+        dealer: { include: { addresses: { where: { isPrimary: true }, take: 1 } } },
+        items: { include: { product: true } },
+      },
+    });
+    if (!invoice) throw new NotFoundException('Sales invoice not found');
+
+    const sellerGstin = invoice.business.gstin?.trim().toUpperCase() || '';
+    const buyerGstin = invoice.dealer.gstin?.trim().toUpperCase() || '';
+    const nicPayload = {
+      Version: '1.1',
+      TranDtls: { TaxSch: 'GST', SupTyp: buyerGstin ? 'B2B' : 'B2C', RegRev: invoice.isReverseCharge ? 'Y' : 'N' },
+      DocDtls: {
+        Typ: 'INV',
+        No: invoice.invoiceNumber,
+        Dt: new Date(invoice.invoiceDate).toLocaleDateString('en-GB'),
+      },
+      SellerDtls: {
+        Gstin: sellerGstin || 'UNREGISTERED',
+        LglNm: invoice.business.legalName || invoice.business.name,
+        Addr1: invoice.business.address || 'Main Office',
+        Loc: invoice.business.city || 'City',
+        Pin: Number(invoice.business.pinCode || 110001),
+        Stcd: sellerGstin.slice(0, 2) || '07',
+      },
+      BuyerDtls: {
+        Gstin: buyerGstin || 'URP',
+        LglNm: invoice.dealer.shopName || invoice.dealer.name,
+        Pos: buyerGstin.slice(0, 2) || sellerGstin.slice(0, 2) || '07',
+        Addr1: invoice.dealer.addresses?.[0]?.address || invoice.dealer.shopName,
+        Loc: invoice.dealer.addresses?.[0]?.city || 'City',
+        Pin: Number(invoice.dealer.addresses?.[0]?.pinCode || 110001),
+        Stcd: buyerGstin.slice(0, 2) || '07',
+      },
+      ItemList: invoice.items.map((it, idx) => {
+        const taxable = Number((Number(it.totalAmount) - Number(it.taxAmount)).toFixed(2));
+        const gstRt = Number(it.product.taxPercent);
+        return {
+          SlNo: String(idx + 1),
+          PrdDesc: it.product.name,
+          IsServc: 'N',
+          HsnCd: it.product.hsnCode || '3304',
+          Qty: it.quantity,
+          Unit: 'PCS',
+          UnitPrice: Number(it.unitPrice),
+          TotAmt: Number((Number(it.unitPrice) * it.quantity).toFixed(2)),
+          Discount: Number(it.discountAmount),
+          AssAmt: taxable,
+          GstRt: gstRt,
+          CgstAmt: Number((Number(it.taxAmount) / 2).toFixed(2)),
+          SgstAmt: Number((Number(it.taxAmount) / 2).toFixed(2)),
+          TotItemVal: Number(it.totalAmount),
+        };
+      }),
+      ValDtls: {
+        AssVal: Number((Number(invoice.subtotal) - Number(invoice.discountAmount)).toFixed(2)),
+        CgstVal: Number((Number(invoice.taxAmount) / 2).toFixed(2)),
+        SgstVal: Number((Number(invoice.taxAmount) / 2).toFixed(2)),
+        TotInvVal: Number(invoice.totalAmount),
+      },
+    };
+
+    const cleanIrn = input?.irn?.trim() || null;
+    const cleanAck = input?.ackNumber?.trim() || null;
+    let updatedInvoice = invoice;
+    if (cleanIrn) {
+      const qrData = JSON.stringify({
+        SellerGstin: sellerGstin,
+        BuyerGstin: buyerGstin || 'URP',
+        DocNo: invoice.invoiceNumber,
+        DocDt: nicPayload.DocDtls.Dt,
+        TotInvVal: nicPayload.ValDtls.TotInvVal,
+        Irn: cleanIrn,
+      });
+      updatedInvoice = await this.prisma.salesInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          irn: cleanIrn,
+          ackNumber: cleanAck,
+          ackDate: new Date(),
+          signedQrCode: qrData,
+        },
+        include: {
+          business: true,
+          dealer: { include: { addresses: { where: { isPrimary: true }, take: 1 } } },
+          items: { include: { product: true } },
+        },
+      });
+    }
+
+    return {
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      configuredGsp: invoice.business.gstPortalGspProvider || null,
+      irn: updatedInvoice.irn,
+      ackNumber: updatedInvoice.ackNumber,
+      signedQrCode: updatedInvoice.signedQrCode,
+      nicPayload,
+      readyForPortalUpload: Boolean(sellerGstin.length === 15),
+    };
+  }
+
+  async updateEwayBill(
+    user: AuthenticatedUser,
+    invoiceId: string,
+    input: { ewayBillNumber: string; ewayBillDate?: string },
+  ) {
+    const inv = await this.prisma.salesInvoice.findFirst({
+      where: { id: invoiceId, businessId: user.businessId },
+    });
+    if (!inv) throw new NotFoundException('Sales invoice not found');
+    return this.prisma.salesInvoice.update({
+      where: { id: inv.id },
+      data: {
+        ewayBillNumber: input.ewayBillNumber.trim(),
+        ewayBillDate: input.ewayBillDate ? new Date(input.ewayBillDate) : new Date(),
+      },
+      select: { id: true, invoiceNumber: true, ewayBillNumber: true, ewayBillDate: true },
+    });
   }
 }

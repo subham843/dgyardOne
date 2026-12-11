@@ -92,3 +92,24 @@ export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
 
 export const SYNC_STATES = ['SYNCED', 'PENDING_SYNC', 'FAILED_SYNC'] as const;
 export type SyncState = (typeof SYNC_STATES)[number];
+
+export const GST_SCHEMES = ['REGULAR', 'COMPOSITION', 'UNREGISTERED'] as const;
+export type GstScheme = (typeof GST_SCHEMES)[number];
+
+export const CREDIT_LIMIT_MODES = ['WARN', 'BLOCK'] as const;
+export type CreditLimitMode = (typeof CREDIT_LIMIT_MODES)[number];
+
+export const RECURRING_FREQUENCIES = ['WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY'] as const;
+export type RecurringFrequency = (typeof RECURRING_FREQUENCIES)[number];
+
+export const KHATA_ENTRY_TYPES = ['GAVE', 'GOT'] as const;
+export type KhataEntryType = (typeof KHATA_ENTRY_TYPES)[number];
+
+export const SUPPORTED_CURRENCIES = [
+  { code: 'INR', symbol: '₹', label: 'INR (₹) Indian Rupee' },
+  { code: 'USD', symbol: '$', label: 'USD ($) US Dollar' },
+  { code: 'AED', symbol: 'د.إ', label: 'AED UAE Dirham' },
+  { code: 'EUR', symbol: '€', label: 'EUR (€) Euro' },
+  { code: 'GBP', symbol: '£', label: 'GBP (£) British Pound' },
+  { code: 'SGD', symbol: 'S$', label: 'SGD (S$) Singapore Dollar' },
+] as const;

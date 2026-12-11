@@ -496,6 +496,11 @@ export class PurchasesService {
       receiveStockNow?: boolean;
       supplierInvoiceNumber: string;
       purchaseDate: string;
+      dueDate?: string;
+      isReverseCharge?: boolean;
+      costCentreId?: string;
+      currencyCode?: string;
+      exchangeRate?: number;
       items: Array<{
         productId: string;
         batchNumber?: string;
@@ -507,14 +512,20 @@ export class PurchasesService {
         taxPercent?: number;
         serialNumbers?: string;
         variantLabel?: string;
+        useAlternateUnit?: boolean;
       }>;
     },
   ) {
-    const [business, supplier] = await Promise.all([
+    const [business, supplier, products] = await Promise.all([
       this.prisma.business.findUnique({ where: { id: businessId } }),
       this.prisma.supplier.findFirst({ where: { id: input.supplierId, businessId } }),
+      this.prisma.product.findMany({
+        where: { id: { in: [...new Set(input.items.map((i) => i.productId))] }, businessId },
+        select: { id: true, secondaryUnitName: true, unitConversionRate: true },
+      }),
     ]);
     if (!supplier) throw new NotFoundException('Supplier not found');
+    const prodConvMap = new Map(products.map((p) => [p.id, p]));
 
     const branchId = await this.resolveBranchId(businessId, input.branchId ?? defaultBranchId);
 
@@ -540,20 +551,37 @@ export class PurchasesService {
       const resolvedExp =
         business?.enableExpiryDate && it.expiryDate ? new Date(it.expiryDate) : null;
 
+      const convProd = prodConvMap.get(it.productId);
+      const convFactor =
+        it.useAlternateUnit && convProd?.secondaryUnitName && Number(convProd.unitConversionRate) > 1
+          ? Math.max(1, Math.round(Number(convProd.unitConversionRate)))
+          : 1;
+      const baseQty = it.quantity * convFactor;
+
       const calc = calculateLineTotals({
         quantity: it.quantity,
         unitPrice: it.purchaseRate,
         discountPercent: it.discountPercent ?? 0,
         taxPercent: it.taxPercent ?? 0,
-        isGstApplicable: true,
+        isGstApplicable: !input.isReverseCharge,
       });
       subtotal += calc.grossAmount;
       discountAmount += calc.discountAmount;
       taxAmount += calc.taxAmount;
       totalAmount += calc.netAmount;
 
+      const baseUnitCost =
+        convFactor > 1 ? Number((calc.grossAmount / baseQty).toFixed(2)) : it.purchaseRate;
+      const uomNote =
+        convFactor > 1 && convProd?.secondaryUnitName
+          ? `${it.quantity} ${convProd.secondaryUnitName} (×${convFactor})`
+          : null;
+      const variantLabel = [it.variantLabel?.trim(), uomNote].filter(Boolean).join(' • ') || null;
+
       return {
         ...it,
+        quantity: baseQty,
+        purchaseRate: baseUnitCost,
         resolvedBatch,
         resolvedMfg,
         resolvedExp,
@@ -561,13 +589,13 @@ export class PurchasesService {
           productId: it.productId,
           batchNumber: resolvedBatch,
           expiryDate: resolvedExp,
-          quantity: it.quantity,
-          purchaseRate: it.purchaseRate,
+          quantity: baseQty,
+          purchaseRate: baseUnitCost,
           discountAmount: calc.discountAmount,
           taxAmount: calc.taxAmount,
           totalAmount: calc.netAmount,
           serialNumbers: it.serialNumbers?.trim() || null,
-          variantLabel: it.variantLabel?.trim() || null,
+          variantLabel,
         },
       };
     });
@@ -646,9 +674,19 @@ export class PurchasesService {
           branchId,
           supplierId: supplier.id,
           goodsReceiptId: linkedGrnId,
+          costCentreId: input.costCentreId ?? null,
           billNumber,
           supplierInvoiceNumber: input.supplierInvoiceNumber.trim(),
           purchaseDate,
+          dueDate: input.dueDate
+            ? new Date(input.dueDate)
+            : new Date(purchaseDate.getTime() + (business?.defaultDueDays ?? 30) * 86400_000),
+          isReverseCharge: Boolean(input.isReverseCharge),
+          rcmTaxAmount: input.isReverseCharge
+            ? Number((((subtotal - discountAmount) * 18) / 100).toFixed(2))
+            : 0,
+          currencyCode: (input.currencyCode || business?.baseCurrency || 'INR').toUpperCase(),
+          exchangeRate: input.exchangeRate && input.exchangeRate > 0 ? input.exchangeRate : 1,
           subtotal,
           discountAmount,
           taxAmount,

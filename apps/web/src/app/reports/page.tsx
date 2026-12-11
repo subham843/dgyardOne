@@ -5,9 +5,20 @@ import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { downloadCaAuditWorkbook, type CaAuditPackPayload } from '@/lib/ca-audit-export';
 import { downloadCsv } from '@/lib/export-utils';
+import { triggerCleanPrint } from '@/lib/invoice-print';
 
-type ReportTab = 'sales' | 'gst' | 'inventory' | 'orders' | 'collections' | 'staff';
+type ReportTab =
+  | 'sales'
+  | 'gst'
+  | 'gstr3b'
+  | 'gstr2b'
+  | 'margins'
+  | 'inventory'
+  | 'orders'
+  | 'collections'
+  | 'staff';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const monthStartStr = () => {
@@ -27,7 +38,12 @@ export default function ReportsPage() {
         ]
       : []),
     ...(perms.includes(PERMISSIONS.REPORTS_FINANCIAL)
-      ? [{ key: 'gst' as const, label: 'GST Summary' }]
+      ? [
+          { key: 'gst' as const, label: 'GST Summary' },
+          { key: 'gstr3b' as const, label: 'GSTR-3B / CMP-08' },
+          { key: 'gstr2b' as const, label: 'GSTR-2B Reconcile' },
+          { key: 'margins' as const, label: 'Margins & Valuation' },
+        ]
       : []),
     ...(perms.includes(PERMISSIONS.REPORTS_INVENTORY)
       ? [{ key: 'inventory' as const, label: 'Stock & Expiry' }]
@@ -48,6 +64,90 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloadingJson, setDownloadingJson] = useState(false);
+  const [caBusy, setCaBusy] = useState(false);
+  const [gstr2bInput, setGstr2bInput] = useState('');
+  const [gstr2bResult, setGstr2bResult] = useState<any>(null);
+  const [gstr2bBusy, setGstr2bBusy] = useState(false);
+
+  async function handleDownloadCaAuditPack() {
+    setCaBusy(true);
+    setError(null);
+    try {
+      const qs = new URLSearchParams();
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      const pack = await apiFetch<CaAuditPackPayload>(
+        `/reports/ca-audit-pack${qs.toString() ? `?${qs.toString()}` : ''}`,
+      );
+      downloadCaAuditWorkbook(pack);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate CA Audit Pack');
+    } finally {
+      setCaBusy(false);
+    }
+  }
+
+  async function handleRunGstr2bReconcile() {
+    setGstr2bBusy(true);
+    setError(null);
+    try {
+      const raw = gstr2bInput.trim();
+      if (!raw) throw new Error('Paste GSTR-2B JSON or CSV lines (GSTIN, InvoiceNo, Taxable, Tax)');
+      let rows: Array<{
+        gstin: string;
+        invoiceNumber: string;
+        taxableAmount: number;
+        taxAmount: number;
+      }> = [];
+      if (raw.startsWith('{') || raw.startsWith('[')) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          rows = parsed.map((r: any) => ({
+            gstin: String(r.gstin || r.ctin || ''),
+            invoiceNumber: String(r.invoiceNumber || r.inum || ''),
+            taxableAmount: Number(r.taxableAmount ?? r.txval ?? 0),
+            taxAmount: Number(r.taxAmount ?? r.tax ?? 0),
+          }));
+        } else if (parsed?.data?.docdata?.b2b) {
+          for (const sup of parsed.data.docdata.b2b) {
+            for (const inv of sup.inv || []) {
+              rows.push({
+                gstin: String(sup.ctin || ''),
+                invoiceNumber: String(inv.inum || ''),
+                taxableAmount: Number(inv.txval ?? 0),
+                taxAmount: Number((inv.igst ?? 0) + (inv.cgst ?? 0) + (inv.sgst ?? 0)),
+              });
+            }
+          }
+        }
+      } else {
+        rows = raw
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .filter((l) => !/^gstin/i.test(l))
+          .map((line) => {
+            const parts = line.split(',').map((p) => p.trim());
+            return {
+              gstin: parts[0] || '',
+              invoiceNumber: parts[1] || '',
+              taxableAmount: Number(parts[2] || 0),
+              taxAmount: Number(parts[3] || 0),
+            };
+          });
+      }
+      if (rows.length === 0) throw new Error('No valid supplier invoice rows parsed');
+      const res = await apiFetch('/reports/gst/gstr2b-reconcile', {
+        method: 'POST',
+        body: JSON.stringify({ from: from || undefined, to: to || undefined, rows }),
+      });
+      setGstr2bResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reconcile GSTR-2B');
+    } finally {
+      setGstr2bBusy(false);
+    }
+  }
 
   async function downloadGstComplianceJson(mode: 'gstr1' | 'eway') {
     setDownloadingJson(true);
@@ -92,16 +192,25 @@ export default function ReportsPage() {
   }
 
   const loadReport = useCallback(async () => {
+    if (tab === 'gstr2b') {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const qs = new URLSearchParams();
       if (from) qs.set('from', from);
       if (to) qs.set('to', to);
+      const qStr = qs.toString() ? `?${qs.toString()}` : '';
       const url =
         tab === 'inventory'
           ? '/reports/inventory'
-          : `/reports/${tab}${qs.toString() ? `?${qs.toString()}` : ''}`;
+          : tab === 'gstr3b'
+            ? `/reports/gst/gstr3b${qStr}`
+            : tab === 'margins'
+              ? `/reports/profit-margins${qStr}`
+              : `/reports/${tab}${qStr}`;
       const res = await apiFetch(url);
       setPayload(res);
     } catch (err) {
@@ -273,9 +382,19 @@ export default function ReportsPage() {
           >
             Download Excel (CSV)
           </button>
+          {perms.includes(PERMISSIONS.REPORTS_FINANCIAL) && (
+            <button
+              type="button"
+              disabled={caBusy}
+              onClick={() => void handleDownloadCaAuditPack()}
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {caBusy ? 'Exporting...' : 'CA Audit Pack (.xls)'}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => triggerCleanPrint()}
             className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
           >
             Print / PDF
@@ -453,6 +572,193 @@ export default function ReportsPage() {
             `₹${s.collectedAmount.toFixed(2)}`,
           ])}
         />
+      )}
+
+      {!loading && payload && tab === 'gstr3b' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-4">
+            <div>
+              <div className="text-xs font-bold text-indigo-950">
+                GSTR-3B Monthly Return Summary • Scheme: {payload.gstScheme || 'REGULAR'}
+              </div>
+              <div className="text-[11px] text-indigo-700">
+                GSTIN: {payload.gstin || 'Unregistered'} • Reverse Charge (RCM) &amp; Composition CMP-08 included
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `GSTR-3B-${from || 'all'}-to-${to || 'today'}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              Download GSTR-3B JSON
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Kpi label="Outward Taxable (3.1)" value={`₹${(payload.table3_1?.outwardTaxableSupplies ?? 0).toFixed(2)}`} />
+            <Kpi label="Outward Output GST" value={`₹${(payload.table3_1?.outwardTaxTotal ?? 0).toFixed(2)}`} />
+            <Kpi label="Eligible ITC (Table 4)" value={`₹${(payload.table4_itc?.netEligibleItc ?? 0).toFixed(2)}`} />
+            <Kpi label="Net Cash GST Payable" value={`₹${(payload.taxPayable?.netCashGstPayable ?? 0).toFixed(2)}`} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SimpleTable
+              headers={['GSTR-3B Section', 'Taxable / Base', 'CGST', 'SGST / Total']}
+              rows={[
+                [
+                  '3.1(a) Outward Taxable Supplies',
+                  `₹${(payload.table3_1?.outwardTaxableSupplies ?? 0).toFixed(2)}`,
+                  `₹${(payload.table3_1?.outwardCgst ?? 0).toFixed(2)}`,
+                  `₹${(payload.table3_1?.outwardSgst ?? 0).toFixed(2)}`,
+                ],
+                [
+                  '3.1(c) Exempt / Nil-Rated',
+                  `₹${(payload.table3_1?.exemptZeroRatedSupplies ?? 0).toFixed(2)}`,
+                  '₹0.00',
+                  '₹0.00',
+                ],
+                [
+                  '3.1(d) Inward Reverse Charge (RCM)',
+                  '-',
+                  '-',
+                  `₹${(payload.table3_1?.inwardRcmLiability ?? 0).toFixed(2)}`,
+                ],
+              ]}
+            />
+            <SimpleTable
+              headers={['ITC / Composition Breakdown', 'Amount (₹)']}
+              rows={[
+                ['Purchase Bills Input Tax', `₹${(payload.table4_itc?.purchaseInputTax ?? 0).toFixed(2)}`],
+                ['Expense Bills Input Tax', `₹${(payload.table4_itc?.expenseInputTax ?? 0).toFixed(2)}`],
+                ['Less: Purchase Return Reversal', `-₹${(payload.table4_itc?.itcReversedReturns ?? 0).toFixed(2)}`],
+                ['ITC Balance Carry Forward', `₹${(payload.taxPayable?.itcCarryForward ?? 0).toFixed(2)}`],
+                [
+                  `Composition Tax (${payload.compositionRatePercent ?? 1}% CMP-08)`,
+                  `₹${(payload.taxPayable?.compositionTaxPayable ?? 0).toFixed(2)}`,
+                ],
+              ]}
+            />
+          </div>
+        </div>
+      )}
+
+      {tab === 'gstr2b' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">GSTR-2B vs Purchase Books Reconciliation</h3>
+                <p className="text-xs text-slate-500">
+                  Paste GST Portal GSTR-2B JSON or CSV lines (<code>GSTIN, InvoiceNumber, TaxableAmount, TaxAmount</code>) or upload a <code>.json</code> file.
+                </p>
+              </div>
+              <label className="cursor-pointer rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+                Upload GSTR-2B JSON / CSV
+                <input
+                  type="file"
+                  accept=".json,.csv,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => setGstr2bInput(String(reader.result || ''));
+                    reader.readAsText(file);
+                  }}
+                />
+              </label>
+            </div>
+            <textarea
+              rows={5}
+              value={gstr2bInput}
+              onChange={(e) => setGstr2bInput(e.target.value)}
+              placeholder={`27AABCU9603R1ZM, INV-2026-01, 10000, 1800\n27AADCB2230M1Z2, PB-55, 5000, 900`}
+              className="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs"
+            />
+            <button
+              type="button"
+              disabled={gstr2bBusy}
+              onClick={() => void handleRunGstr2bReconcile()}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {gstr2bBusy ? 'Matching...' : 'Run GSTR-2B Auto Match'}
+            </button>
+          </div>
+
+          {gstr2bResult && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Kpi label="Matched Invoices" value={String(gstr2bResult.summary?.matched ?? 0)} />
+                <Kpi label="Amount Mismatch" value={String(gstr2bResult.summary?.mismatched ?? 0)} />
+                <Kpi label="Missing in Books" value={String(gstr2bResult.summary?.missingInBooks ?? 0)} />
+                <Kpi label="Missing in 2B (Risk)" value={String(gstr2bResult.summary?.missingIn2B ?? 0)} />
+              </div>
+              <SimpleTable
+                headers={['Match Status', 'Supplier', 'GSTIN', 'Invoice #', '2B Tax', 'Books Tax', 'Diff']}
+                rows={(gstr2bResult.rows ?? []).map((r: any) => [
+                  r.status,
+                  r.supplierName,
+                  r.gstin,
+                  r.invoiceNumber,
+                  `₹${Number(r.portalTax).toFixed(2)}`,
+                  `₹${Number(r.bookTax).toFixed(2)}`,
+                  `₹${Number(r.diffTax).toFixed(2)}`,
+                ])}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {!loading && payload && tab === 'margins' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <Kpi label="Net Revenue" value={`₹${(payload.summary?.totalRevenue ?? 0).toFixed(2)}`} />
+            <Kpi label="Purchase COGS" value={`₹${(payload.summary?.totalCost ?? 0).toFixed(2)}`} />
+            <Kpi label="Gross Profit" value={`₹${(payload.summary?.totalGrossProfit ?? 0).toFixed(2)}`} />
+            <Kpi label="Overall Margin %" value={`${payload.summary?.overallMarginPct ?? 0}%`} />
+            <Kpi label="FIFO Stock Value" value={`₹${(payload.summary?.totalStockCostValue ?? 0).toFixed(2)}`} />
+          </div>
+          <SimpleTable
+            headers={['Product', 'SKU', 'Sold Qty', 'Net Revenue', 'Est. Cost', 'Gross Profit', 'Margin %']}
+            rows={(payload.itemMargins ?? []).map((it: any) => [
+              it.name,
+              it.sku,
+              String(it.qtySold),
+              `₹${it.revenue.toFixed(2)}`,
+              `₹${it.cost.toFixed(2)}`,
+              `₹${it.profit.toFixed(2)}`,
+              `${it.marginPct}%`,
+            ])}
+          />
+          <SimpleTable
+            headers={['Party / Customer', 'Invoices', 'Net Revenue', 'Est. Cost', 'Gross Profit', 'Margin %']}
+            rows={(payload.partyMargins ?? []).map((p: any) => [
+              p.shopName,
+              String(p.invoices),
+              `₹${p.revenue.toFixed(2)}`,
+              `₹${p.cost.toFixed(2)}`,
+              `₹${p.profit.toFixed(2)}`,
+              `${p.marginPct}%`,
+            ])}
+          />
+          <SimpleTable
+            headers={['Stock Valuation (FIFO Batch Cost)', 'SKU', 'On Hand', 'Cost Value', 'Retail Value']}
+            rows={(payload.stockValuation ?? []).map((s: any) => [
+              s.name,
+              s.sku,
+              String(s.currentStock),
+              `₹${s.costValuation.toFixed(2)}`,
+              `₹${s.retailValuation.toFixed(2)}`,
+            ])}
+          />
+        </div>
       )}
     </ErpShell>
   );

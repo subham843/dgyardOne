@@ -9,6 +9,7 @@ import { ErpShell } from '@/components/erp-shell';
 import { apiFetch, readInstantCache } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
+import { triggerCleanPrint } from '@/lib/invoice-print';
 import {
   runBulkDeleteRequest,
   toggleSelectAllIds,
@@ -131,6 +132,11 @@ export default function ProductsPage() {
   const [pSaltComposition, setPSaltComposition] = useState('');
   const [barcodePrintProduct, setBarcodePrintProduct] = useState<Product | null>(null);
   const [barcodePrintCount, setBarcodePrintCount] = useState('4');
+  const [barcodeLayout, setBarcodeLayout] = useState<
+    'A4_24' | 'A4_40' | 'A4_65' | 'THERMAL_50x25' | 'THERMAL_38x25'
+  >('A4_24');
+  const [barcodeShowCompany, setBarcodeShowCompany] = useState(true);
+  const [barcodeShowMrp, setBarcodeShowMrp] = useState(true);
 
   // Masters quick-add & inline edit state
   const [companyName, setCompanyName] = useState('');
@@ -1805,56 +1811,104 @@ export default function ProductsPage() {
       )}
 
       {barcodePrintProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 print:static print:bg-white print:p-0">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl print:border-0 print:shadow-none">
-            <div className="mb-4 flex items-center justify-between print:hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 print:static print:block print:bg-white print:p-0">
+          <style>{`
+            @page {
+              size: ${barcodeLayout === 'THERMAL_50x25' ? '50mm 25mm' : barcodeLayout === 'THERMAL_38x25' ? '38mm 25mm' : 'A4 portrait'};
+              margin: 0;
+            }
+          `}</style>
+          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl print:max-h-none print:max-w-none print:overflow-visible print:border-0 print:p-2 print:shadow-none">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Thermal Barcode Labels — {barcodePrintProduct.name}
+                  Barcode Label Designer — {barcodePrintProduct.name}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Print offline barcode stickers directly from your thermal or laser printer.
+                  Print offline Code128 stickers on Thermal rolls (50×25 / 38×25mm) or A4 sticker sheets (24 / 40 / 65).
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="text-xs font-medium text-slate-600">Labels:</label>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={barcodeLayout}
+                  onChange={(e) => setBarcodeLayout(e.target.value as typeof barcodeLayout)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+                >
+                  <option value="A4_24">A4 Sheet (24 Labels • 3 cols)</option>
+                  <option value="A4_40">A4 Sheet (40 Labels • 4 cols)</option>
+                  <option value="A4_65">A4 Sheet (65 Labels • 5 cols)</option>
+                  <option value="THERMAL_50x25">Thermal Roll 50×25 mm</option>
+                  <option value="THERMAL_38x25">Thermal Roll 38×25 mm</option>
+                </select>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={barcodeShowCompany}
+                    onChange={(e) => setBarcodeShowCompany(e.target.checked)}
+                  />
+                  <span>Company</span>
+                </label>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={barcodeShowMrp}
+                    onChange={(e) => setBarcodeShowMrp(e.target.checked)}
+                  />
+                  <span>MRP/Rate</span>
+                </label>
+                <label className="font-medium text-slate-600">Qty:</label>
                 <input
                   type="number"
                   min={1}
-                  max={40}
+                  max={65}
                   value={barcodePrintCount}
                   onChange={(e) => setBarcodePrintCount(e.target.value)}
-                  className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  className="w-16 rounded-lg border border-slate-300 px-2 py-1"
                 />
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  onClick={() => triggerCleanPrint()}
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800"
                 >
-                  Print Labels
+                  Print Stickers
                 </button>
                 <button
                   type="button"
                   onClick={() => setBarcodePrintProduct(null)}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700"
                 >
                   Close
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 print:grid-cols-3">
+            <div
+              className={`grid gap-2 ${
+                barcodeLayout.startsWith('THERMAL')
+                  ? 'grid-cols-1 max-w-[210px] mx-auto print:max-w-none print:gap-0'
+                  : barcodeLayout === 'A4_65'
+                    ? 'grid-cols-2 sm:grid-cols-5 print:grid-cols-5'
+                    : barcodeLayout === 'A4_40'
+                      ? 'grid-cols-2 sm:grid-cols-4 print:grid-cols-4'
+                      : 'grid-cols-2 sm:grid-cols-3 print:grid-cols-3'
+              }`}
+            >
               {Array.from({
-                length: Math.min(40, Math.max(1, Number(barcodePrintCount) || 4)),
+                length: Math.min(65, Math.max(1, Number(barcodePrintCount) || 4)),
               }).map((_, i) => (
                 <div
                   key={i}
-                  className="flex flex-col items-center justify-between rounded-lg border border-dashed border-slate-300 p-2 text-center"
+                  className="flex flex-col items-center justify-between rounded-lg border border-dashed border-slate-300 p-2 text-center break-inside-avoid print:border-slate-400"
                 >
+                  {barcodeShowCompany && (
+                    <div className="text-[9px] font-bold uppercase tracking-wider text-slate-600 line-clamp-1">
+                      {user?.business.name || 'D.G.Yard One'}
+                    </div>
+                  )}
                   <div className="text-[11px] font-bold text-slate-900 line-clamp-1">
                     {barcodePrintProduct.name}
                   </div>
                   {(barcodePrintProduct.variantSize || barcodePrintProduct.variantColor) && (
-                    <div className="text-[10px] text-slate-600">
+                    <div className="text-[9px] text-slate-600">
                       {[barcodePrintProduct.variantSize, barcodePrintProduct.variantColor]
                         .filter(Boolean)
                         .join(' / ')}
@@ -1862,12 +1916,14 @@ export default function ProductsPage() {
                   )}
                   <BarcodeSvg
                     value={barcodePrintProduct.barcode || barcodePrintProduct.sku}
-                    height={36}
+                    height={barcodeLayout === 'A4_65' ? 28 : 36}
                   />
-                  <div className="mt-1 flex w-full justify-between text-[10px] font-semibold text-slate-800">
-                    <span>MRP ₹{barcodePrintProduct.mrp}</span>
-                    <span>Sale ₹{barcodePrintProduct.sellingPrice}</span>
-                  </div>
+                  {barcodeShowMrp && (
+                    <div className="mt-1 flex w-full justify-between text-[10px] font-semibold text-slate-800">
+                      <span>MRP ₹{barcodePrintProduct.mrp}</span>
+                      <span>Sale ₹{barcodePrintProduct.sellingPrice}</span>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

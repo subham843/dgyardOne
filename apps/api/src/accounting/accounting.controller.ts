@@ -66,6 +66,32 @@ const closeFiscalYearSchema = z.object({
   resetVoucherNumbers: z.boolean().optional(),
 });
 
+const contraVoucherSchema = z.object({
+  entryDate: z.string().min(8),
+  fromAccount: z.enum(['CASH', 'BANK']),
+  toAccount: z.enum(['CASH', 'BANK']),
+  amount: z.number().positive(),
+  narration: z.string().max(300).optional(),
+  costCentreId: z.string().uuid().optional(),
+});
+
+const partyNoteSchema = z.object({
+  noteType: z.enum(['DEBIT_NOTE', 'CREDIT_NOTE']),
+  partyType: z.enum(['DEALER', 'SUPPLIER']),
+  partyId: z.string().uuid(),
+  entryDate: z.string().min(8),
+  taxableAmount: z.number().positive(),
+  taxAmount: z.number().min(0).optional(),
+  narration: z.string().min(2).max(300),
+  costCentreId: z.string().uuid().optional(),
+});
+
+const createCostCentreSchema = z.object({
+  code: z.string().min(2).max(20),
+  name: z.string().min(2).max(100),
+  description: z.string().max(250).optional(),
+});
+
 @Controller('accounting')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AccountingController {
@@ -240,5 +266,70 @@ export class AccountingController {
     body: z.infer<typeof closeFiscalYearSchema>,
   ) {
     return this.accountingService.closeFiscalYear(user, body);
+  }
+
+  @Get('day-book')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_VIEW)
+  getDayBook(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('voucherType') voucherType?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.accountingService.getDayBook(user.businessId, { from, to, voucherType, search });
+  }
+
+  @Get('ageing')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_VIEW)
+  getAgeing(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('type') type?: 'RECEIVABLE' | 'PAYABLE' | 'ALL',
+    @Query('asOf') asOf?: string,
+  ) {
+    return this.accountingService.getAgeingReport(user.businessId, { type, asOf });
+  }
+
+  @Post('vouchers/contra')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_MANAGE)
+  createContra(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(contraVoucherSchema)) body: z.infer<typeof contraVoucherSchema>,
+  ) {
+    return this.accountingService.createContraVoucher(user, body);
+  }
+
+  @Post('vouchers/party-note')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_MANAGE)
+  createPartyNote(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(partyNoteSchema)) body: z.infer<typeof partyNoteSchema>,
+  ) {
+    return this.accountingService.createPartyNoteVoucher(user, body);
+  }
+
+  @Get('cost-centres')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_VIEW)
+  listCostCentres(@CurrentUser() user: AuthenticatedUser) {
+    return this.accountingService.listCostCentres(user.businessId);
+  }
+
+  @Post('cost-centres')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_MANAGE)
+  createCostCentre(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createCostCentreSchema)) body: z.infer<typeof createCostCentreSchema>,
+  ) {
+    return this.accountingService.createCostCentre(user, body);
+  }
+
+  @Get('cost-centres/pnl')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_VIEW)
+  getCostCentrePnl(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.accountingService.getCostCentrePnl(user.businessId, from, to);
   }
 }

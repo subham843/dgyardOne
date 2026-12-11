@@ -1,10 +1,30 @@
-import { Controller, ForbiddenException, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { z } from 'zod';
 import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ReportsService } from './reports.service';
+
+const gstr2bReconcileSchema = z.object({
+  from: z.string().optional(),
+  to: z.string().optional(),
+  rows: z
+    .array(
+      z.object({
+        gstin: z.string().min(5).max(20),
+        invoiceNumber: z.string().min(1).max(80),
+        invoiceDate: z.string().optional(),
+        taxableAmount: z.number().nonnegative(),
+        taxAmount: z.number().nonnegative(),
+        totalAmount: z.number().nonnegative().optional(),
+      }),
+    )
+    .min(1)
+    .max(2000),
+});
 
 @Controller('reports')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -82,5 +102,45 @@ export class ReportsController {
     @Query('to') to?: string,
   ) {
     return this.reportsService.getGstr1Export(user.businessId, from, to);
+  }
+
+  @Get('gst/gstr3b')
+  @RequirePermissions(PERMISSIONS.REPORTS_FINANCIAL)
+  gstr3bSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.reportsService.getGstr3bSummary(user.businessId, from, to);
+  }
+
+  @Post('gst/gstr2b-reconcile')
+  @RequirePermissions(PERMISSIONS.REPORTS_FINANCIAL)
+  gstr2bReconcile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(gstr2bReconcileSchema))
+    body: z.infer<typeof gstr2bReconcileSchema>,
+  ) {
+    return this.reportsService.reconcileGstr2b(user.businessId, body);
+  }
+
+  @Get('profit-margins')
+  @RequirePermissions(PERMISSIONS.REPORTS_FINANCIAL)
+  profitMargins(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.reportsService.getProfitMarginAndValuation(user.businessId, from, to);
+  }
+
+  @Get('ca-audit-pack')
+  @RequirePermissions(PERMISSIONS.REPORTS_FINANCIAL)
+  caAuditPack(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.reportsService.getCaAuditPack(user.businessId, from, to);
   }
 }

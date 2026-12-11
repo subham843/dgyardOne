@@ -585,4 +585,418 @@ export class ReportsService {
       ewayEligible,
     };
   }
+
+  async getGstr3bSummary(businessId: string, from?: string, to?: string) {
+    const range = this.dateRange(from, to);
+    const [business, salesInvoices, salesReturns, purchaseBills, purchaseReturns, expenses] =
+      await Promise.all([
+        this.prisma.business.findUnique({
+          where: { id: businessId },
+          select: { gstin: true, name: true, legalName: true, gstScheme: true, compositionRatePercent: true },
+        }),
+        this.prisma.salesInvoice.findMany({
+          where: { businessId, status: { not: 'CANCELLED' }, invoiceDate: range },
+          select: {
+            isGstInvoice: true,
+            isReverseCharge: true,
+            rcmTaxAmount: true,
+            subtotal: true,
+            discountAmount: true,
+            taxAmount: true,
+            totalAmount: true,
+          },
+        }),
+        this.prisma.salesReturn.aggregate({
+          where: { businessId, returnDate: range },
+          _sum: { subtotal: true, taxAmount: true },
+        }),
+        this.prisma.purchaseBill.findMany({
+          where: { businessId, status: { not: 'CANCELLED' }, purchaseDate: range },
+          select: {
+            subtotal: true,
+            discountAmount: true,
+            taxAmount: true,
+            isReverseCharge: true,
+            rcmTaxAmount: true,
+          },
+        }),
+        this.prisma.purchaseReturn.aggregate({
+          where: { businessId, returnDate: range },
+          _sum: { subtotal: true, taxAmount: true },
+        }),
+        this.prisma.expense.findMany({
+          where: { businessId, expenseDate: range },
+          select: { amount: true, taxAmount: true },
+        }),
+      ]);
+
+    let outwardTaxable = 0;
+    let outwardGst = 0;
+    let exemptOrNil = 0;
+    let outwardRcmTax = 0;
+
+    for (const inv of salesInvoices) {
+      const taxable = Math.max(0, Number(inv.subtotal) - Number(inv.discountAmount));
+      if (inv.isGstInvoice) {
+        outwardTaxable += taxable;
+        outwardGst += Number(inv.taxAmount);
+      } else {
+        exemptOrNil += taxable;
+      }
+      if (inv.isReverseCharge) {
+        outwardRcmTax += Number(inv.rcmTaxAmount);
+      }
+    }
+
+    const salesRetTaxable = Number(salesReturns._sum.subtotal ?? 0);
+    const salesRetGst = Number(salesReturns._sum.taxAmount ?? 0);
+    outwardTaxable = Math.max(0, outwardTaxable - salesRetTaxable);
+    outwardGst = Math.max(0, outwardGst - salesRetGst);
+
+    const purchaseItcRaw = purchaseBills.reduce((s, b) => s + Number(b.taxAmount), 0);
+    const purchaseRcmTax = purchaseBills
+      .filter((b) => b.isReverseCharge)
+      .reduce((s, b) => s + Number(b.rcmTaxAmount), 0);
+    const expenseItc = expenses.reduce((s, e) => s + Number(e.taxAmount), 0);
+    const purchaseRetTax = Number(purchaseReturns._sum.taxAmount ?? 0);
+    const netItcAvailable = Math.max(0, purchaseItcRaw + expenseItc - purchaseRetTax);
+
+    const rcmTotalLiability = Number((outwardRcmTax + purchaseRcmTax).toFixed(2));
+    const netPayableRegular = Math.max(0, outwardGst - netItcAvailable) + rcmTotalLiability;
+    const itcCreditCarryForward = Math.max(0, netItcAvailable - outwardGst);
+
+    const compositionTurnover = outwardTaxable + exemptOrNil;
+    const compRate = Number(business?.compositionRatePercent ?? 1);
+    const compositionTaxPayable = Number(((compositionTurnover * compRate) / 100).toFixed(2));
+
+    return {
+      gstin: business?.gstin || '',
+      legalName: business?.legalName || business?.name || '',
+      gstScheme: business?.gstScheme || 'REGULAR',
+      compositionRatePercent: compRate,
+      table3_1: {
+        outwardTaxableSupplies: Number(outwardTaxable.toFixed(2)),
+        outwardTaxTotal: Number(outwardGst.toFixed(2)),
+        outwardCgst: Number((outwardGst / 2).toFixed(2)),
+        outwardSgst: Number((outwardGst / 2).toFixed(2)),
+        exemptZeroRatedSupplies: Number(exemptOrNil.toFixed(2)),
+        inwardRcmLiability: rcmTotalLiability,
+      },
+      table4_itc: {
+        purchaseInputTax: Number(purchaseItcRaw.toFixed(2)),
+        expenseInputTax: Number(expenseItc.toFixed(2)),
+        itcReversedReturns: Number(purchaseRetTax.toFixed(2)),
+        netEligibleItc: Number(netItcAvailable.toFixed(2)),
+        itcCgst: Number((netItcAvailable / 2).toFixed(2)),
+        itcSgst: Number((netItcAvailable / 2).toFixed(2)),
+      },
+      taxPayable: {
+        netCashGstPayable: Number(netPayableRegular.toFixed(2)),
+        itcCarryForward: Number(itcCreditCarryForward.toFixed(2)),
+        compositionTurnover: Number(compositionTurnover.toFixed(2)),
+        compositionTaxPayable,
+      },
+    };
+  }
+
+  async reconcileGstr2b(
+    businessId: string,
+    input: {
+      from?: string;
+      to?: string;
+      rows: Array<{
+        gstin: string;
+        invoiceNumber: string;
+        invoiceDate?: string;
+        taxableAmount: number;
+        taxAmount: number;
+        totalAmount?: number;
+      }>;
+    },
+  ) {
+    const range = this.dateRange(input.from, input.to);
+    const books = await this.prisma.purchaseBill.findMany({
+      where: { businessId, status: { not: 'CANCELLED' }, purchaseDate: range },
+      include: { supplier: { select: { name: true, gstin: true } } },
+    });
+
+    const normalizeInv = (s: string) => s.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const normalizeGstin = (s?: string | null) => (s || '').trim().toUpperCase();
+
+    const matchedBookIds = new Set<string>();
+    const results: Array<{
+      status: 'MATCHED' | 'MISMATCH' | 'MISSING_IN_BOOKS' | 'MISSING_IN_2B';
+      gstin: string;
+      supplierName: string;
+      invoiceNumber: string;
+      portalTaxable: number;
+      portalTax: number;
+      bookTaxable: number;
+      bookTax: number;
+      diffTax: number;
+    }> = [];
+
+    for (const row of input.rows) {
+      const pGstin = normalizeGstin(row.gstin);
+      const pInv = normalizeInv(row.invoiceNumber);
+      const book = books.find(
+        (b) =>
+          !matchedBookIds.has(b.id) &&
+          normalizeInv(b.supplierInvoiceNumber) === pInv &&
+          (!b.supplier.gstin || normalizeGstin(b.supplier.gstin) === pGstin),
+      );
+      if (!book) {
+        results.push({
+          status: 'MISSING_IN_BOOKS',
+          gstin: pGstin,
+          supplierName: 'Unknown (In GSTR-2B Only)',
+          invoiceNumber: row.invoiceNumber,
+          portalTaxable: Number(row.taxableAmount.toFixed(2)),
+          portalTax: Number(row.taxAmount.toFixed(2)),
+          bookTaxable: 0,
+          bookTax: 0,
+          diffTax: Number(row.taxAmount.toFixed(2)),
+        });
+        continue;
+      }
+
+      matchedBookIds.add(book.id);
+      const bookTaxable = Number((Number(book.subtotal) - Number(book.discountAmount)).toFixed(2));
+      const bookTax = Number(book.taxAmount);
+      const diffTax = Number(Math.abs(row.taxAmount - bookTax).toFixed(2));
+      const diffTaxable = Math.abs(row.taxableAmount - bookTaxable);
+      results.push({
+        status: diffTax <= 1 && diffTaxable <= 2 ? 'MATCHED' : 'MISMATCH',
+        gstin: pGstin || normalizeGstin(book.supplier.gstin),
+        supplierName: book.supplier.name,
+        invoiceNumber: row.invoiceNumber,
+        portalTaxable: Number(row.taxableAmount.toFixed(2)),
+        portalTax: Number(row.taxAmount.toFixed(2)),
+        bookTaxable,
+        bookTax,
+        diffTax: Number((row.taxAmount - bookTax).toFixed(2)),
+      });
+    }
+
+    for (const b of books) {
+      if (matchedBookIds.has(b.id)) continue;
+      const bookTaxable = Number((Number(b.subtotal) - Number(b.discountAmount)).toFixed(2));
+      const bookTax = Number(b.taxAmount);
+      results.push({
+        status: 'MISSING_IN_2B',
+        gstin: normalizeGstin(b.supplier.gstin) || 'URP',
+        supplierName: b.supplier.name,
+        invoiceNumber: b.supplierInvoiceNumber,
+        portalTaxable: 0,
+        portalTax: 0,
+        bookTaxable,
+        bookTax,
+        diffTax: Number((-bookTax).toFixed(2)),
+      });
+    }
+
+    return {
+      summary: {
+        matched: results.filter((r) => r.status === 'MATCHED').length,
+        mismatched: results.filter((r) => r.status === 'MISMATCH').length,
+        missingInBooks: results.filter((r) => r.status === 'MISSING_IN_BOOKS').length,
+        missingIn2B: results.filter((r) => r.status === 'MISSING_IN_2B').length,
+      },
+      rows: results,
+    };
+  }
+
+  async getProfitMarginAndValuation(businessId: string, from?: string, to?: string) {
+    const range = this.dateRange(from, to);
+    const [invoices, products, balances] = await Promise.all([
+      this.prisma.salesInvoice.findMany({
+        where: { businessId, status: { not: 'CANCELLED' }, invoiceDate: range },
+        include: {
+          dealer: { select: { id: true, shopName: true, name: true } },
+          items: { include: { product: { select: { id: true, name: true, sku: true, purchasePrice: true } } } },
+        },
+      }),
+      this.prisma.product.findMany({
+        where: { businessId, isActive: true },
+        select: { id: true, name: true, sku: true, purchasePrice: true, sellingPrice: true },
+      }),
+      this.prisma.inventoryBalance.findMany({
+        where: { businessId, quantity: { gt: 0 } },
+        include: { batch: { select: { purchaseCost: true } }, product: { select: { purchasePrice: true, sellingPrice: true } } },
+      }),
+    ]);
+
+    const itemMap = new Map<
+      string,
+      { productId: string; name: string; sku: string; qtySold: number; revenue: number; cost: number }
+    >();
+    const partyMap = new Map<
+      string,
+      { dealerId: string; shopName: string; invoices: number; revenue: number; cost: number }
+    >();
+
+    for (const inv of invoices) {
+      let invRev = 0;
+      let invCost = 0;
+      for (const it of inv.items) {
+        const netLine = Math.max(0, Number(it.totalAmount) - Number(it.taxAmount));
+        const estUnitCost = Number(it.product.purchasePrice);
+        const lineCost = Number((estUnitCost * (it.quantity + it.freeQuantity)).toFixed(2));
+        invRev += netLine;
+        invCost += lineCost;
+
+        const prev = itemMap.get(it.productId) ?? {
+          productId: it.productId,
+          name: it.product.name,
+          sku: it.product.sku,
+          qtySold: 0,
+          revenue: 0,
+          cost: 0,
+        };
+        prev.qtySold += it.quantity + it.freeQuantity;
+        prev.revenue = Number((prev.revenue + netLine).toFixed(2));
+        prev.cost = Number((prev.cost + lineCost).toFixed(2));
+        itemMap.set(it.productId, prev);
+      }
+
+      const prevP = partyMap.get(inv.dealerId) ?? {
+        dealerId: inv.dealerId,
+        shopName: inv.dealer.shopName || inv.dealer.name,
+        invoices: 0,
+        revenue: 0,
+        cost: 0,
+      };
+      prevP.invoices += 1;
+      prevP.revenue = Number((prevP.revenue + invRev).toFixed(2));
+      prevP.cost = Number((prevP.cost + invCost).toFixed(2));
+      partyMap.set(inv.dealerId, prevP);
+    }
+
+    const stockQtyMap = new Map<string, { qty: number; fifoValue: number }>();
+    for (const b of balances) {
+      const unitCost =
+        Number(b.batch.purchaseCost) > 0
+          ? Number(b.batch.purchaseCost)
+          : Number(b.product.purchasePrice);
+      const prev = stockQtyMap.get(b.productId) ?? { qty: 0, fifoValue: 0 };
+      prev.qty += b.quantity;
+      prev.fifoValue = Number((prev.fifoValue + b.quantity * unitCost).toFixed(2));
+      stockQtyMap.set(b.productId, prev);
+    }
+
+    const stockValuation = products
+      .map((p) => {
+        const stk = stockQtyMap.get(p.id) ?? { qty: 0, fifoValue: 0 };
+        const retailVal = Number((stk.qty * Number(p.sellingPrice)).toFixed(2));
+        return {
+          productId: p.id,
+          name: p.name,
+          sku: p.sku,
+          currentStock: stk.qty,
+          costValuation: stk.fifoValue,
+          retailValuation: retailVal,
+        };
+      })
+      .filter((s) => s.currentStock > 0)
+      .sort((a, b) => b.costValuation - a.costValuation);
+
+    const itemMargins = Array.from(itemMap.values())
+      .map((x) => {
+        const profit = Number((x.revenue - x.cost).toFixed(2));
+        const marginPct = x.revenue > 0 ? Number(((profit / x.revenue) * 100).toFixed(1)) : 0;
+        return { ...x, profit, marginPct };
+      })
+      .sort((a, b) => b.profit - a.profit);
+
+    const partyMargins = Array.from(partyMap.values())
+      .map((x) => {
+        const profit = Number((x.revenue - x.cost).toFixed(2));
+        const marginPct = x.revenue > 0 ? Number(((profit / x.revenue) * 100).toFixed(1)) : 0;
+        return { ...x, profit, marginPct };
+      })
+      .sort((a, b) => b.profit - a.profit);
+
+    const totalRevenue = itemMargins.reduce((s, r) => s + r.revenue, 0);
+    const totalCost = itemMargins.reduce((s, r) => s + r.cost, 0);
+    const totalProfit = totalRevenue - totalCost;
+    const totalStockValue = stockValuation.reduce((s, r) => s + r.costValuation, 0);
+
+    return {
+      summary: {
+        totalRevenue: Number(totalRevenue.toFixed(2)),
+        totalCost: Number(totalCost.toFixed(2)),
+        totalGrossProfit: Number(totalProfit.toFixed(2)),
+        overallMarginPct:
+          totalRevenue > 0 ? Number(((totalProfit / totalRevenue) * 100).toFixed(1)) : 0,
+        totalStockCostValue: Number(totalStockValue.toFixed(2)),
+      },
+      itemMargins,
+      partyMargins,
+      stockValuation,
+    };
+  }
+
+  async getCaAuditPack(businessId: string, from?: string, to?: string) {
+    const range = this.dateRange(from, to);
+    const [gstSummary, gstr3b, margins, expenses, salesReg, purchaseReg, collections] =
+      await Promise.all([
+        this.getGstReport(businessId, from, to),
+        this.getGstr3bSummary(businessId, from, to),
+        this.getProfitMarginAndValuation(businessId, from, to),
+        this.prisma.expense.findMany({
+          where: { businessId, expenseDate: range },
+          orderBy: { expenseDate: 'desc' },
+        }),
+        this.prisma.salesInvoice.findMany({
+          where: { businessId, status: { not: 'CANCELLED' }, invoiceDate: range },
+          include: { dealer: { select: { shopName: true, gstin: true } } },
+          orderBy: { invoiceDate: 'asc' },
+        }),
+        this.prisma.purchaseBill.findMany({
+          where: { businessId, status: { not: 'CANCELLED' }, purchaseDate: range },
+          include: { supplier: { select: { name: true, gstin: true } } },
+          orderBy: { purchaseDate: 'asc' },
+        }),
+        this.getCollectionsReport(businessId, from, to),
+      ]);
+
+    return {
+      generatedAt: new Date().toISOString(),
+      period: { from: from || 'All Time', to: to || 'Today' },
+      gstr3b,
+      gstSummary: gstSummary.summary,
+      salesRegister: salesReg.map((i) => ({
+        invoiceNumber: i.invoiceNumber,
+        date: i.invoiceDate.toISOString().slice(0, 10),
+        party: i.dealer.shopName,
+        gstin: i.dealer.gstin || 'Unregistered',
+        taxable: Number((Number(i.subtotal) - Number(i.discountAmount)).toFixed(2)),
+        tax: Number(i.taxAmount),
+        total: Number(i.totalAmount),
+        paid: Number(i.paidAmount),
+      })),
+      purchaseRegister: purchaseReg.map((b) => ({
+        billNumber: b.billNumber,
+        supplierInvoice: b.supplierInvoiceNumber,
+        date: b.purchaseDate.toISOString().slice(0, 10),
+        supplier: b.supplier.name,
+        gstin: b.supplier.gstin || 'Unregistered',
+        taxable: Number((Number(b.subtotal) - Number(b.discountAmount)).toFixed(2)),
+        tax: Number(b.taxAmount),
+        total: Number(b.totalAmount),
+        paid: Number(b.paidAmount),
+      })),
+      expenseRegister: expenses.map((e) => ({
+        date: e.expenseDate.toISOString().slice(0, 10),
+        category: e.category,
+        vendor: e.vendorName || '-',
+        billNumber: e.billNumber || '-',
+        tax: Number(e.taxAmount),
+        amount: Number(e.amount),
+        mode: e.paymentMode,
+      })),
+      outstandingDealers: collections.dealerDues,
+      stockValuation: margins.stockValuation,
+    };
+  }
 }

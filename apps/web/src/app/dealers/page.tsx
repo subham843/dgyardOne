@@ -26,6 +26,7 @@ interface DealerRow {
   creditLimit: number;
   openingBalance: number;
   outstanding: number;
+  loyaltyPoints?: number;
   isActive: boolean;
   primaryAddress: {
     address?: string;
@@ -650,6 +651,7 @@ export default function DealersPage() {
                     <div className="font-medium text-slate-900">{d.shopName}</div>
                     <div className="text-xs text-slate-500">
                       {d.name} {d.category ? `• ${d.category}` : ''}
+                      {(d.loyaltyPoints ?? 0) > 0 ? ` • ${d.loyaltyPoints} pts` : ''}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-slate-700">
@@ -697,6 +699,24 @@ export default function DealersPage() {
                         className="text-xs font-semibold text-indigo-600 hover:underline"
                       >
                         Ledger
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const res = await apiFetch<{ path: string }>(`/khata/portal-link/${d.id}`, {
+                              method: 'POST',
+                            });
+                            const url = `${window.location.origin}${res.path}`;
+                            await navigator.clipboard.writeText(url);
+                            setNotice(`Customer Portal link copied for ${d.shopName}`);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Failed to create portal link');
+                          }
+                        }}
+                        className="text-xs font-medium text-emerald-700 hover:underline"
+                      >
+                        Portal Link
                       </button>
                       <button
                         type="button"

@@ -6,6 +6,7 @@ import {
   DELIVERY_MODES,
   DELIVERY_STATUSES,
   PERMISSIONS,
+  SUPPORTED_CURRENCIES,
   type DeliveryMode,
   type DeliveryStatus,
 } from '@dgyard/shared';
@@ -37,6 +38,8 @@ interface Dealer {
   gstin: string | null;
   category?: string | null;
   outstanding: number;
+  creditLimit?: number;
+  loyaltyPoints?: number;
 }
 
 interface Product {
@@ -49,6 +52,8 @@ interface Product {
   sellingPrice: number;
   taxPercent: number;
   currentStock: number;
+  secondaryUnitName?: string | null;
+  unitConversionRate?: number | null;
   prices?: Array<{ tierName: string; price: number }>;
 }
 
@@ -164,7 +169,7 @@ interface ReturnLineDraft {
   restock: boolean;
 }
 
-type SalesTab = 'invoices' | 'create' | 'returns';
+type SalesTab = 'invoices' | 'create' | 'returns' | 'recurring' | 'coupons';
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
 export default function SalesPage() {
@@ -220,6 +225,47 @@ export default function SalesPage() {
   const [isGst, setIsGst] = useState(true);
   const [isPartial, setIsPartial] = useState(false);
   const [invoiceDate, setInvoiceDate] = useState(todayStr());
+  const [currencyCode, setCurrencyCode] = useState('INR');
+  const [exchangeRate, setExchangeRate] = useState('1');
+  const [isReverseCharge, setIsReverseCharge] = useState(false);
+  const [costCentreId, setCostCentreId] = useState('');
+  const [overrideCreditLimit, setOverrideCreditLimit] = useState(false);
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number } | null>(null);
+  const [redeemLoyaltyPoints, setRedeemLoyaltyPoints] = useState('');
+  const [costCentres, setCostCentres] = useState<Array<{ id: string; code: string; name: string }>>([]);
+  const [creditLimitMode, setCreditLimitMode] = useState<'WARN' | 'BLOCK'>('WARN');
+  const [loyaltyRedeemValue, setLoyaltyRedeemValue] = useState(1);
+
+  const [recurringList, setRecurringList] = useState<Array<any>>([]);
+  const [recForm, setRecForm] = useState({
+    title: '',
+    dealerId: '',
+    productId: '',
+    quantity: '1',
+    frequency: 'MONTHLY' as 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY',
+    nextRunDate: todayStr(),
+    autoRemind: true,
+  });
+  const [couponsList, setCouponsList] = useState<Array<any>>([]);
+  const [couponForm, setCouponForm] = useState({
+    code: '',
+    discountType: 'PERCENT' as 'PERCENT' | 'FLAT',
+    discountValue: '10',
+    minBillAmount: '0',
+    maxDiscountAmount: '',
+    expiresAt: '',
+  });
+  const [einvoiceModal, setEinvoiceModal] = useState<{
+    invoiceId: string;
+    invoiceNumber: string;
+    irn: string;
+    ackNumber: string;
+    ewayBillNumber: string;
+    nicPayload?: Record<string, unknown> | null;
+    loading?: boolean;
+  } | null>(null);
+
   const [collectNow, setCollectNow] = useState(false);
   const [collectMode, setCollectMode] = useState<'CASH' | 'UPI' | 'NEFT_RTGS' | 'CHEQUE'>('CASH');
   const [collectAmount, setCollectAmount] = useState('');
@@ -233,6 +279,7 @@ export default function SalesPage() {
       customRate?: boolean;
       variantLabel?: string;
       serialNumbers?: string;
+      useAlternateUnit?: boolean;
     }>
   >([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
   const [lastDealerRates, setLastDealerRates] = useState<
@@ -264,7 +311,7 @@ export default function SalesPage() {
     if (cProd) setProducts(cProd);
     try {
       const canViewStaff = user?.permissions.includes(PERMISSIONS.STAFF_VIEW) ?? false;
-      const [invRows, retRows, dealerRows, prodRows, gdnRows, ordRes, prefs, stRows] =
+      const [invRows, retRows, dealerRows, prodRows, gdnRows, ordRes, prefs, stRows, ccRows, recRows, cpRows] =
         await Promise.all([
           apiFetch<SalesInvoice[]>('/sales/invoices'),
           apiFetch<SalesReturnRow[]>('/sales/returns'),
@@ -277,6 +324,9 @@ export default function SalesPage() {
               enableBatchNumber?: boolean;
               enableVariantMatrix?: boolean;
               enableSerialTracking?: boolean;
+              creditLimitMode?: 'WARN' | 'BLOCK';
+              loyaltyRedeemValue?: number;
+              baseCurrency?: string;
             }
           >('/business/preferences'),
           canViewStaff
@@ -284,6 +334,9 @@ export default function SalesPage() {
                 Array<{ id: string; roleCode?: string; profile: { fullName: string; mobile?: string } }>
               >('/staff').catch(() => [])
             : Promise.resolve([]),
+          apiFetch<Array<{ id: string; code: string; name: string }>>('/accounting/cost-centres').catch(() => []),
+          apiFetch<Array<any>>('/sales/recurring').catch(() => []),
+          apiFetch<Array<any>>('/sales/coupons').catch(() => []),
         ]);
       setInvoices(invRows);
       setReturnsList(retRows);
@@ -291,6 +344,12 @@ export default function SalesPage() {
       setProducts(prodRows);
       setGodowns(gdnRows);
       setStaffList(Array.isArray(stRows) ? stRows : []);
+      setCostCentres(ccRows);
+      setRecurringList(recRows);
+      setCouponsList(cpRows);
+      setCreditLimitMode(prefs?.creditLimitMode || 'WARN');
+      setLoyaltyRedeemValue(Number(prefs?.loyaltyRedeemValue ?? 1));
+      if (prefs?.baseCurrency && currencyCode === 'INR') setCurrencyCode(prefs.baseCurrency);
       setEnableBatchNumber(Boolean(prefs?.enableBatchNumber));
       setEnableVariantMatrix(Boolean(prefs?.enableVariantMatrix));
       setEnableSerialTracking(Boolean(prefs?.enableSerialTracking));
@@ -502,7 +561,7 @@ export default function SalesPage() {
         unitPrice: rate,
         discountPercent: l.discountPercent,
         taxPercent: p.taxPercent,
-        isGstApplicable: isGst,
+        isGstApplicable: isGst && !isReverseCharge,
       });
       return {
         qty: acc.qty + l.quantity + l.freeQuantity,
@@ -538,6 +597,7 @@ export default function SalesPage() {
           unitPrice,
           variantLabel: enableVariantMatrix ? l.variantLabel || undefined : undefined,
           serialNumbers: enableSerialTracking ? l.serialNumbers || undefined : undefined,
+          useAlternateUnit: Boolean(l.useAlternateUnit),
         };
       });
     if (!dealerId || validLines.length === 0) {
@@ -560,6 +620,13 @@ export default function SalesPage() {
           isPartialDispatch: selectedOrderId ? isPartial : false,
           isGstInvoice: isGst,
           invoiceDate,
+          currencyCode,
+          exchangeRate: Number(exchangeRate) > 0 ? Number(exchangeRate) : 1,
+          couponCode: appliedCoupon?.code || undefined,
+          redeemLoyaltyPoints: Number(redeemLoyaltyPoints) > 0 ? Math.floor(Number(redeemLoyaltyPoints)) : undefined,
+          isReverseCharge,
+          costCentreId: costCentreId || undefined,
+          overrideCreditLimit,
           tdsAmount: Number(tdsAmount || 0) > 0 ? Number(tdsAmount) : undefined,
           tcsAmount: Number(tcsAmount || 0) > 0 ? Number(tcsAmount) : undefined,
           items: validLines,
@@ -594,6 +661,10 @@ export default function SalesPage() {
       setCollectAmount('');
       setTdsAmount('');
       setTcsAmount('');
+      setCouponCode('');
+      setAppliedCoupon(null);
+      setRedeemLoyaltyPoints('');
+      setOverrideCreditLimit(false);
       setLines([{ productId: '', quantity: 1, freeQuantity: 0, discountPercent: 0 }]);
       if (res.queuedOffline) {
         setSuccess('Saved offline — invoice will sync automatically when online.');
@@ -820,6 +891,8 @@ export default function SalesPage() {
           { key: 'create' as const, label: '+ New Sales Bill' },
           { key: 'invoices' as const, label: `Invoices (${invoices.length})` },
           { key: 'returns' as const, label: `Returns (${returnsList.length})` },
+          { key: 'recurring' as const, label: `Recurring Bills (${recurringList.length})` },
+          { key: 'coupons' as const, label: `Coupons (${couponsList.length})` },
         ].map((t) => (
           <button
             key={t.key}
@@ -897,8 +970,42 @@ export default function SalesPage() {
                 />
               </div>
               {selectedDealer && (
-                <div className="mt-1 text-xs font-semibold text-amber-700">
-                  Due Balance: ₹{Number(selectedDealer.outstanding ?? 0).toFixed(2)}
+                <div className="mt-1 space-y-1 text-xs">
+                  <div className="flex flex-wrap items-center gap-3 font-semibold text-amber-700">
+                    <span>Due Balance: ₹{Number(selectedDealer.outstanding ?? 0).toFixed(2)}</span>
+                    {(selectedDealer.loyaltyPoints ?? 0) > 0 && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-900">
+                        {selectedDealer.loyaltyPoints} Loyalty Pts
+                      </span>
+                    )}
+                  </div>
+                  {(selectedDealer.creditLimit ?? 0) > 0 && (() => {
+                    const limit = Number(selectedDealer.creditLimit ?? 0);
+                    const projected = Number(selectedDealer.outstanding ?? 0) + voucherTotals.net;
+                    const exceeded = projected > limit;
+                    return (
+                      <div
+                        className={`rounded-lg border px-2 py-1 text-[11px] ${
+                          exceeded
+                            ? 'border-rose-200 bg-rose-50 text-rose-800'
+                            : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        }`}
+                      >
+                        Credit Limit: ₹{limit.toFixed(0)} • Projected: ₹{projected.toFixed(0)}
+                        {exceeded && ` (${creditLimitMode === 'BLOCK' ? 'BLOCKED' : 'OVER LIMIT'})`}
+                        {exceeded && user?.permissions.includes(PERMISSIONS.CREDIT_LIMIT_APPROVE) && (
+                          <label className="ml-2 inline-flex items-center gap-1 font-bold">
+                            <input
+                              type="checkbox"
+                              checked={overrideCreditLimit}
+                              onChange={(e) => setOverrideCreditLimit(e.target.checked)}
+                            />
+                            Override
+                          </label>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -948,11 +1055,62 @@ export default function SalesPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-4 py-2 text-xs bg-white">
-            <div className="flex flex-wrap items-center gap-6">
+            <div className="flex flex-wrap items-center gap-4">
               <label className="flex items-center gap-2 font-medium text-slate-700">
                 <input type="checkbox" checked={isGst} onChange={(e) => setIsGst(e.target.checked)} />
                 <span>GST Tax Invoice</span>
               </label>
+              <label className="flex items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={isReverseCharge}
+                  onChange={(e) => setIsReverseCharge(e.target.checked)}
+                />
+                <span>RCM</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={currencyCode}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    setCurrencyCode(code);
+                    if (code === 'INR') setExchangeRate('1');
+                  }}
+                  className="rounded border border-slate-300 bg-white px-2 py-1 font-semibold"
+                >
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code}
+                    </option>
+                  ))}
+                </select>
+                {currencyCode !== 'INR' && (
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={exchangeRate}
+                    onChange={(e) => setExchangeRate(e.target.value)}
+                    placeholder="Rate to INR"
+                    className="w-20 rounded border border-slate-300 px-2 py-1 text-right"
+                    title="1 Foreign Unit = ₹"
+                  />
+                )}
+              </div>
+              {costCentres.length > 0 && (
+                <select
+                  value={costCentreId}
+                  onChange={(e) => setCostCentreId(e.target.value)}
+                  className="rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700"
+                >
+                  <option value="">Cost Centre</option>
+                  {costCentres.map((cc) => (
+                    <option key={cc.id} value={cc.id}>
+                      {cc.code} — {cc.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               {selectedOrderId && (
                 <label className="flex items-center gap-2 font-medium text-slate-700">
                   <input
@@ -1094,21 +1252,47 @@ export default function SalesPage() {
                         </td>
                       )}
                       <td className="px-2 py-1.5">
-                        <input
-                          type="number"
-                          min={1}
-                          data-tally-field="true"
-                          value={line.quantity}
-                          onChange={(e) => {
-                            const copy = [...lines];
-                            copy[idx] = {
-                              ...copy[idx],
-                              quantity: Math.max(1, Number(e.target.value) || 1),
-                            };
-                            setLines(copy);
-                          }}
-                          className="w-full rounded border border-slate-300 px-2 py-1 text-right"
-                        />
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={1}
+                            data-tally-field="true"
+                            value={line.quantity}
+                            onChange={(e) => {
+                              const copy = [...lines];
+                              copy[idx] = {
+                                ...copy[idx],
+                                quantity: Math.max(1, Number(e.target.value) || 1),
+                              };
+                              setLines(copy);
+                            }}
+                            className="w-16 rounded border border-slate-300 px-2 py-1 text-right"
+                          />
+                          {p?.secondaryUnitName && (p.unitConversionRate ?? 1) > 1 && (
+                            <select
+                              value={line.useAlternateUnit ? 'ALT' : 'BASE'}
+                              onChange={(e) => {
+                                const useAlt = e.target.value === 'ALT';
+                                const factor = p.unitConversionRate ?? 1;
+                                const copy = [...lines];
+                                const curBase = line.unitPrice ?? fallbackRate;
+                                copy[idx] = {
+                                  ...copy[idx],
+                                  useAlternateUnit: useAlt,
+                                  unitPrice: useAlt
+                                    ? Number(((line.useAlternateUnit ? curBase : curBase * factor)).toFixed(2))
+                                    : Number(((line.useAlternateUnit ? curBase / factor : curBase)).toFixed(2)),
+                                  customRate: true,
+                                };
+                                setLines(copy);
+                              }}
+                              className="rounded border border-indigo-200 bg-indigo-50 px-1 py-1 text-[10px] font-semibold text-indigo-700"
+                            >
+                              <option value="BASE">Pcs</option>
+                              <option value="ALT">{p.secondaryUnitName} (×{p.unitConversionRate})</option>
+                            </select>
+                          )}
+                        </div>
                       </td>
                       <td className="px-2 py-1.5">
                         <input
@@ -1254,6 +1438,52 @@ export default function SalesPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs">
+              <div className="flex items-center gap-1">
+                <input
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                  placeholder="Coupon"
+                  className="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-xs uppercase"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!couponCode.trim()) return;
+                    setError(null);
+                    try {
+                      const res = await apiFetch<{ code: string; discountAmount: number }>(
+                        '/sales/coupons/validate',
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            code: couponCode,
+                            billSubtotal: voucherTotals.gross,
+                          }),
+                        },
+                      );
+                      setAppliedCoupon(res);
+                    } catch (err) {
+                      setAppliedCoupon(null);
+                      setError(err instanceof Error ? err.message : 'Invalid coupon');
+                    }
+                  }}
+                  className="rounded border border-indigo-200 bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"
+                >
+                  Apply
+                </button>
+              </div>
+              {selectedDealer && (selectedDealer.loyaltyPoints ?? 0) > 0 && (
+                <input
+                  type="number"
+                  min={0}
+                  max={selectedDealer.loyaltyPoints}
+                  value={redeemLoyaltyPoints}
+                  onChange={(e) => setRedeemLoyaltyPoints(e.target.value)}
+                  placeholder={`Pts (${selectedDealer.loyaltyPoints})`}
+                  className="w-24 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs"
+                  title={`Redeem Loyalty Points (1 pt = ₹${loyaltyRedeemValue})`}
+                />
+              )}
               <div className="flex items-center gap-1.5">
                 <span className="text-slate-500">TDS ₹</span>
                 <input
@@ -1283,9 +1513,29 @@ export default function SalesPage() {
                 Taxable: <strong>₹{(voucherTotals.gross - voucherTotals.discount).toFixed(2)}</strong>
               </span>
               <span>GST: <strong>₹{voucherTotals.tax.toFixed(2)}</strong></span>
-              <span className="text-base font-bold text-slate-900">
-                Total: ₹{Math.max(0, voucherTotals.net - (Number(tdsAmount) || 0) + (Number(tcsAmount) || 0)).toFixed(2)}
-              </span>
+              {(() => {
+                const couponDisc = appliedCoupon?.discountAmount ?? 0;
+                const loyaltyDisc = (Number(redeemLoyaltyPoints) || 0) * loyaltyRedeemValue;
+                const finalNet = Math.max(
+                  0,
+                  voucherTotals.net -
+                    (Number(tdsAmount) || 0) +
+                    (Number(tcsAmount) || 0) -
+                    couponDisc -
+                    loyaltyDisc,
+                );
+                const fxRate = Number(exchangeRate) || 1;
+                return (
+                  <span className="text-base font-bold text-slate-900">
+                    Total: ₹{finalNet.toFixed(2)}
+                    {currencyCode !== 'INR' && fxRate > 0 && (
+                      <span className="ml-1.5 text-xs font-semibold text-indigo-700">
+                        ({currencyCode} {(finalNet / fxRate).toFixed(2)})
+                      </span>
+                    )}
+                  </span>
+                );
+              })()}
               <button
                 type="submit"
                 className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
@@ -1361,6 +1611,35 @@ export default function SalesPage() {
                       className="font-medium text-blue-600 hover:underline"
                     >
                       Print / PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const anyInv = inv as any;
+                        setEinvoiceModal({
+                          invoiceId: inv.id,
+                          invoiceNumber: inv.invoiceNumber,
+                          irn: anyInv.irn || '',
+                          ackNumber: anyInv.ackNumber || '',
+                          ewayBillNumber: anyInv.ewayBillNumber || '',
+                          nicPayload: null,
+                          loading: true,
+                        });
+                        try {
+                          const res = await apiFetch<{ nicPayload: Record<string, unknown> }>(
+                            `/sales/invoices/${inv.id}/einvoice`,
+                            { method: 'POST', body: JSON.stringify({}) },
+                          );
+                          setEinvoiceModal((prev) =>
+                            prev ? { ...prev, nicPayload: res.nicPayload, loading: false } : null,
+                          );
+                        } catch {
+                          setEinvoiceModal((prev) => (prev ? { ...prev, loading: false } : null));
+                        }
+                      }}
+                      className="font-medium text-indigo-700 hover:underline"
+                    >
+                      E-Invoice / E-Way
                     </button>
                     <a
                       href={buildWhatsAppLink(inv)}
@@ -1916,6 +2195,416 @@ export default function SalesPage() {
           </div>
         </div>
       )}
+
+      {tab === 'recurring' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError(null);
+              setSuccess(null);
+              try {
+                await apiFetch('/sales/recurring', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    dealerId: recForm.dealerId,
+                    godownId: godownId || undefined,
+                    title: recForm.title,
+                    frequency: recForm.frequency,
+                    nextRunDate: recForm.nextRunDate,
+                    autoRemind: recForm.autoRemind,
+                    items: [{ productId: recForm.productId, quantity: Math.max(1, Number(recForm.quantity) || 1) }],
+                  }),
+                });
+                setSuccess(`Recurring schedule "${recForm.title}" created.`);
+                setRecForm((f) => ({ ...f, title: '' }));
+                await loadAll();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to create recurring schedule');
+              }
+            }}
+            className="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4 space-y-3 text-xs"
+          >
+            <h3 className="text-sm font-bold text-slate-900">New Recurring Auto-Bill</h3>
+            <input
+              required
+              value={recForm.title}
+              onChange={(e) => setRecForm((f) => ({ ...f, title: e.target.value }))}
+              placeholder="Plan / Contract Name (e.g. Monthly AMC) *"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+            <TallyCombobox
+              required
+              options={dealerOptions}
+              value={recForm.dealerId}
+              onChange={(v) => setRecForm((f) => ({ ...f, dealerId: v }))}
+              placeholder="Select Customer / Dealer *"
+            />
+            <TallyCombobox
+              required
+              options={productOptions}
+              value={recForm.productId}
+              onChange={(v) => setRecForm((f) => ({ ...f, productId: v }))}
+              placeholder="Select Product / Service *"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                min={1}
+                value={recForm.quantity}
+                onChange={(e) => setRecForm((f) => ({ ...f, quantity: e.target.value }))}
+                placeholder="Qty"
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+              <select
+                value={recForm.frequency}
+                onChange={(e) => setRecForm((f) => ({ ...f, frequency: e.target.value as any }))}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-2 font-semibold"
+              >
+                <option value="WEEKLY">Weekly</option>
+                <option value="MONTHLY">Monthly</option>
+                <option value="QUARTERLY">Quarterly</option>
+                <option value="YEARLY">Yearly</option>
+              </select>
+              <input
+                type="date"
+                value={recForm.nextRunDate}
+                onChange={(e) => setRecForm((f) => ({ ...f, nextRunDate: e.target.value }))}
+                className="rounded-lg border border-slate-300 px-2 py-2"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-indigo-600 py-2.5 font-semibold text-white hover:bg-indigo-700"
+            >
+              Save Recurring Schedule
+            </button>
+          </form>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-8">
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead className="bg-slate-50 text-left font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Title &amp; Customer</th>
+                  <th className="px-4 py-3">Frequency</th>
+                  <th className="px-4 py-3">Next Run</th>
+                  <th className="px-4 py-3 text-right">Runs</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {recurringList.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900">{r.title}</div>
+                      <div className="text-[11px] text-slate-500">{r.dealer?.shopName}</div>
+                    </td>
+                    <td className="px-4 py-3 font-semibold">{r.frequency}</td>
+                    <td className="px-4 py-3">{new Date(r.nextRunDate).toLocaleDateString('en-IN')}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{r.totalRuns}</td>
+                    <td className="px-4 py-3 text-right space-x-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null);
+                          try {
+                            const res = await apiFetch<{ invoice: { invoiceNumber: string } }>(
+                              `/sales/recurring/${r.id}/run`,
+                              { method: 'POST' },
+                            );
+                            setSuccess(`Generated Invoice ${res.invoice?.invoiceNumber} from "${r.title}".`);
+                            await loadAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Run failed');
+                          }
+                        }}
+                        className="rounded bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                      >
+                        Run Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await apiFetch(`/sales/recurring/${r.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ isActive: !r.isActive }),
+                          });
+                          await loadAll();
+                        }}
+                        className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700"
+                      >
+                        {r.isActive ? 'Pause' : 'Resume'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {recurringList.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                      No recurring billing schedules configured yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'coupons' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError(null);
+              setSuccess(null);
+              try {
+                await apiFetch('/sales/coupons', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    code: couponForm.code,
+                    discountType: couponForm.discountType,
+                    discountValue: Number(couponForm.discountValue),
+                    minBillAmount: Number(couponForm.minBillAmount || 0),
+                    maxDiscountAmount: couponForm.maxDiscountAmount
+                      ? Number(couponForm.maxDiscountAmount)
+                      : null,
+                    expiresAt: couponForm.expiresAt || null,
+                  }),
+                });
+                setSuccess(`Coupon "${couponForm.code.toUpperCase()}" created.`);
+                setCouponForm((f) => ({ ...f, code: '' }));
+                await loadAll();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to create coupon');
+              }
+            }}
+            className="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4 space-y-3 text-xs"
+          >
+            <h3 className="text-sm font-bold text-slate-900">Create Discount Coupon</h3>
+            <input
+              required
+              value={couponForm.code}
+              onChange={(e) => setCouponForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
+              placeholder="Code (e.g. FESTIVE10) *"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 uppercase font-bold"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={couponForm.discountType}
+                onChange={(e) => setCouponForm((f) => ({ ...f, discountType: e.target.value as any }))}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+              >
+                <option value="PERCENT">% Off</option>
+                <option value="FLAT">Flat ₹ Off</option>
+              </select>
+              <input
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                value={couponForm.discountValue}
+                onChange={(e) => setCouponForm((f) => ({ ...f, discountValue: e.target.value }))}
+                placeholder="Value *"
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+              <input
+                type="number"
+                min="0"
+                value={couponForm.minBillAmount}
+                onChange={(e) => setCouponForm((f) => ({ ...f, minBillAmount: e.target.value }))}
+                placeholder="Min Bill ₹"
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+              <input
+                type="number"
+                min="0"
+                value={couponForm.maxDiscountAmount}
+                onChange={(e) => setCouponForm((f) => ({ ...f, maxDiscountAmount: e.target.value }))}
+                placeholder="Max Cap ₹"
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-indigo-600 py-2.5 font-semibold text-white hover:bg-indigo-700"
+            >
+              Save Coupon
+            </button>
+          </form>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-8">
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead className="bg-slate-50 text-left font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Coupon Code</th>
+                  <th className="px-4 py-3">Discount</th>
+                  <th className="px-4 py-3 text-right">Min Bill</th>
+                  <th className="px-4 py-3 text-right">Used</th>
+                  <th className="px-4 py-3 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {couponsList.map((c) => (
+                  <tr key={c.id}>
+                    <td className="px-4 py-3 font-mono font-bold text-indigo-700">{c.code}</td>
+                    <td className="px-4 py-3">
+                      {c.discountType === 'FLAT' ? `₹${c.discountValue}` : `${c.discountValue}%`}
+                      {c.maxDiscountAmount ? ` (Max ₹${c.maxDiscountAmount})` : ''}
+                    </td>
+                    <td className="px-4 py-3 text-right">₹{c.minBillAmount}</td>
+                    <td className="px-4 py-3 text-right">{c.usageCount}</td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await apiFetch(`/sales/coupons/${c.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ isActive: !c.isActive }),
+                          });
+                          await loadAll();
+                        }}
+                        className={`rounded px-2 py-0.5 font-semibold ${
+                          c.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {c.isActive ? 'Active' : 'Inactive'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <MotionModal
+        open={einvoiceModal !== null}
+        onClose={() => setEinvoiceModal(null)}
+        maxWidthClass="max-w-2xl"
+      >
+        {einvoiceModal && (
+          <div className="p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  E-Invoice (IRN / QR) &amp; E-Way Bill — {einvoiceModal.invoiceNumber}
+                </h3>
+                <p className="text-slate-500">
+                  NIC INV-1 v1.1 schema ready for GST Portal / GSP upload, plus IRN &amp; E-Way attachment.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEinvoiceModal(null)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-600"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block font-semibold">IRN (64-char Hash from NIC Portal)</label>
+                <input
+                  value={einvoiceModal.irn}
+                  onChange={(e) =>
+                    setEinvoiceModal((p) => (p ? { ...p, irn: e.target.value } : null))
+                  }
+                  placeholder="Paste generated IRN..."
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold">Ack Number</label>
+                <input
+                  value={einvoiceModal.ackNumber}
+                  onChange={(e) =>
+                    setEinvoiceModal((p) => (p ? { ...p, ackNumber: e.target.value } : null))
+                  }
+                  placeholder="Ack #"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block font-semibold">E-Way Bill Number</label>
+                <input
+                  value={einvoiceModal.ewayBillNumber}
+                  onChange={(e) =>
+                    setEinvoiceModal((p) => (p ? { ...p, ewayBillNumber: e.target.value } : null))
+                  }
+                  placeholder="12-digit E-Way Bill #"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </div>
+              <div className="flex items-end gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      if (einvoiceModal.irn.trim()) {
+                        await apiFetch(`/sales/invoices/${einvoiceModal.invoiceId}/einvoice`, {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            irn: einvoiceModal.irn,
+                            ackNumber: einvoiceModal.ackNumber || undefined,
+                          }),
+                        });
+                      }
+                      if (einvoiceModal.ewayBillNumber.trim()) {
+                        await apiFetch(`/sales/invoices/${einvoiceModal.invoiceId}/eway-bill`, {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            ewayBillNumber: einvoiceModal.ewayBillNumber,
+                          }),
+                        });
+                      }
+                      setSuccess(`Updated E-Invoice / E-Way metadata on ${einvoiceModal.invoiceNumber}.`);
+                      setEinvoiceModal(null);
+                      await loadAll();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to save IRN / E-Way');
+                    }
+                  }}
+                  className="w-full rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white hover:bg-indigo-700"
+                >
+                  Save IRN / E-Way
+                </button>
+              </div>
+            </div>
+
+            {einvoiceModal.nicPayload && (
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="font-bold text-slate-700">NIC E-Invoice JSON v1.1 Payload</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const blob = new Blob([JSON.stringify(einvoiceModal.nicPayload, null, 2)], {
+                        type: 'application/json',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `EINV-${einvoiceModal.invoiceNumber}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="rounded border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700"
+                  >
+                    Download NIC JSON
+                  </button>
+                </div>
+                <pre className="max-h-48 overflow-auto rounded-xl border border-slate-200 bg-slate-950 p-3 text-[11px] text-emerald-300">
+                  {JSON.stringify(einvoiceModal.nicPayload, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+      </MotionModal>
 
       {dealerModal && (
         <QuickDealerModal

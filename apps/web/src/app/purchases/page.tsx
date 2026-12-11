@@ -72,6 +72,8 @@ interface Product {
   dealerPrice: number;
   sellingPrice: number;
   taxPercent: number;
+  secondaryUnitName?: string | null;
+  unitConversionRate?: number | null;
 }
 
 interface PurchaseOrder {
@@ -167,6 +169,7 @@ interface BillRowLine {
   expiryDate: string;
   variantLabel?: string;
   serialNumbers?: string;
+  useAlternateUnit?: boolean;
   quantity: string;
   purchaseRate: string;
   customRate?: boolean;
@@ -225,6 +228,9 @@ export default function PurchasesPage() {
   const [billGodownId, setBillGodownId] = useState('');
   const [billInvNo, setBillInvNo] = useState('');
   const [billDate, setBillDate] = useState(todayStr());
+  const [billIsRcm, setBillIsRcm] = useState(false);
+  const [billCostCentreId, setBillCostCentreId] = useState('');
+  const [costCentres, setCostCentres] = useState<Array<{ id: string; code: string; name: string }>>([]);
   const [billLines, setBillLines] = useState<BillRowLine[]>([emptyBillLine()]);
 
   // PO form state
@@ -282,7 +288,7 @@ export default function PurchasesPage() {
     if (cProd) setProducts(cProd);
     if (cBill) setBills(cBill);
     try {
-      const [prefData, gdnRows, sups, prods, pos, grnRows, billRows, payRows, retRows] =
+      const [prefData, gdnRows, sups, prods, pos, grnRows, billRows, payRows, retRows, ccRows] =
         await Promise.all([
           apiFetch<BusinessPrefs>('/business/preferences'),
           apiFetch<Godown[]>('/inventory/godowns'),
@@ -293,8 +299,10 @@ export default function PurchasesPage() {
           apiFetch<PurchaseBill[]>('/purchases/bills'),
           apiFetch<SupplierPayment[]>('/purchases/payments'),
           apiFetch<PurchaseReturn[]>('/purchases/returns'),
+          apiFetch<Array<{ id: string; code: string; name: string }>>('/accounting/cost-centres').catch(() => []),
         ]);
       setPrefs(prefData);
+      setCostCentres(ccRows);
       setGodowns(gdnRows);
       if (!billGodownId && gdnRows[0]) setBillGodownId(gdnRows[0].id);
       if (!retGodownId && gdnRows[0]) setRetGodownId(gdnRows[0].id);
@@ -504,6 +512,8 @@ export default function PurchasesPage() {
           godownId: billGodownId || undefined,
           supplierInvoiceNumber: billInvNo.trim(),
           purchaseDate: billDate,
+          isReverseCharge: billIsRcm,
+          costCentreId: billCostCentreId || undefined,
           receiveStockNow: true,
           items: validLines.map((l) => ({
             productId: l.productId,
@@ -512,6 +522,7 @@ export default function PurchasesPage() {
             expiryDate: prefs.enableExpiryDate ? l.expiryDate || undefined : undefined,
             variantLabel: prefs.enableVariantMatrix ? l.variantLabel || undefined : undefined,
             serialNumbers: prefs.enableSerialTracking ? l.serialNumbers || undefined : undefined,
+            useAlternateUnit: Boolean(l.useAlternateUnit),
             quantity: Number(l.quantity),
             purchaseRate: Number(l.purchaseRate),
             discountPercent: Number(l.discountPercent) || 0,
@@ -1327,14 +1338,40 @@ export default function PurchasesPage() {
                           </td>
                         )}
                         <td className="px-2 py-1.5">
-                          <input
-                            type="number"
-                            min={1}
-                            data-tally-field="true"
-                            value={line.quantity}
-                            onChange={(e) => updateBillLine(idx, { quantity: e.target.value })}
-                            className="w-full rounded border border-slate-300 px-2 py-1 text-right"
-                          />
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={1}
+                              data-tally-field="true"
+                              value={line.quantity}
+                              onChange={(e) => updateBillLine(idx, { quantity: e.target.value })}
+                              className="w-16 rounded border border-slate-300 px-2 py-1 text-right"
+                            />
+                            {(() => {
+                              const cp = products.find((p) => p.id === line.productId);
+                              if (!cp?.secondaryUnitName || !(cp.unitConversionRate && cp.unitConversionRate > 1)) {
+                                return null;
+                              }
+                              return (
+                                <select
+                                  value={line.useAlternateUnit ? 'ALT' : 'BASE'}
+                                  onChange={(e) => {
+                                    const useAlt = e.target.value === 'ALT';
+                                    const factor = cp.unitConversionRate ?? 1;
+                                    const baseRate = cp.purchasePrice || Number(line.purchaseRate) || 0;
+                                    updateBillLine(idx, {
+                                      useAlternateUnit: useAlt,
+                                      purchaseRate: String(useAlt ? (baseRate * factor).toFixed(2) : baseRate.toFixed(2)),
+                                    });
+                                  }}
+                                  className="rounded border border-indigo-200 bg-indigo-50 px-1 py-1 text-[10px] font-semibold text-indigo-700"
+                                >
+                                  <option value="BASE">Pcs</option>
+                                  <option value="ALT">{cp.secondaryUnitName} (×{cp.unitConversionRate})</option>
+                                </select>
+                              );
+                            })()}
+                          </div>
                         </td>
                         <td className="px-2 py-1.5">
                           <input
@@ -1399,13 +1436,37 @@ export default function PurchasesPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-b-2xl border-t border-slate-200 bg-slate-50/90 px-4 py-3">
-              <button
-                type="button"
-                onClick={() => setBillLines((prev) => [...prev, emptyBillLine()])}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                + Add Row
-              </button>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setBillLines((prev) => [...prev, emptyBillLine()])}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  + Add Row
+                </button>
+                <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={billIsRcm}
+                    onChange={(e) => setBillIsRcm(e.target.checked)}
+                  />
+                  <span>Reverse Charge (RCM)</span>
+                </label>
+                {costCentres.length > 0 && (
+                  <select
+                    value={billCostCentreId}
+                    onChange={(e) => setBillCostCentreId(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-medium text-slate-700"
+                  >
+                    <option value="">Cost Centre (Optional)</option>
+                    {costCentres.map((cc) => (
+                      <option key={cc.id} value={cc.id}>
+                        {cc.code} — {cc.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
 
               <div className="flex flex-wrap items-center gap-5 text-xs">
                 <span>Qty: <strong>{billTotals.qty}</strong></span>

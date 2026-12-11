@@ -105,6 +105,7 @@ export class DealersService {
         creditLimit: Number(d.creditLimit),
         openingBalance,
         outstanding,
+        loyaltyPoints: d.loyaltyPoints,
         isActive: d.isActive,
         primaryAddress: d.addresses[0] ?? null,
         assignedSalesperson: d.assignedSalesperson

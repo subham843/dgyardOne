@@ -83,6 +83,13 @@ export function isModuleEntitled(
   if (!enabledModules || enabledModules.length === 0) return true;
   if (enabledModules.includes('*')) return true;
   if (moduleKey === 'dashboard' || moduleKey === 'settings') return true;
+  if (moduleKey === 'khata') {
+    return (
+      enabledModules.includes('khata') ||
+      enabledModules.includes('collections') ||
+      enabledModules.includes('dealers')
+    );
+  }
   return enabledModules.includes(moduleKey);
 }
 

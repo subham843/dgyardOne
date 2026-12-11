@@ -15,6 +15,7 @@ import { DeliveryChallansModule } from './delivery-challans/delivery-challans.mo
 import { ExpensesModule } from './expenses/expenses.module';
 import { HealthController } from './health.controller';
 import { InventoryModule } from './inventory/inventory.module';
+import { KhataModule } from './khata/khata.module';
 import { LicensingModule } from './licensing/licensing.module';
 import { ManufacturingModule } from './manufacturing/manufacturing.module';
 import { MastersModule } from './masters/masters.module';
@@ -70,6 +71,7 @@ import { VisitsModule } from './visits/visits.module';
     ManufacturingModule,
     AccountingModule,
     ExpensesModule,
+    KhataModule,
     ReportsModule,
     SyncModule,
   ],
