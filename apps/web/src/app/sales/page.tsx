@@ -305,6 +305,29 @@ export default function SalesPage() {
     }
   }, [godownId, retGodownId]);
 
+  const openInvoicePrintPreview = useCallback(
+    async (invoiceId: string) => {
+      const existing = invoices.find((inv) => inv.id === invoiceId);
+      if (existing) {
+        setTab('invoices');
+        setPrintInvoice(existing);
+        return;
+      }
+      try {
+        const fresh = await apiFetch<SalesInvoice[]>('/sales/invoices');
+        setInvoices(fresh);
+        const matched = fresh.find((inv) => inv.id === invoiceId);
+        if (matched) {
+          setTab('invoices');
+          setPrintInvoice(matched);
+        }
+      } catch {
+        // Fallback: stay on invoices list if fetch fails
+      }
+    },
+    [invoices],
+  );
+
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
@@ -1939,13 +1962,17 @@ export default function SalesPage() {
                 <p className="mt-0.5 text-xs text-slate-500">
                   {deliveryModal.dealerName} • ₹{Number(deliveryModal.totalAmount || 0).toFixed(2)}
                 </p>
+                <p className="mt-1 text-[11px] font-medium text-indigo-600">
+                  Saving automatically generates a Delivery Challan and opens Print Preview.
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setDeliveryModal(null)}
+                aria-label="Close"
                 className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
               >
-                Skip
+                Close
               </button>
             </div>
 
@@ -2084,19 +2111,28 @@ export default function SalesPage() {
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setDeliveryModal(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                disabled={delivSaving}
+                onClick={() => {
+                  const targetId = deliveryModal.invoiceId;
+                  setDeliveryModal(null);
+                  void openInvoicePrintPreview(targetId);
+                }}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
-                Decide Later
+                Skip &amp; Print Bill
               </button>
               <button
                 type="button"
                 disabled={delivSaving}
                 onClick={async () => {
+                  const targetId = deliveryModal.invoiceId;
+                  const targetNumber = deliveryModal.invoiceNumber;
                   setDelivSaving(true);
                   setError(null);
                   try {
-                    await apiFetch(`/deliveries/by-invoice/${deliveryModal.invoiceId}`, {
+                    const updated = await apiFetch<{
+                      deliveryChallan?: { id: string; challanNumber: string; status: string } | null;
+                    }>(`/deliveries/by-invoice/${targetId}`, {
                       method: 'PATCH',
                       body: JSON.stringify({
                         deliveryMode: delivMode,
@@ -2114,10 +2150,14 @@ export default function SalesPage() {
                         : delivMode === 'TRANSPORT'
                           ? `Transport (${delivTransport || 'Dispatched'})`
                           : 'Staff Delivery';
+                    const challanLabel = updated?.deliveryChallan?.challanNumber
+                      ? ` • Challan ${updated.deliveryChallan.challanNumber} saved`
+                      : '';
                     setSuccess(
-                      `Invoice ${deliveryModal.invoiceNumber} • ${modeLabel} (${delivStatus.replaceAll('_', ' ')}) saved.`,
+                      `Invoice ${targetNumber} • ${modeLabel} (${delivStatus.replaceAll('_', ' ')})${challanLabel}.`,
                     );
                     setDeliveryModal(null);
+                    await openInvoicePrintPreview(targetId);
                   } catch (err) {
                     setError(
                       err instanceof Error ? err.message : 'Failed to save delivery assignment',
@@ -2128,7 +2168,7 @@ export default function SalesPage() {
                 }}
                 className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
               >
-                {delivSaving ? 'Saving...' : 'Save Delivery Option'}
+                {delivSaving ? 'Saving...' : 'Save & Print Bill'}
               </button>
             </div>
           </div>

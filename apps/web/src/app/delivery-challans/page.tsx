@@ -46,6 +46,7 @@ interface ChallanRow {
   lrNumber: string | null;
   ewayBillNumber: string | null;
   remarks: string | null;
+  convertedInvoiceId?: string | null;
   totalValue: number;
   dealer: Dealer;
   godown: Godown;
@@ -647,14 +648,23 @@ export default function DeliveryChallansPage() {
                     >
                       Print
                     </button>
-                    {canCreate && c.status !== 'BILLED' && c.status !== 'CANCELLED' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleConvert(c)}
-                        className="rounded-md bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700"
-                      >
-                        Convert to Invoice
-                      </button>
+                    {canCreate &&
+                      !c.convertedInvoiceId &&
+                      c.status !== 'BILLED' &&
+                      c.status !== 'CONVERTED_TO_INVOICE' &&
+                      c.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleConvert(c)}
+                          className="rounded-md bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700"
+                        >
+                          Convert to Invoice
+                        </button>
+                      )}
+                    {c.convertedInvoiceId && (
+                      <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        Billed
+                      </span>
                     )}
                   </td>
                 </tr>

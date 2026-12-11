@@ -3,6 +3,7 @@ import { DeliveryStatus } from '@prisma/client';
 import { hasAnyPermission, PERMISSIONS, type DeliveryMode } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { SequenceService } from '../common/services/sequence.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -21,8 +22,114 @@ export class DeliveriesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly sequenceService: SequenceService,
     @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
+
+  private mapDeliveryStatusToChallanStatus(status: DeliveryStatus): string {
+    if (status === 'DELIVERED' || status === 'PARTIALLY_DELIVERED') return 'DELIVERED';
+    if (status === 'FAILED') return 'CANCELLED';
+    if (status === 'PENDING_DELIVERY') return 'OPEN';
+    return 'DISPATCHED';
+  }
+
+  private async syncChallanFromInvoiceDelivery(
+    user: AuthenticatedUser,
+    salesInvoiceId: string,
+    invoiceNumber: string,
+    opts: {
+      deliveryMode: string;
+      status: DeliveryStatus;
+      staffName?: string | null;
+      transportName?: string | null;
+      trackingNumber?: string | null;
+      receiverName?: string | null;
+      remarks?: string | null;
+    },
+  ) {
+    const challanStatus = this.mapDeliveryStatusToChallanStatus(opts.status);
+    const transporterName =
+      opts.deliveryMode === 'TRANSPORT'
+        ? opts.transportName?.trim() || 'Transport'
+        : opts.deliveryMode === 'SELF_PICKUP'
+          ? opts.receiverName?.trim()
+            ? `Self Pickup (${opts.receiverName.trim()})`
+            : 'Self Pickup'
+          : opts.staffName?.trim()
+            ? `Staff: ${opts.staffName.trim()}`
+            : 'Staff Delivery';
+    const lrNumber = opts.deliveryMode === 'TRANSPORT' ? opts.trackingNumber?.trim() || null : null;
+    const remarks = [
+      `Auto-created from ${invoiceNumber}`,
+      opts.remarks?.trim() || null,
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
+    const existing = await this.prisma.deliveryChallan.findFirst({
+      where: { businessId: user.businessId, convertedInvoiceId: salesInvoiceId },
+      select: { id: true, challanNumber: true },
+    });
+
+    if (existing) {
+      const updated = await this.prisma.deliveryChallan.update({
+        where: { id: existing.id },
+        data: {
+          transporterName,
+          lrNumber,
+          status: challanStatus,
+          remarks,
+        },
+        select: { id: true, challanNumber: true, status: true },
+      });
+      return { ...updated, created: false };
+    }
+
+    const invoice = await this.prisma.salesInvoice.findFirst({
+      where: { id: salesInvoiceId, businessId: user.businessId },
+      include: { items: true },
+    });
+    if (!invoice || invoice.items.length === 0) return null;
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const challanNumber = await this.sequenceService.nextNumber(
+        tx,
+        user.businessId,
+        'DELIVERY_CHALLAN',
+        'DC-',
+      );
+      return tx.deliveryChallan.create({
+        data: {
+          businessId: user.businessId,
+          branchId: invoice.branchId,
+          godownId: invoice.godownId,
+          dealerId: invoice.dealerId,
+          challanNumber,
+          challanDate: invoice.invoiceDate,
+          challanType: 'DISPATCH',
+          transporterName,
+          lrNumber,
+          status: challanStatus,
+          totalValue: Number(invoice.totalAmount),
+          remarks,
+          convertedInvoiceId: invoice.id,
+          items: {
+            create: invoice.items.map((it) => ({
+              productId: it.productId,
+              quantity: Math.max(1, it.quantity + it.freeQuantity),
+              unitPrice: Number(it.unitPrice),
+              totalAmount: Number(it.totalAmount),
+              serialNumbers: it.serialNumbers,
+              variantLabel: it.variantLabel,
+            })),
+          },
+        },
+        select: { id: true, challanNumber: true, status: true },
+      });
+    });
+
+    return { ...created, created: true };
+  }
 
   async listDeliveries(businessId: string, status?: DeliveryStatus) {
     const rows = await this.prisma.delivery.findMany({
@@ -174,6 +281,21 @@ export class DeliveriesService {
       newValues: { ...input },
     });
 
+    const deliveryChallan = await this.syncChallanFromInvoiceDelivery(
+      user,
+      existing.salesInvoiceId,
+      existing.salesInvoice.invoiceNumber,
+      {
+        deliveryMode: nextMode,
+        status: effectiveStatus,
+        staffName: updated.assignedStaff?.profile.fullName ?? null,
+        transportName: updated.transportName,
+        trackingNumber: updated.trackingNumber,
+        receiverName: updated.receiverName,
+        remarks: updated.remarks,
+      },
+    );
+
     const modeSummary =
       nextMode === 'SELF_PICKUP'
         ? `Self Pickup${updated.receiverName ? ` (${updated.receiverName})` : ''}`
@@ -205,6 +327,7 @@ export class DeliveriesService {
       ...updated,
       invoiceId: updated.salesInvoiceId,
       assignedStaffName: updated.assignedStaff?.profile.fullName ?? null,
+      deliveryChallan,
     };
   }
 }
