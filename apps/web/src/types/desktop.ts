@@ -133,6 +133,42 @@ export interface DgyardDesktopBridge {
       backup?: Record<string, unknown>;
     }>;
   };
+  dsc?: {
+    listCerts: () => Promise<{
+      supported: boolean;
+      certificates: DesktopDscCertificate[];
+      error?: string;
+    }>;
+    exportSignedPdf: (payload: {
+      defaultFilename: string;
+      thumbprint: string;
+      signerName?: string;
+      reason?: string;
+      location?: string;
+      preset?: string;
+      customWidthMm?: number;
+      customHeightMm?: number;
+      landscape?: boolean;
+    }) => Promise<{
+      ok: boolean;
+      canceled?: boolean;
+      filePath?: string;
+      sizeBytes?: number;
+      error?: string;
+    }>;
+  };
+}
+
+export interface DesktopDscCertificate {
+  thumbprint: string;
+  commonName: string;
+  subject: string;
+  issuer: string;
+  serialNumber: string;
+  validFrom: string;
+  validTo: string;
+  providerName: string;
+  isHardwareToken: boolean;
 }
 
 export interface DesktopLocalBackupEntry {

@@ -39,4 +39,8 @@ contextBridge.exposeInMainWorld('dgyardDesktop', {
     readBackupFile: (filePath, password) =>
       ipcRenderer.invoke('dgyard:backup:readFile', { filePath, password }),
   },
+  dsc: {
+    listCerts: () => ipcRenderer.invoke('dgyard:dsc:listCerts'),
+    exportSignedPdf: (payload) => ipcRenderer.invoke('dgyard:dsc:exportSignedPdf', payload),
+  },
 });

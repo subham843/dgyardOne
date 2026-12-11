@@ -6,6 +6,7 @@ const { DesktopLocalStore } = require('./local-store');
 const { DesktopLicenseStore } = require('./license-store');
 const { DesktopDataConfig } = require('./desktop-config');
 const { encryptCosmoBackup, decryptCosmoBackup } = require('./backup-crypto');
+const { listWindowsDscCertificates, signPdfBuffer } = require('./dsc-signer');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -339,6 +340,79 @@ if (!gotLock) {
           needPassword: msg.includes('BACKUP_PASSWORD_REQUIRED'),
           error: msg,
           filePath: args?.filePath,
+        };
+      }
+    });
+
+    ipcMain.handle('dgyard:dsc:listCerts', async () => {
+      try {
+        return await listWindowsDscCertificates();
+      } catch (err) {
+        return {
+          supported: process.platform === 'win32',
+          certificates: [],
+          error: err instanceof Error ? err.message : 'Unable to read Windows USB DSC certificates',
+        };
+      }
+    });
+
+    ipcMain.handle('dgyard:dsc:exportSignedPdf', async (_event, args) => {
+      if (!mainWindow) return { ok: false, error: 'Main window unavailable.' };
+      if (!args?.thumbprint) {
+        return { ok: false, error: 'Select a USB DSC Certificate first.' };
+      }
+
+      const safeFile = String(args?.defaultFilename || 'Signed-Document')
+        .replace(/[^a-z0-9-_.]+/gi, '_')
+        .slice(0, 64);
+      const defaultPath = path.join(
+        app.getPath('documents'),
+        safeFile.toLowerCase().endsWith('.pdf') ? safeFile : `${safeFile}.pdf`,
+      );
+
+      const saveRes = await dialog.showSaveDialog(mainWindow, {
+        title: 'Save USB Token Digitally Signed PDF',
+        defaultPath,
+        filters: [{ name: 'Digitally Signed PDF', extensions: ['pdf'] }],
+      });
+      if (saveRes.canceled || !saveRes.filePath) {
+        return { ok: false, canceled: true };
+      }
+
+      try {
+        let pageSizeOpt = 'A4';
+        if (args?.preset === 'A5') pageSizeOpt = 'A5';
+        else if (args?.preset === 'LETTER') pageSizeOpt = 'Letter';
+        else if (args?.preset === 'THERMAL_80') pageSizeOpt = { width: 80 / 25.4, height: 297 / 25.4 };
+        else if (args?.preset === 'THERMAL_58') pageSizeOpt = { width: 58 / 25.4, height: 297 / 25.4 };
+        else if (args?.preset === 'CUSTOM' && args?.customWidthMm && args?.customHeightMm) {
+          pageSizeOpt = {
+            width: Number(args.customWidthMm) / 25.4,
+            height: Number(args.customHeightMm) / 25.4,
+          };
+        }
+
+        const rawPdfBuffer = await mainWindow.webContents.printToPDF({
+          printBackground: true,
+          margins: { marginType: 'none' },
+          landscape: Boolean(args?.landscape),
+          pageSize: pageSizeOpt,
+        });
+
+        const signedPdf = await signPdfBuffer(Buffer.from(rawPdfBuffer), {
+          thumbprint: args.thumbprint,
+          signerName: args?.signerName,
+          reason: args?.reason || 'Document Authentication',
+          location: args?.location || 'India',
+        });
+
+        fs.writeFileSync(saveRes.filePath, signedPdf);
+        shell.showItemInFolder(saveRes.filePath);
+        return { ok: true, filePath: saveRes.filePath, sizeBytes: signedPdf.length };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'USB Token signing failed.',
         };
       }
     });

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Printer, Settings2 } from 'lucide-react';
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
+import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   PRINT_FORMAT_OPTIONS,
@@ -169,14 +170,25 @@ export function VoucherPrintView({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => triggerCleanPrint('')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700"
-          >
-            <Printer className="h-3.5 w-3.5" />
-            Print / Save PDF
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <UsbDscSignButton
+              defaultFilename={`${voucher.docNumber}-Signed`}
+              reason={voucher.docHeading}
+              location={business.city || business.state || 'India'}
+              preset={setup.preset}
+              customWidthMm={setup.customWidthMm}
+              customHeightMm={setup.customHeightMm}
+              landscape={setup.orientation === 'landscape'}
+            />
+            <button
+              type="button"
+              onClick={() => triggerCleanPrint('')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print / Save PDF
+            </button>
+          </div>
         </div>
 
         {showSetupBar && (

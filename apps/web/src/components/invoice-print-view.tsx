@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UpiQrBadge } from '@/components/upi-qr';
+import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   PRINT_FORMAT_OPTIONS,
@@ -244,6 +245,15 @@ export function InvoicePrintView({
               <Share2 className="h-3.5 w-3.5" />
               Share
             </button>
+            <UsbDscSignButton
+              defaultFilename={`${invoice.invoiceNumber}-Signed`}
+              reason={invoice.isGstInvoice ? 'GST Tax Invoice Authentication' : 'Bill of Supply'}
+              location={business.city || business.state || 'India'}
+              preset={setup.preset}
+              customWidthMm={setup.customWidthMm}
+              customHeightMm={setup.customHeightMm}
+              landscape={setup.orientation === 'landscape'}
+            />
             <button
               type="button"
               onClick={() => triggerCleanPrint('')}
