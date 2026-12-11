@@ -2,6 +2,7 @@ import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -33,6 +34,7 @@ const produceSchema = z.object({
 });
 
 @Controller('manufacturing')
+@RequireModule('manufacturing')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ManufacturingController {
   constructor(private readonly manufacturingService: ManufacturingService) {}

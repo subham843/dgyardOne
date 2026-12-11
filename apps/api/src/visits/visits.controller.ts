@@ -11,6 +11,7 @@ import {
 import { z } from 'zod';
 import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -30,6 +31,7 @@ const endVisitSchema = z.object({
 });
 
 @Controller('visits')
+@RequireModule('field-visits')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class VisitsController {
   constructor(private readonly visitsService: VisitsService) {}

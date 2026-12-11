@@ -3,6 +3,7 @@ import { PaymentMode } from '@prisma/client';
 import { z } from 'zod';
 import { PAYMENT_MODES, PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -35,6 +36,7 @@ const staffExpenseStatusSchema = z.object({
 });
 
 @Controller('expenses')
+@RequireModule('expenses')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ExpensesController {
   constructor(private readonly expensesService: ExpensesService) {}

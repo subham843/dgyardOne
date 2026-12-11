@@ -2,13 +2,17 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   Landmark,
+  Layers,
   LoaderCircle,
   LockKeyhole,
   Mail,
@@ -62,10 +66,7 @@ const cycleLabel: Record<PriceCycle, string> = {
   PERPETUAL: 'Lifetime',
 };
 
-function getPrice(
-  plan: StorefrontResponse['plans'][number],
-  cycle: PriceCycle,
-) {
+function getPrice(plan: StorefrontResponse['plans'][number], cycle: PriceCycle) {
   const price =
     cycle === 'MONTHLY'
       ? plan.monthlyPrice
@@ -108,6 +109,7 @@ export default function PurchasePage() {
   const [utrNumber, setUtrNumber] = useState('');
   const [utrSubmitted, setUtrSubmitted] = useState(false);
   const [utrBusy, setUtrBusy] = useState(false);
+  const [copiedPaidKey, setCopiedPaidKey] = useState(false);
 
   const [paidLicense, setPaidLicense] = useState<{
     licenseKey: string;
@@ -140,9 +142,14 @@ export default function PurchasePage() {
     };
   }, []);
 
+  const activePlans = useMemo(
+    () => storefront?.plans.filter((p) => p.isActive) ?? [],
+    [storefront],
+  );
+
   const plan = useMemo(
-    () => storefront?.plans.find((item) => item.planTier === planTier && item.isActive) ?? null,
-    [storefront, planTier],
+    () => activePlans.find((item) => item.planTier === planTier) ?? null,
+    [activePlans, planTier],
   );
 
   const pricedModules = useMemo(() => {
@@ -174,6 +181,12 @@ export default function PurchasePage() {
       gstPercent: storefront?.config.gstPercent ?? 18,
     });
   }, [plan, cycle, selectedModules, pricedModules, appliedCoupon, storefront?.config.gstPercent]);
+
+  function toggleModule(key: string) {
+    setSelectedModules((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  }
 
   async function handleApplyCoupon() {
     setCouponError(null);
@@ -315,315 +328,427 @@ export default function PurchasePage() {
 
   if (paidLicense) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-white">
-        <section className="w-full max-w-lg rounded-3xl border border-white/10 bg-white/[0.06] p-8 text-center shadow-2xl backdrop-blur-xl">
-          <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-400" />
-          <h1 className="mt-5 text-2xl font-bold">License Purchased &amp; Ready</h1>
-          <p className="mt-2 text-xs text-slate-300">
+      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#F4F7FF] via-white to-[#EEF2FF] px-4 py-10 text-slate-900">
+        <motion.section
+          initial={{ opacity: 0, scale: 0.94, y: 18 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+          className="w-full max-w-lg rounded-[32px] border border-white bg-white/90 p-8 text-center shadow-[0_30px_90px_-20px_rgba(79,70,229,0.28)] backdrop-blur-2xl"
+        >
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600">
+            <CheckCircle2 className="h-9 w-9" />
+          </div>
+          <h1 className="mt-5 text-2xl font-black text-slate-950">License Purchased &amp; Ready</h1>
+          <p className="mt-2 text-xs font-medium text-slate-600">
             Order Reference: <strong>{paidLicense.reference}</strong>
-            {paidLicense.invoiceNumber ? ` · Invoice: ${paidLicense.invoiceNumber}` : ''}
+            {paidLicense.invoiceNumber ? ` · GST Invoice: ${paidLicense.invoiceNumber}` : ''}
           </p>
-          <div className="mt-5 rounded-xl border border-white/15 bg-black/30 p-4 font-mono text-base font-bold text-indigo-200">
-            {paidLicense.licenseKey}
+          <div className="mt-5 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4">
+            <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-indigo-600">
+              <span>Signed Product Key</span>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(paidLicense.licenseKey);
+                  setCopiedPaidKey(true);
+                }}
+                className="inline-flex items-center gap-1 hover:underline"
+              >
+                <Copy className="h-3 w-3" />
+                {copiedPaidKey ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <div className="mt-1.5 font-mono text-lg font-black text-indigo-900">
+              {paidLicense.licenseKey}
+            </div>
           </div>
           <Link
             href={`/activate?licenseKey=${encodeURIComponent(paidLicense.licenseKey)}&email=${encodeURIComponent(paidLicense.email)}`}
-            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-5 py-3 text-sm font-bold text-white hover:bg-indigo-400"
+            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-3.5 text-sm font-extrabold text-white shadow-lg"
           >
             Activate Your Workspace <ArrowRight className="h-4 w-4" />
           </Link>
           <Link
             href={`/orders/track?reference=${encodeURIComponent(paidLicense.reference)}&email=${encodeURIComponent(paidLicense.email)}`}
-            className="mt-3 inline-flex w-full items-center justify-center rounded-2xl border border-white/20 px-5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/10"
+            className="mt-3 inline-flex w-full items-center justify-center rounded-2xl border border-slate-200 bg-white px-5 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
             View &amp; Print GST Tax Invoice
           </Link>
-        </section>
+        </motion.section>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
+    <main className="relative min-h-screen overflow-x-clip bg-gradient-to-br from-[#F4F7FF] via-white to-[#FDF2F8]/50 text-slate-900">
+      {/* Subtle Light Aurora */}
+      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div className="absolute -top-32 -left-24 h-[440px] w-[440px] rounded-full bg-indigo-200/40 blur-[120px]" />
+        <div className="absolute bottom-0 right-0 h-[420px] w-[420px] rounded-full bg-violet-200/35 blur-[120px]" />
+      </div>
+
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5">
-            <img src="/cosmotrack-logo.png" alt="D.G.Yard One" className="h-8 w-8 rounded-xl" />
-            <span className="font-extrabold">D.G.Yard One</span>
+            <img src="/cosmotrack-logo.png" alt="D.G.Yard One" className="h-8 w-8 rounded-xl shadow-sm" />
+            <div>
+              <span className="font-extrabold tracking-tight text-slate-900">D.G.Yard One</span>
+              <span className="ml-2 hidden rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 sm:inline">
+                License Checkout
+              </span>
+            </div>
           </Link>
           <div className="flex items-center gap-4 text-xs font-bold">
             <Link href="/orders/track" className="text-slate-600 hover:text-indigo-600">
               Track Order
             </Link>
-            <Link href="/login" className="text-indigo-600 hover:underline">
+            <Link href="/login" className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-1.5 text-indigo-700 hover:bg-indigo-100">
               Customer Login
             </Link>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 lg:grid-cols-[1fr_390px] sm:px-6">
-        <section>
-          <Link
-            href="/#pricing"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-indigo-600"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to plans
-          </Link>
-          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-950">
-            Configure &amp; Purchase Your License
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Instant activation key + offline `.cosmolicense` file + GST Tax Invoice.
-          </p>
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-12">
+        {/* Left Interactive Configuration & Payment */}
+        <motion.section
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4 }}
+          className="space-y-6 lg:col-span-8"
+        >
+          <div>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Plans
+            </Link>
+            <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">
+              Configure Your D.G.Yard One License
+            </h1>
+            <p className="mt-1 text-xs text-slate-600">
+              Select edition, billing period, optional add-on modules, and generate your instant signed key + GST invoice.
+            </p>
+          </div>
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-5">
-            {/* Step 1: Plan + Billing Cycle */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5">
-              <h2 className="text-sm font-extrabold text-slate-900">01 · Select Edition &amp; Billing</h2>
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
-                {(storefront?.plans.filter((item) => item.isActive) ?? []).map((item) => (
-                  <button
-                    key={item.planTier}
-                    type="button"
-                    onClick={() => setPlanTier(item.planTier)}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      planTier === item.planTier
-                        ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100'
-                        : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <span className="block text-xs font-extrabold">{item.title}</span>
-                    <span className="mt-1 block text-[11px] text-slate-500">
-                      {item.maxUsers} users &bull; {item.maxDevices} devices
-                    </span>
-                  </button>
-                ))}
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {/* Step 1: Edition & Cycle */}
+            <div className="rounded-3xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-xl sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-indigo-600">
+                  1. Choose Edition &amp; Cycle
+                </div>
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                  {(['MONTHLY', 'YEARLY', 'PERPETUAL'] as const).map((item) => {
+                    const active = cycle === item;
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setCycle(item)}
+                        className={`relative rounded-lg px-3.5 py-1.5 text-[11px] font-extrabold transition-colors ${
+                          active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="checkoutCycle"
+                            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                            className="absolute inset-0 rounded-lg bg-indigo-600"
+                          />
+                        )}
+                        <span className="relative z-10">{cycleLabel[item]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {(['MONTHLY', 'YEARLY', 'PERPETUAL'] as PriceCycle[]).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setCycle(value)}
-                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold ${
-                      cycle === value
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-600'
-                    }`}
-                  >
-                    {cycleLabel[value]}
-                  </button>
-                ))}
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                {activePlans.map((item) => {
+                  const selected = item.planTier === planTier;
+                  const amt = getPrice(item, cycle);
+                  return (
+                    <motion.button
+                      key={item.id}
+                      type="button"
+                      whileTap={{ scale: 0.985 }}
+                      onClick={() => setPlanTier(item.planTier)}
+                      className={`rounded-2xl border p-4 text-left transition ${
+                        selected
+                          ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-500/20'
+                          : 'border-slate-200 bg-white hover:border-indigo-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-slate-900">{item.title}</span>
+                        {selected && (
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-white">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 text-lg font-black text-slate-950">
+                        {amt > 0 ? `₹${amt.toLocaleString('en-IN')}` : 'Custom'}
+                      </div>
+                      <div className="mt-1 text-[11px] text-slate-500">
+                        {item.maxUsers} Users &bull; {item.maxDevices} PCs
+                      </div>
+                    </motion.button>
+                  );
+                })}
               </div>
 
               {pricedModules.length > 0 && (
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="text-xs font-bold text-slate-700">
-                    Optional Add-On Modules ({cycleLabel[cycle]})
+                <div className="mt-5 border-t border-slate-100 pt-4">
+                  <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                    <Layers className="h-3.5 w-3.5 text-indigo-600" /> Optional Paid Add-on Modules
                   </div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {pricedModules.map((m) => {
-                      const checked = selectedModules.includes(m.key);
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {pricedModules.map((mod) => {
+                      const checked = selectedModules.includes(mod.key);
                       return (
-                        <label
-                          key={m.key}
-                          className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs ${
+                        <button
+                          key={mod.key}
+                          type="button"
+                          onClick={() => toggleModule(mod.key)}
+                          className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs transition ${
                             checked
-                              ? 'border-indigo-500 bg-indigo-50/70'
-                              : 'border-slate-200 hover:bg-slate-50'
+                              ? 'border-indigo-400 bg-indigo-50/70 font-bold text-indigo-900'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                           }`}
                         >
-                          <span className="flex items-center gap-2 font-medium">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setSelectedModules((prev) =>
-                                  checked ? prev.filter((k) => k !== m.key) : [...prev, m.key],
-                                )
-                              }
-                            />
-                            {m.label}
+                          <span className="flex items-center gap-2">
+                            <span
+                              className={`flex h-4 w-4 items-center justify-center rounded border ${
+                                checked
+                                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {checked && <Check className="h-3 w-3" />}
+                            </span>
+                            {mod.label}
                           </span>
-                          <span className="font-bold text-indigo-700">+₹{m.price}</span>
-                        </label>
+                          <span className="font-extrabold">+₹{mod.price.toLocaleString('en-IN')}</span>
+                        </button>
                       );
                     })}
                   </div>
                 </div>
               )}
-            </section>
+            </div>
 
-            {/* Step 2: Workspace & Billing Details */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5">
-              <h2 className="text-sm font-extrabold text-slate-900">02 · Customer &amp; GST Billing Details</h2>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {[
-                  { key: 'customerName', label: 'Your Full Name *', icon: UserRound, type: 'text', required: true },
-                  { key: 'companyName', label: 'Business / Company Name *', icon: Building2, type: 'text', required: true },
-                  { key: 'customerEmail', label: 'Email Address (For License) *', icon: Mail, type: 'email', required: true },
-                  { key: 'customerMobile', label: 'Mobile Number *', icon: Phone, type: 'tel', required: true },
-                ].map((field) => {
-                  const Icon = field.icon;
-                  return (
-                    <label key={field.key} className="relative block">
-                      <span className="mb-1 block text-[11px] font-bold text-slate-600">{field.label}</span>
-                      <Icon className="absolute left-3 top-[33px] h-4 w-4 text-slate-400" />
-                      <input
-                        required={field.required}
-                        type={field.type}
-                        value={form[field.key as keyof typeof form]}
-                        onChange={(e) => setForm((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                        className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-xs focus:border-indigo-500 focus:outline-none"
-                      />
-                    </label>
-                  );
-                })}
-                <label className="relative block sm:col-span-2">
-                  <span className="mb-1 block text-[11px] font-bold text-slate-600">
-                    Company GSTIN (Optional — for GST Input Credit on Tax Invoice)
-                  </span>
-                  <input
-                    value={form.customerGstin}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, customerGstin: e.target.value.toUpperCase() }))
-                    }
-                    placeholder="e.g. 27ABCDE1234F1Z5"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs uppercase"
-                  />
-                </label>
+            {/* Step 2: Business & Billing Details */}
+            <div className="rounded-3xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-xl sm:p-6">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-indigo-600">
+                2. Business &amp; GST Billing Details
               </div>
-            </section>
+              <div className="mt-4 grid gap-3.5 sm:grid-cols-2">
+                <div className="relative">
+                  <UserRound className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                  <input
+                    required
+                    value={form.customerName}
+                    onChange={(e) => setForm((p) => ({ ...p, customerName: e.target.value }))}
+                    placeholder="Your Full Name *"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50/60 py-3 pl-10 pr-3.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div className="relative">
+                  <Building2 className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                  <input
+                    required
+                    value={form.companyName}
+                    onChange={(e) => setForm((p) => ({ ...p, companyName: e.target.value }))}
+                    placeholder="Business / Firm Name *"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50/60 py-3 pl-10 pr-3.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                  <input
+                    required
+                    value={form.customerMobile}
+                    onChange={(e) => setForm((p) => ({ ...p, customerMobile: e.target.value }))}
+                    placeholder="Mobile Number *"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50/60 py-3 pl-10 pr-3.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                  <input
+                    required
+                    type="email"
+                    value={form.customerEmail}
+                    onChange={(e) => setForm((p) => ({ ...p, customerEmail: e.target.value }))}
+                    placeholder="Billing Email *"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50/60 py-3 pl-10 pr-3.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+              <input
+                value={form.customerGstin}
+                onChange={(e) => setForm((p) => ({ ...p, customerGstin: e.target.value.toUpperCase() }))}
+                placeholder="Customer GSTIN (Optional — required for B2B GST Input Tax Credit)"
+                className="mt-3.5 w-full rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-sm uppercase focus:border-indigo-500 focus:bg-white focus:outline-none"
+              />
+            </div>
 
             {/* Step 3: Payment Mode */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5">
-              <h2 className="text-sm font-extrabold text-slate-900">03 · Payment Method</h2>
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
-                {([
-                  { value: 'RAZORPAY', label: 'Online Instant Pay', icon: CreditCard, desc: 'UPI, Card, Netbanking' },
-                  { value: 'MANUAL', label: 'UPI QR / Bank Transfer', icon: Landmark, desc: 'Pay & submit UTR' },
-                  { value: 'WHATSAPP', label: 'Sales Assisted', icon: MessageCircle, desc: 'WhatsApp billing desk' },
-                ] as const).map((option) => {
-                  const Icon = option.icon;
-                  const unavailable = option.value === 'RAZORPAY' && !storefront?.razorpayEnabled;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      disabled={unavailable}
-                      onClick={() => setPaymentChoice(option.value)}
-                      className={`rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                        paymentChoice === option.value
-                          ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100'
-                          : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 text-indigo-600" />
-                      <span className="mt-2 block text-xs font-extrabold">{option.label}</span>
-                      <span className="mt-0.5 block text-[10px] text-slate-500">
-                        {unavailable ? 'Use UPI or WhatsApp' : option.desc}
-                      </span>
-                    </button>
-                  );
-                })}
+            <div className="rounded-3xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-xl sm:p-6">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-indigo-600">
+                3. Payment Mode
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                {storefront?.razorpayEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentChoice('RAZORPAY')}
+                    className={`rounded-2xl border p-4 text-left transition ${
+                      paymentChoice === 'RAZORPAY'
+                        ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
+                        : 'border-slate-200 bg-white hover:border-indigo-200'
+                    }`}
+                  >
+                    <CreditCard className="h-5 w-5 text-indigo-600" />
+                    <div className="mt-2 text-xs font-extrabold text-slate-900">Instant Online</div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">UPI / Card / Netbanking</div>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPaymentChoice('MANUAL')}
+                  className={`rounded-2xl border p-4 text-left transition ${
+                    paymentChoice === 'MANUAL'
+                      ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
+                      : 'border-slate-200 bg-white hover:border-indigo-200'
+                  }`}
+                >
+                  <Landmark className="h-5 w-5 text-amber-600" />
+                  <div className="mt-2 text-xs font-extrabold text-slate-900">Manual UPI / Bank</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">Scan QR &amp; Enter UTR</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentChoice('WHATSAPP')}
+                  className={`rounded-2xl border p-4 text-left transition ${
+                    paymentChoice === 'WHATSAPP'
+                      ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
+                      : 'border-slate-200 bg-white hover:border-indigo-200'
+                  }`}
+                >
+                  <MessageCircle className="h-5 w-5 text-emerald-600" />
+                  <div className="mt-2 text-xs font-extrabold text-slate-900">WhatsApp Sales</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">Assisted Setup</div>
+                </button>
               </div>
 
-              {manualOrder && (
-                <div className="mt-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="font-extrabold text-amber-950">
-                        Order Created &bull; Ref: {manualOrder.reference}
-                      </div>
-                      <div className="text-slate-700">
-                        Pay Exact Amount: <strong>₹{manualOrder.amount.toLocaleString('en-IN')}</strong>
+              <AnimatePresence>
+                {manualOrder && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    className="mt-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <div className="font-extrabold text-amber-950">
+                          Reference: <span className="font-mono">{manualOrder.reference}</span>
+                        </div>
+                        <div className="text-slate-700">
+                          Pay Exact Amount: <strong>₹{manualOrder.amount.toLocaleString('en-IN')}</strong>
+                        </div>
+                        {manualOrder.upiId && (
+                          <div className="text-slate-700">
+                            UPI ID: <strong className="font-mono">{manualOrder.upiId}</strong>
+                          </div>
+                        )}
+                        {manualOrder.manualPaymentInstructions && (
+                          <div className="whitespace-pre-line text-slate-600">
+                            {manualOrder.manualPaymentInstructions}
+                          </div>
+                        )}
                       </div>
                       {manualOrder.upiId && (
-                        <div className="text-slate-700">
-                          UPI ID: <strong className="font-mono">{manualOrder.upiId}</strong>
-                        </div>
-                      )}
-                      {manualOrder.manualPaymentInstructions && (
-                        <div className="whitespace-pre-line text-slate-600">
-                          {manualOrder.manualPaymentInstructions}
-                        </div>
+                        <UpiQrBadge
+                          upiId={manualOrder.upiId}
+                          payeeName="D.G.Yard One"
+                          amount={manualOrder.amount}
+                          reference={manualOrder.reference}
+                          size={96}
+                        />
                       )}
                     </div>
-                    {manualOrder.upiId && (
-                      <UpiQrBadge
-                        upiId={manualOrder.upiId}
-                        payeeName="D.G.Yard One"
-                        amount={manualOrder.amount}
-                        reference={manualOrder.reference}
-                        size={96}
-                      />
-                    )}
-                  </div>
 
-                  {utrSubmitted ? (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-800 font-semibold">
-                      UTR <strong>{utrNumber}</strong> submitted! Once verified, your key will appear on{' '}
-                      <Link
-                        href={`/orders/track?reference=${encodeURIComponent(manualOrder.reference)}&email=${encodeURIComponent(form.customerEmail)}`}
-                        className="underline"
-                      >
-                        Track Order &amp; Invoice
-                      </Link>
-                      .
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-amber-200 pt-3">
-                      <input
-                        value={utrNumber}
-                        onChange={(e) => setUtrNumber(e.target.value)}
-                        placeholder="Enter 12-digit UPI UTR / Bank Ref #"
-                        className="flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs"
-                      />
-                      <button
-                        type="button"
-                        disabled={utrBusy || !utrNumber.trim()}
-                        onClick={(e) => void handleSubmitUtr(e)}
-                        className="rounded-xl bg-amber-700 px-4 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
-                      >
-                        {utrBusy ? 'Submitting...' : 'Submit UTR'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
+                    {utrSubmitted ? (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-semibold text-emerald-800">
+                        UTR <strong>{utrNumber}</strong> submitted! Once verified, your key will appear on{' '}
+                        <Link
+                          href={`/orders/track?reference=${encodeURIComponent(manualOrder.reference)}&email=${encodeURIComponent(form.customerEmail)}`}
+                          className="underline"
+                        >
+                          Track Order &amp; Invoice
+                        </Link>
+                        .
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 border-t border-amber-200 pt-3">
+                        <input
+                          value={utrNumber}
+                          onChange={(e) => setUtrNumber(e.target.value)}
+                          placeholder="Enter 12-digit UPI UTR / Bank Ref #"
+                          className="flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={utrBusy || !utrNumber.trim()}
+                          onClick={(e) => void handleSubmitUtr(e)}
+                          className="rounded-xl bg-amber-700 px-4 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
+                        >
+                          {utrBusy ? 'Submitting...' : 'Submit UTR'}
+                        </button>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
 
             {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
                 {error}
               </div>
             )}
 
-            <button
+            <motion.button
+              whileTap={{ scale: 0.99 }}
               type="submit"
               disabled={busy || !storefront || !plan}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-4 text-sm font-extrabold text-white shadow-lg hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 px-5 py-4 text-sm font-extrabold text-white shadow-[0_14px_30px_-8px_rgba(79,70,229,0.5)] transition hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50"
             >
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <LockKeyhole className="h-4 w-4" />}
               {busy
-                ? 'Processing...'
+                ? 'Processing Order...'
                 : paymentChoice === 'RAZORPAY'
                   ? `Pay ₹${totals.totalAmount.toLocaleString('en-IN')} Securely`
                   : paymentChoice === 'MANUAL'
                     ? 'Generate UPI Payment & Reference'
                     : 'Continue with Sales on WhatsApp'}
-            </button>
+            </motion.button>
           </form>
-        </section>
+        </motion.section>
 
         {/* Right Sticky Order & GST Summary */}
-        <aside className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-6">
+        <aside className="h-fit space-y-4 rounded-3xl border border-white bg-white/85 p-6 shadow-[0_20px_60px_-20px_rgba(79,70,229,0.2)] backdrop-blur-2xl lg:sticky lg:top-24 lg:col-span-4">
           <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-600">
             Order Summary
           </div>
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">{plan?.title || 'Loading...'}</h2>
+            <h2 className="text-lg font-black text-slate-950">{plan?.title || 'Loading...'}</h2>
             <p className="text-xs text-slate-500">
               {cycleLabel[cycle]} Billing &bull; {plan?.maxUsers ?? 0} Users &bull; {plan?.maxDevices ?? 0} PCs
             </p>
@@ -631,18 +756,18 @@ export default function PurchasePage() {
 
           <div className="flex gap-2">
             <div className="relative flex-1">
-              <Tag className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <Tag className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <input
                 value={couponInput}
                 onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                 placeholder="Coupon code"
-                className="w-full rounded-xl border border-slate-300 py-2 pl-8 pr-2 text-xs uppercase"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-8 pr-2 text-xs uppercase focus:border-indigo-500 focus:bg-white focus:outline-none"
               />
             </div>
             <button
               type="button"
               onClick={() => void handleApplyCoupon()}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold hover:bg-slate-50"
             >
               Apply
             </button>
@@ -654,10 +779,10 @@ export default function PurchasePage() {
             </div>
           )}
 
-          <div className="space-y-2 border-y border-slate-100 py-4 text-xs">
+          <div className="space-y-2.5 border-y border-slate-100 py-4 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-600">Plan + Modules Base</span>
-              <span className="font-semibold">₹{totals.baseAmount.toLocaleString('en-IN')}</span>
+              <span className="font-bold">₹{totals.baseAmount.toLocaleString('en-IN')}</span>
             </div>
             {totals.discountAmount > 0 && (
               <div className="flex justify-between text-emerald-700">
@@ -669,14 +794,14 @@ export default function PurchasePage() {
               <span>GST ({totals.gstPercent}% SAC 998314)</span>
               <span>₹{totals.gstAmount.toLocaleString('en-IN')}</span>
             </div>
-            <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-950">
+            <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base font-black text-slate-950">
               <span>Total Payable</span>
               <span>₹{totals.totalAmount.toLocaleString('en-IN')}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 text-[11px] text-slate-500">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
             <span>Ed25519 Signed License + B2B Tax Invoice</span>
           </div>
         </aside>

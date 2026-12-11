@@ -41,7 +41,7 @@ export function encryptCosmoBackup(
     format: 'COSMOTRACK_BAK_V1',
     encrypted: true,
     passwordProtected: Boolean(password && password.trim().length > 0),
-    businessName: businessObj?.name || 'CosmoTrack Business',
+    businessName: businessObj?.name || 'D.G.Yard One Business',
     exportedAt:
       typeof backupPayload.exportedAt === 'string'
         ? backupPayload.exportedAt
@@ -66,7 +66,7 @@ export function decryptCosmoBackup(
   }
 
   if (!parsed || parsed.format !== 'COSMOTRACK_BAK_V1') {
-    throw new Error('Unrecognized CosmoTrack backup file format.');
+    throw new Error('Unrecognized D.G.Yard One backup file format.');
   }
 
   const env = parsed as unknown as EncryptedBackupEnvelope;

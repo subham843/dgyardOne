@@ -1,17 +1,62 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion } from 'motion/react';
-import { ArrowRight, Eye, EyeOff, Lock, User } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ArrowRight,
+  Building2,
+  Eye,
+  EyeOff,
+  HardDrive,
+  Lock,
+  Plus,
+  User,
+} from 'lucide-react';
+import {
+  INDUSTRY_PRESETS,
+  INDUSTRY_PROFILES,
+  type IndustryProfileCode,
+} from '@dgyard/shared';
 import { useAuth } from '@/lib/auth-context';
+import { resetLocalBrowserCacheAndRehydrate } from '@/lib/local-db';
+import { createDesktopOfflineCompany } from '@/lib/offline-company';
+import type { DesktopCompanyEntry } from '@/types/desktop';
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, activateOfflineSession } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const [isDesktop, setIsDesktop] = useState(false);
+  const [companies, setCompanies] = useState<DesktopCompanyEntry[]>([]);
+  const [activeCompanyId, setActiveCompanyId] = useState('default');
+  const [showCreateOffline, setShowCreateOffline] = useState(false);
+
+  const [offlineForm, setOfflineForm] = useState({
+    companyName: '',
+    gstin: '',
+    city: '',
+    industryType: 'GENERAL_TRADING' as IndustryProfileCode,
+    adminName: '',
+    adminMobile: '',
+    adminPassword: '',
+  });
+
+  useEffect(() => {
+    const dc = typeof window !== 'undefined' ? window.dgyardDesktop?.dataCenter : undefined;
+    if (!window.dgyardDesktop?.isDesktop || !dc) return;
+    setIsDesktop(true);
+    void dc
+      .listCompanies()
+      .then((state) => {
+        setCompanies(state.companies || []);
+        setActiveCompanyId(state.activeCompanyId || 'default');
+      })
+      .catch(() => {});
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -22,6 +67,33 @@ export default function LoginPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in');
     } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleSwitchCompany(nextId: string) {
+    const dc = window.dgyardDesktop?.dataCenter;
+    if (!dc || nextId === activeCompanyId) return;
+    setError(null);
+    try {
+      const res = await dc.switchCompany(nextId);
+      setCompanies(res.companies || []);
+      setActiveCompanyId(res.activeCompanyId || nextId);
+      await resetLocalBrowserCacheAndRehydrate();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to switch local company');
+    }
+  }
+
+  async function handleCreateOfflineWorkspace(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const { sessionUser } = await createDesktopOfflineCompany(offlineForm);
+      await activateOfflineSession(sessionUser, '/dashboard');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to initialize offline company');
       setSubmitting(false);
     }
   }
@@ -48,7 +120,7 @@ export default function LoginPage() {
         className="pointer-events-none absolute top-1/3 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-sky-200/50 blur-[100px]"
       />
 
-      <div className="relative z-10 w-full max-w-[400px]">
+      <div className="relative z-10 w-full max-w-[430px]">
         {/* Minimal Centered Light Brand Hero */}
         <motion.div
           initial={{ opacity: 0, y: -14 }}
@@ -84,12 +156,51 @@ export default function LoginPage() {
           initial={{ opacity: 0, y: 18, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.45, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-          className="relative overflow-hidden rounded-[28px] border border-white bg-white/75 p-6 shadow-[0_24px_70px_-16px_rgba(79,70,229,0.22)] backdrop-blur-2xl sm:p-7"
+          className="relative overflow-hidden rounded-[28px] border border-white bg-white/80 p-6 shadow-[0_24px_70px_-16px_rgba(79,70,229,0.22)] backdrop-blur-2xl sm:p-7"
         >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent"
           />
+
+          {isDesktop && companies.length > 0 && (
+            <div className="mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-3">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                  <Building2 className="h-3.5 w-3.5" />
+                  Active PC Vault
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setShowCreateOffline((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 shadow-sm border border-indigo-200/70 hover:bg-indigo-50"
+                >
+                  <Plus className="h-3 w-3" />
+                  {showCreateOffline ? 'Back to Sign In' : 'New Offline Company'}
+                </button>
+              </div>
+              {companies.length > 1 ? (
+                <select
+                  value={activeCompanyId}
+                  onChange={(e) => void handleSwitchCompany(e.target.value)}
+                  className="w-full rounded-xl border border-indigo-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                >
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.city ? `(${c.city})` : ''} • {c.mode === 'OFFLINE_LOCAL' ? 'Offline' : 'Vault'}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="text-xs font-semibold text-slate-700 truncate">
+                  {companies[0]?.name || 'Default Company Vault'}
+                </div>
+              )}
+            </div>
+          )}
 
           {error && (
             <motion.div
@@ -101,59 +212,160 @@ export default function LoginPage() {
             </motion.div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="relative">
-              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-slate-400">
-                <User className="h-4 w-4" />
-              </span>
-              <input
-                type="text"
-                required
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="Mobile or Email"
-                className="w-full rounded-2xl border border-slate-200/90 bg-white/85 py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 transition-all focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/12"
-              />
-            </div>
-
-            <div className="relative">
-              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-slate-400">
-                <Lock className="h-4 w-4" />
-              </span>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                className="w-full rounded-2xl border border-slate-200/90 bg-white/85 py-3.5 pl-11 pr-12 text-sm font-medium text-slate-900 placeholder:text-slate-400 transition-all focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/12"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-indigo-600"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+          <AnimatePresence mode="wait">
+            {showCreateOffline ? (
+              <motion.form
+                key="offline-setup"
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -16 }}
+                transition={{ duration: 0.2 }}
+                onSubmit={handleCreateOfflineWorkspace}
+                className="space-y-3"
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
+                <div className="rounded-xl bg-emerald-50/90 border border-emerald-200 px-3 py-2 text-[11px] font-medium text-emerald-800">
+                  Zero-internet setup: creates an isolated company database folder right on this PC.
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={offlineForm.companyName}
+                  onChange={(e) => setOfflineForm({ ...offlineForm, companyName: e.target.value })}
+                  placeholder="Company / Shop Name *"
+                  className="w-full rounded-2xl border border-slate-200/90 bg-white/90 px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={offlineForm.city}
+                    onChange={(e) => setOfflineForm({ ...offlineForm, city: e.target.value })}
+                    placeholder="City"
+                    className="w-full rounded-2xl border border-slate-200/90 bg-white/90 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={offlineForm.gstin}
+                    onChange={(e) => setOfflineForm({ ...offlineForm, gstin: e.target.value })}
+                    placeholder="GSTIN (Optional)"
+                    className="w-full rounded-2xl border border-slate-200/90 bg-white/90 px-3.5 py-2.5 text-sm font-medium uppercase text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <select
+                  value={offlineForm.industryType}
+                  onChange={(e) =>
+                    setOfflineForm({
+                      ...offlineForm,
+                      industryType: e.target.value as IndustryProfileCode,
+                    })
+                  }
+                  className="w-full rounded-2xl border border-slate-200/90 bg-white/90 px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                >
+                  {INDUSTRY_PROFILES.map((code) => (
+                    <option key={code} value={code}>
+                      {INDUSTRY_PRESETS[code].label}
+                    </option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={offlineForm.adminName}
+                    onChange={(e) => setOfflineForm({ ...offlineForm, adminName: e.target.value })}
+                    placeholder="Owner Name *"
+                    className="w-full rounded-2xl border border-slate-200/90 bg-white/90 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={offlineForm.adminMobile}
+                    onChange={(e) => setOfflineForm({ ...offlineForm, adminMobile: e.target.value })}
+                    placeholder="Login Mobile *"
+                    className="w-full rounded-2xl border border-slate-200/90 bg-white/90 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <input
+                  type="password"
+                  required
+                  value={offlineForm.adminPassword}
+                  onChange={(e) => setOfflineForm({ ...offlineForm, adminPassword: e.target.value })}
+                  placeholder="Local Password (min 4 chars) *"
+                  className="w-full rounded-2xl border border-slate-200/90 bg-white/90 px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                />
+                <motion.button
+                  type="submit"
+                  disabled={submitting}
+                  whileTap={{ scale: 0.985 }}
+                  className="mt-1 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-3 text-sm font-bold text-white shadow-lg disabled:opacity-50"
+                >
+                  <HardDrive className="h-4 w-4" />
+                  <span>{submitting ? 'Creating Vault...' : 'Create Offline Company & Launch'}</span>
+                </motion.button>
+              </motion.form>
+            ) : (
+              <motion.form
+                key="standard-login"
+                initial={{ opacity: 0, x: -16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 16 }}
+                transition={{ duration: 0.2 }}
+                onSubmit={handleSubmit}
+                className="space-y-4"
+              >
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-slate-400">
+                    <User className="h-4 w-4" />
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="Mobile or Email"
+                    className="w-full rounded-2xl border border-slate-200/90 bg-white/85 py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 transition-all focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/12"
+                  />
+                </div>
 
-            <motion.button
-              type="submit"
-              disabled={submitting}
-              whileTap={{ scale: 0.985 }}
-              whileHover={{ scale: 1.01 }}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 px-4 py-3.5 text-sm font-bold text-white shadow-[0_12px_28px_-6px_rgba(79,70,229,0.45)] transition-all hover:from-indigo-500 hover:via-violet-500 hover:to-purple-500 disabled:opacity-50"
-            >
-              <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
-              {!submitting && <ArrowRight className="h-4 w-4" />}
-            </motion.button>
-          </form>
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-slate-400">
+                    <Lock className="h-4 w-4" />
+                  </span>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Password"
+                    className="w-full rounded-2xl border border-slate-200/90 bg-white/85 py-3.5 pl-11 pr-12 text-sm font-medium text-slate-900 placeholder:text-slate-400 transition-all focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/12"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-indigo-600"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+
+                <motion.button
+                  type="submit"
+                  disabled={submitting}
+                  whileTap={{ scale: 0.985 }}
+                  whileHover={{ scale: 1.01 }}
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 px-4 py-3.5 text-sm font-bold text-white shadow-[0_12px_28px_-6px_rgba(79,70,229,0.45)] transition-all hover:from-indigo-500 hover:via-violet-500 hover:to-purple-500 disabled:opacity-50"
+                >
+                  <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
+                  {!submitting && <ArrowRight className="h-4 w-4" />}
+                </motion.button>
+              </motion.form>
+            )}
+          </AnimatePresence>
         </motion.div>
 
         <div className="mt-5 flex items-center justify-center gap-2 text-[11px] font-medium text-slate-500">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          <span>Secure Cloud Workspace</span>
+          <span>{isDesktop ? 'Desktop Multi-Company & Cloud Ready' : 'Secure Cloud Workspace'}</span>
         </div>
       </div>
     </div>

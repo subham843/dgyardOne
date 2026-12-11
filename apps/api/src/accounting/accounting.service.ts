@@ -473,4 +473,133 @@ export class AccountingService {
     });
     return { ...updated, amount: Number(updated.amount) };
   }
+
+  async listFiscalYears(businessId: string) {
+    return this.prisma.fiscalYear.findMany({
+      where: { businessId },
+      orderBy: { startDate: 'desc' },
+    });
+  }
+
+  async closeFiscalYear(
+    user: AuthenticatedUser,
+    input: {
+      label: string;
+      startDate: string;
+      endDate: string;
+      nextLabel?: string;
+      nextStartDate?: string;
+      nextEndDate?: string;
+      resetVoucherNumbers?: boolean;
+    },
+  ) {
+    const cleanLabel = input.label.trim();
+    const existingClosed = await this.prisma.fiscalYear.findUnique({
+      where: { businessId_label: { businessId: user.businessId, label: cleanLabel } },
+    });
+    if (existingClosed?.isClosed) {
+      throw new ConflictException(`Financial Year ${cleanLabel} is already closed`);
+    }
+
+    const pnl = await this.getProfitAndLoss(user.businessId, input.startDate, input.endDate);
+    const [capitalAcc, salesAcc, expAcc] = await Promise.all([
+      this.prisma.chartOfAccount.findUnique({
+        where: { businessId_code: { businessId: user.businessId, code: '3000' } },
+      }),
+      this.prisma.chartOfAccount.findUnique({
+        where: { businessId_code: { businessId: user.businessId, code: '4000' } },
+      }),
+      this.prisma.chartOfAccount.findUnique({
+        where: { businessId_code: { businessId: user.businessId, code: '5100' } },
+      }),
+    ]);
+
+    return this.prisma.$transaction(async (tx) => {
+      let closingEntryNumber: string | null = null;
+      const net = Number(pnl.netProfit.toFixed(2));
+      if (net !== 0 && capitalAcc && (net > 0 ? salesAcc : expAcc)) {
+        closingEntryNumber = await this.sequenceService.nextNumber(
+          tx,
+          user.businessId,
+          'JOURNAL_ENTRY',
+          'JV-',
+        );
+        const absAmt = Math.abs(net);
+        const counterAccId = net > 0 ? salesAcc!.id : expAcc!.id;
+        await tx.journalEntry.create({
+          data: {
+            businessId: user.businessId,
+            entryNumber: closingEntryNumber,
+            entryDate: new Date(`${input.endDate}T23:59:59.000Z`),
+            referenceType: 'FY_CLOSING',
+            narration: `FY ${cleanLabel} Year-End Closing (${net >= 0 ? 'Net Profit' : 'Net Loss'} transferred to Capital)`,
+            lines: {
+              create:
+                net > 0
+                  ? [
+                      { accountId: counterAccId, debit: absAmt, credit: 0, memo: `Closing ${cleanLabel}` },
+                      { accountId: capitalAcc.id, debit: 0, credit: absAmt, memo: `Profit ${cleanLabel}` },
+                    ]
+                  : [
+                      { accountId: capitalAcc.id, debit: absAmt, credit: 0, memo: `Loss ${cleanLabel}` },
+                      { accountId: counterAccId, debit: 0, credit: absAmt, memo: `Closing ${cleanLabel}` },
+                    ],
+            },
+          },
+        });
+      }
+
+      const closedFy = await tx.fiscalYear.upsert({
+        where: { businessId_label: { businessId: user.businessId, label: cleanLabel } },
+        update: {
+          startDate: new Date(input.startDate),
+          endDate: new Date(input.endDate),
+          isClosed: true,
+        },
+        create: {
+          businessId: user.businessId,
+          label: cleanLabel,
+          startDate: new Date(input.startDate),
+          endDate: new Date(input.endDate),
+          isClosed: true,
+        },
+      });
+
+      let nextFy = null;
+      if (input.nextLabel?.trim() && input.nextStartDate && input.nextEndDate) {
+        nextFy = await tx.fiscalYear.upsert({
+          where: {
+            businessId_label: { businessId: user.businessId, label: input.nextLabel.trim() },
+          },
+          update: {
+            startDate: new Date(input.nextStartDate),
+            endDate: new Date(input.nextEndDate),
+            isClosed: false,
+          },
+          create: {
+            businessId: user.businessId,
+            label: input.nextLabel.trim(),
+            startDate: new Date(input.nextStartDate),
+            endDate: new Date(input.nextEndDate),
+            isClosed: false,
+          },
+        });
+      }
+
+      if (input.resetVoucherNumbers) {
+        await tx.documentSequence.updateMany({
+          where: { businessId: user.businessId },
+          data: { lastNumber: 0 },
+        });
+      }
+
+      return {
+        closedFiscalYear: closedFy,
+        nextFiscalYear: nextFy,
+        netProfitTransferred: net,
+        closingEntryNumber,
+        vouchersReset: Boolean(input.resetVoucherNumbers),
+      };
+    });
+  }
 }

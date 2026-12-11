@@ -34,6 +34,7 @@ interface Dealer {
   shopName: string;
   mobile: string;
   gstin: string | null;
+  category?: string | null;
   outstanding: number;
 }
 
@@ -47,6 +48,22 @@ interface Product {
   sellingPrice: number;
   taxPercent: number;
   currentStock: number;
+  prices?: Array<{ tierName: string; price: number }>;
+}
+
+function resolveTierRate(
+  product: Product | undefined,
+  dealerCategory?: string | null,
+): number | null {
+  if (!product || !dealerCategory || !product.prices?.length) return null;
+  const target = dealerCategory.trim().toLowerCase();
+  const exact = product.prices.find((r) => r.tierName.trim().toLowerCase() === target);
+  if (exact && exact.price > 0) return exact.price;
+  const partial = product.prices.find((r) => {
+    const k = r.tierName.trim().toLowerCase();
+    return target.includes(k) || k.includes(target);
+  });
+  return partial && partial.price > 0 ? partial.price : null;
 }
 
 interface Godown {
@@ -379,7 +396,9 @@ export default function SalesPage() {
       return { unitPrice: hit.unitPrice, discountPercent: hit.discountPercent };
     }
     const p = products.find((x) => x.id === productId);
-    const base = p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0;
+    const activeDealer = dealers.find((d) => d.id === dealerId);
+    const tierPrice = resolveTierRate(p, activeDealer?.category);
+    const base = tierPrice ?? (p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0);
     return { unitPrice: base, discountPercent: 0 };
   }
 
@@ -445,7 +464,10 @@ export default function SalesPage() {
     (acc, l) => {
       const p = products.find((x) => x.id === l.productId);
       if (!p) return acc;
-      const fallbackRate = p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice;
+      const activeDealer = dealers.find((d) => d.id === dealerId);
+      const fallbackRate =
+        resolveTierRate(p, activeDealer?.category) ??
+        (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice);
       const rate =
         typeof l.unitPrice === 'number' && Number.isFinite(l.unitPrice)
           ? l.unitPrice
@@ -475,7 +497,10 @@ export default function SalesPage() {
       .filter((l) => l.productId && l.quantity > 0)
       .map((l) => {
         const p = products.find((x) => x.id === l.productId);
-        const fallbackRate = p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0;
+        const activeDealer = dealers.find((d) => d.id === dealerId);
+        const fallbackRate =
+          resolveTierRate(p, activeDealer?.category) ??
+          (p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0);
         const unitPrice =
           typeof l.unitPrice === 'number' && Number.isFinite(l.unitPrice)
             ? l.unitPrice
@@ -944,7 +969,10 @@ export default function SalesPage() {
               <tbody className="divide-y divide-slate-100">
                 {lines.map((line, idx) => {
                   const p = products.find((x) => x.id === line.productId);
-                  const fallbackRate = p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0;
+                  const activeDealer = dealers.find((d) => d.id === dealerId);
+                  const fallbackRate =
+                    resolveTierRate(p, activeDealer?.category) ??
+                    (p ? (p.dealerPrice > 0 ? p.dealerPrice : p.sellingPrice) : 0);
                   const lastPartyRate = line.productId ? lastDealerRates[line.productId] : undefined;
                   const rate =
                     typeof line.unitPrice === 'number' && Number.isFinite(line.unitPrice)

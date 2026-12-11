@@ -561,4 +561,53 @@ export class DealersService {
       ...ledger,
     };
   }
+
+  async bulkImportDealers(
+    user: AuthenticatedUser,
+    items: Array<{
+      name: string;
+      shopName: string;
+      mobile: string;
+      alternateMobile?: string;
+      gstin?: string;
+      category?: string;
+      creditLimit?: number;
+      openingBalance?: number;
+      address?: string;
+      city?: string;
+      state?: string;
+      pinCode?: string;
+    }>,
+  ) {
+    let createdCount = 0;
+    let skippedCount = 0;
+    const errors: Array<{ row: number; mobile: string; reason: string }> = [];
+
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      const mobile = item.mobile.trim();
+      try {
+        const dup = await this.prisma.dealer.findFirst({
+          where: { businessId: user.businessId, mobile },
+          select: { id: true },
+        });
+        if (dup) {
+          skippedCount += 1;
+          errors.push({ row: i + 1, mobile, reason: 'Dealer with this mobile already exists' });
+          continue;
+        }
+        await this.createDealer(user, item);
+        createdCount += 1;
+      } catch (err) {
+        skippedCount += 1;
+        errors.push({
+          row: i + 1,
+          mobile,
+          reason: err instanceof Error ? err.message : 'Unable to create customer/dealer',
+        });
+      }
+    }
+
+    return { createdCount, skippedCount, errors };
+  }
 }

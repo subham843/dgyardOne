@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
+import { BulkImportModal } from '@/components/bulk-import-modal';
 import { TallyLedgerView } from '@/components/TallyLedgerView';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -106,6 +107,7 @@ export default function DealersPage() {
   const [editingDealerId, setEditingDealerId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyAction, setBusyAction] = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
   const [profile, setProfile] = useState<DealerProfile | null>(null);
   const [ledger, setLedger] = useState<DealerLedgerRes | null>(null);
 
@@ -346,21 +348,30 @@ export default function DealersPage() {
           className="w-80 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
         />
         {canManage && (
-          <button
-            type="button"
-            onClick={() => {
-              if (showForm) {
-                resetForm();
-                setShowForm(false);
-              } else {
-                resetForm();
-                setShowForm(true);
-              }
-            }}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-          >
-            {showForm ? 'Cancel' : '+ Add Dealer'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowBulkImport(true)}
+              className="rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              Bulk Import CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (showForm) {
+                  resetForm();
+                  setShowForm(false);
+                } else {
+                  resetForm();
+                  setShowForm(true);
+                }
+              }}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              {showForm ? 'Cancel' : '+ Add Dealer'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -876,6 +887,27 @@ export default function DealersPage() {
           />
         </div>
       )}
+
+      <BulkImportModal
+        open={showBulkImport}
+        onClose={() => setShowBulkImport(false)}
+        title="Bulk Import Customers / Dealers"
+        subtitle="Upload or paste customer rows from Excel / CSV"
+        endpoint="/dealers/bulk-import"
+        sampleFilename="dgyard-customers-template.csv"
+        columns={[
+          { key: 'name', label: 'Contact Name', required: true, sample: 'Ramesh Sharma' },
+          { key: 'shopName', label: 'Shop / Firm Name', required: true, sample: 'Sharma Medical Store' },
+          { key: 'mobile', label: 'Mobile', required: true, sample: '9876543210' },
+          { key: 'gstin', label: 'GSTIN', sample: '27AAAAA0000A1Z5' },
+          { key: 'category', label: 'Category', sample: 'Retailer' },
+          { key: 'creditLimit', label: 'Credit Limit', type: 'number', sample: '50000' },
+          { key: 'openingBalance', label: 'Opening Balance', type: 'number', sample: '0' },
+          { key: 'city', label: 'City', sample: 'Pune' },
+          { key: 'state', label: 'State', sample: 'Maharashtra' },
+        ]}
+        onImported={() => loadDealers()}
+      />
     </ErpShell>
   );
 }

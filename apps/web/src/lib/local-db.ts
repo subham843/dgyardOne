@@ -129,6 +129,21 @@ async function idbGetAllEntries(storeName: string): Promise<Array<[string, unkno
   });
 }
 
+async function idbClearStore(storeName: string): Promise<void> {
+  const db = await openIdb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 /**
  * Pure TypeScript SHA-256 fallback for environments where `crypto.subtle`
  * is unavailable (e.g., plain HTTP LAN preview).
@@ -269,6 +284,19 @@ export async function hydrateLocalDatabase(): Promise<void> {
   return hydrationPromise;
 }
 
+export async function resetLocalBrowserCacheAndRehydrate(): Promise<void> {
+  memoryGetCache.clear();
+  memorySnapshot = null;
+  hydratedFromDesktopOrIdb = false;
+  hydrationPromise = null;
+  await Promise.all([
+    idbClearStore(STORE_KV),
+    idbClearStore(STORE_GET_CACHE),
+    idbClearStore(STORE_AUTH),
+  ]);
+  await hydrateLocalDatabase();
+}
+
 export async function saveOfflineLoginCredentials<
   TUser extends { mobile?: string; email?: string | null },
 >(identifier: string, password: string, user: TUser): Promise<void> {
@@ -308,9 +336,10 @@ export async function verifyOfflineLoginCredentials<TUser>(
   if (!key || !password) return null;
 
   try {
-    const desktopResult = await window.dgyardDesktop?.db?.verifyOfflineLogin(key, password);
-    if (desktopResult?.ok && desktopResult.user) {
-      return desktopResult.user as TUser;
+    const desktopDb = window.dgyardDesktop?.db;
+    if (desktopDb) {
+      const desktopResult = await desktopDb.verifyOfflineLogin(key, password);
+      return desktopResult?.ok && desktopResult.user ? (desktopResult.user as TUser) : null;
     }
   } catch {
     // Fall back to IndexedDB verifier

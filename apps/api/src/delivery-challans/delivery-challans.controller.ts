@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@ne
 import { z } from 'zod';
 import { PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -38,6 +39,7 @@ const statusSchema = z.object({
 });
 
 @Controller('delivery-challans')
+@RequireModule('delivery-challans')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class DeliveryChallansController {
   constructor(private readonly challansService: DeliveryChallansService) {}

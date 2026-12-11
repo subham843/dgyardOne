@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -111,6 +112,35 @@ const updateProductSchema = z.object({
 
 const bulkDeleteSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200),
+});
+
+const tierPricesSchema = z.object({
+  prices: z.array(
+    z.object({
+      tierName: z.string().min(1).max(60),
+      price: z.number().min(0),
+    }),
+  ),
+});
+
+const bulkImportProductsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        name: z.string().min(2).max(180),
+        sku: z.string().min(1).max(60),
+        barcode: z.string().max(80).optional(),
+        hsnCode: z.string().max(20).optional(),
+        taxPercent: z.number().min(0).max(100).optional(),
+        purchasePrice: z.number().min(0).optional(),
+        dealerPrice: z.number().min(0).optional(),
+        sellingPrice: z.number().min(0),
+        mrp: z.number().min(0).optional(),
+        minStockLevel: z.number().int().min(0).optional(),
+      }),
+    )
+    .min(1)
+    .max(500),
 });
 
 const scanProductImageSchema = z
@@ -349,5 +379,25 @@ export class MastersController {
     @Body(new ZodValidationPipe(bulkDeleteSchema)) body: z.infer<typeof bulkDeleteSchema>,
   ) {
     return this.mastersService.bulkDeleteProducts(user.businessId, user.memberId, body.ids);
+  }
+
+  @Post('products/bulk-import')
+  @RequirePermissions(PERMISSIONS.PRODUCTS_MANAGE)
+  bulkImportProducts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(bulkImportProductsSchema))
+    body: z.infer<typeof bulkImportProductsSchema>,
+  ) {
+    return this.mastersService.bulkImportProducts(user.businessId, user.memberId, body.items);
+  }
+
+  @Put('products/:id/tier-prices')
+  @RequirePermissions(PERMISSIONS.PRODUCTS_MANAGE)
+  setProductTierPrices(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(tierPricesSchema)) body: z.infer<typeof tierPricesSchema>,
+  ) {
+    return this.mastersService.setProductTierPrices(user.businessId, id, body.prices);
   }
 }

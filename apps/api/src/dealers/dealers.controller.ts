@@ -54,6 +54,10 @@ const bulkDeleteDealersSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200),
 });
 
+const bulkImportDealersSchema = z.object({
+  items: z.array(createDealerSchema).min(1).max(500),
+});
+
 @Controller('dealers')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class DealersController {
@@ -142,5 +146,15 @@ export class DealersController {
     body: z.infer<typeof bulkDeleteDealersSchema>,
   ) {
     return this.dealersService.bulkDeleteDealers(user, body.ids);
+  }
+
+  @Post('bulk-import')
+  @RequirePermissions(PERMISSIONS.DEALERS_MANAGE)
+  bulkImportDealers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(bulkImportDealersSchema))
+    body: z.infer<typeof bulkImportDealersSchema>,
+  ) {
+    return this.dealersService.bulkImportDealers(user, body.items);
   }
 }

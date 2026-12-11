@@ -240,4 +240,53 @@ export class NotificationsScheduler {
       this.logger.warn(`Check-out reminder job failed: ${String(err)}`);
     }
   }
+
+  @Cron('0 45 9 * * *', { timeZone: 'Asia/Kolkata' })
+  async sendSubscriptionExpiryAlerts() {
+    const { start } = this.getTodayIstRange();
+    const sevenDaysAhead = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    try {
+      const businesses = await this.prisma.business.findMany({
+        where: {
+          isActive: true,
+          billingCycle: { not: 'PERPETUAL' },
+          subscriptionExpiresAt: { lte: sevenDaysAhead },
+          subscriptionStatus: { in: ['ACTIVE', 'TRIAL', 'GRACE'] },
+        },
+        select: { id: true, name: true, subscriptionExpiresAt: true },
+      });
+
+      for (const biz of businesses) {
+        const alreadySent = await this.prisma.notification.findFirst({
+          where: {
+            businessId: biz.id,
+            eventType: 'SUBSCRIPTION_EXPIRY_ALERT',
+            createdAt: { gte: start },
+          },
+          select: { id: true },
+        });
+        if (alreadySent || !biz.subscriptionExpiresAt) continue;
+
+        const daysLeft = Math.ceil(
+          (biz.subscriptionExpiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000),
+        );
+        const body =
+          daysLeft <= 0
+            ? `Your ${biz.name} license has expired. Renew now in License & Devices Portal to keep working uninterrupted.`
+            : `Your ${biz.name} license expires in ${daysLeft} day(s) (${biz.subscriptionExpiresAt.toLocaleDateString('en-IN')}). Renew early from License & Devices Portal.`;
+
+        await this.notificationsService.notifyRoles({
+          businessId: biz.id,
+          roleCodes: ['OWNER'],
+          eventType: 'SUBSCRIPTION_EXPIRY_ALERT',
+          title: daysLeft <= 0 ? 'License Expired — Renew Now' : `License Expiring in ${daysLeft}d`,
+          body,
+          targetScreen: 'settings',
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`Subscription expiry reminder job failed: ${String(err)}`);
+    }
+  }
 }

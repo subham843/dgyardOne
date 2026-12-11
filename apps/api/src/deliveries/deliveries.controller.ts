@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/c
 import { z } from 'zod';
 import { DELIVERY_MODES, DELIVERY_STATUSES, PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -19,6 +20,7 @@ const updateDeliverySchema = z.object({
 });
 
 @Controller('deliveries')
+@RequireModule('delivery')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class DeliveriesController {
   constructor(private readonly deliveriesService: DeliveriesService) {}

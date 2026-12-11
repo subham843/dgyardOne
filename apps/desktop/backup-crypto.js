@@ -28,7 +28,7 @@ function encryptCosmoBackup(backupPayload, password) {
     format: 'COSMOTRACK_BAK_V1',
     encrypted: true,
     passwordProtected: Boolean(password && String(password).trim().length > 0),
-    businessName: businessObj.name || 'CosmoTrack Business',
+    businessName: businessObj.name || 'D.G.Yard One Business',
     exportedAt:
       backupPayload && typeof backupPayload.exportedAt === 'string'
         ? backupPayload.exportedAt
@@ -45,11 +45,11 @@ function encryptCosmoBackup(backupPayload, password) {
 
 function decryptCosmoBackup(rawText, password) {
   const parsed = JSON.parse(rawText);
-  if (parsed && parsed.version === '1.0' && parsed.format !== 'COSMOTRACK_BAK_V1') {
+  if (parsed && parsed.version === '1.0' && parsed.format !== 'COSMOTRACK_BAK_V1' && parsed.format !== 'DGYARD_BAK_V1') {
     return parsed;
   }
-  if (!parsed || parsed.format !== 'COSMOTRACK_BAK_V1') {
-    throw new Error('Unrecognized CosmoTrack backup file format.');
+  if (!parsed || (parsed.format !== 'COSMOTRACK_BAK_V1' && parsed.format !== 'DGYARD_BAK_V1')) {
+    throw new Error('Unrecognized D.G.Yard One backup file format.');
   }
   if (parsed.passwordProtected && (!password || !String(password).trim())) {
     throw new Error('BACKUP_PASSWORD_REQUIRED');

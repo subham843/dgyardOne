@@ -2,6 +2,7 @@ import { Body, Controller, Get, Patch, Post, Query, UseGuards } from '@nestjs/co
 import { z } from 'zod';
 import { PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -27,6 +28,7 @@ const pingsSchema = z.object({
 });
 
 @Controller('tracking')
+@RequireModule('live-tracking')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class TrackingController {
   constructor(private readonly trackingService: TrackingService) {}

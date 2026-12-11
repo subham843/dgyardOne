@@ -191,22 +191,60 @@ if (!gotLock) {
 
     ipcMain.handle('dgyard:dataPath:getInfo', () => ({
       ...dataConfig.getPaths(),
+      ...dataConfig.getCompanyState(),
       backups: listLocalBackups(),
     }));
 
+    ipcMain.handle('dgyard:companies:list', () => ({
+      ...dataConfig.getPaths(),
+      ...dataConfig.getCompanyState(),
+    }));
+
+    ipcMain.handle('dgyard:companies:create', (_event, payload) => {
+      const created = dataConfig.createCompany(payload || {});
+      localStore.setDataDir(created.paths.dataDir);
+      licenseStore.setDataDir(created.paths.dataDir);
+      if (payload?.seedSnapshot) {
+        localStore.saveSnapshot(payload.seedSnapshot);
+      }
+      if (payload?.offlineAuth?.identifier && payload?.offlineAuth?.password && payload?.offlineAuth?.user) {
+        localStore.saveAuth(
+          payload.offlineAuth.identifier,
+          payload.offlineAuth.password,
+          payload.offlineAuth.user,
+        );
+      }
+      return {
+        ok: true,
+        ...created,
+        backups: listLocalBackups(),
+      };
+    });
+
+    ipcMain.handle('dgyard:companies:switch', (_event, companyId) => {
+      const switched = dataConfig.switchCompany(companyId);
+      localStore.setDataDir(switched.paths.dataDir);
+      licenseStore.setDataDir(switched.paths.dataDir);
+      return {
+        ok: true,
+        ...switched,
+        backups: listLocalBackups(),
+      };
+    });
+
     ipcMain.handle('dgyard:dataPath:browse', async () => {
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: 'Select CosmoTrack Data Folder',
+        title: 'Select D.G.Yard One Data Folder',
         defaultPath: dataConfig.getPaths().dataDir,
         properties: ['openDirectory', 'createDirectory'],
       });
       if (result.canceled || !result.filePaths?.[0]) {
-        return { ok: false, canceled: true, ...dataConfig.getPaths(), backups: listLocalBackups() };
+        return { ok: false, canceled: true, ...dataConfig.getPaths(), ...dataConfig.getCompanyState(), backups: listLocalBackups() };
       }
       const nextPaths = dataConfig.changeDataDir(result.filePaths[0], true);
       localStore.setDataDir(nextPaths.dataDir);
       licenseStore.setDataDir(nextPaths.dataDir);
-      return { ok: true, canceled: false, ...nextPaths, backups: listLocalBackups() };
+      return { ok: true, canceled: false, ...nextPaths, ...dataConfig.getCompanyState(), backups: listLocalBackups() };
     });
 
     ipcMain.handle('dgyard:dataPath:openFolder', async () => {
@@ -217,16 +255,16 @@ if (!gotLock) {
 
     ipcMain.handle('dgyard:backup:saveEncrypted', async (_event, args) => {
       const { backupsDir } = dataConfig.getPaths();
-      const safeBiz = String(args?.businessName || 'CosmoTrack')
+      const safeBiz = String(args?.businessName || 'D.G.Yard_One')
         .replace(/[^a-z0-9-_]+/gi, '_')
         .slice(0, 28);
       const stamp = new Date().toISOString().slice(0, 10);
       const defaultPath = path.join(backupsDir, `${safeBiz}-${stamp}.cosmobak`);
       const res = await dialog.showSaveDialog(mainWindow, {
-        title: 'Save Encrypted CosmoTrack Offline Backup (.cosmobak)',
+        title: 'Save Encrypted D.G.Yard One Offline Backup (.cosmobak)',
         defaultPath,
         filters: [
-          { name: 'CosmoTrack Encrypted Backup', extensions: ['cosmobak'] },
+          { name: 'D.G.Yard One Encrypted Backup', extensions: ['cosmobak'] },
           { name: 'JSON Backup', extensions: ['json'] },
         ],
       });
@@ -247,7 +285,7 @@ if (!gotLock) {
 
     ipcMain.handle('dgyard:backup:saveQuick', (_event, args) => {
       const { backupsDir } = dataConfig.getPaths();
-      const safeBiz = String(args?.businessName || 'CosmoTrack')
+      const safeBiz = String(args?.businessName || 'D.G.Yard_One')
         .replace(/[^a-z0-9-_]+/gi, '_')
         .slice(0, 28);
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -264,11 +302,11 @@ if (!gotLock) {
 
     ipcMain.handle('dgyard:backup:pickAndDecrypt', async (_event, args) => {
       const res = await dialog.showOpenDialog(mainWindow, {
-        title: 'Select CosmoTrack Backup File (.cosmobak or .json)',
+        title: 'Select D.G.Yard One Backup File (.cosmobak or .json)',
         defaultPath: dataConfig.getPaths().backupsDir,
         properties: ['openFile'],
         filters: [
-          { name: 'CosmoTrack Backups', extensions: ['cosmobak', 'json'] },
+          { name: 'D.G.Yard One Backups', extensions: ['cosmobak', 'json'] },
         ],
       });
       if (res.canceled || !res.filePaths?.[0]) return { ok: false, canceled: true };

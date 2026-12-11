@@ -480,7 +480,7 @@ export class BusinessService {
       }
     }
     if (!b || b.version !== '1.0') {
-      throw new BadRequestException('Invalid backup file format (expected CosmoTrack v1.0 backup)');
+      throw new BadRequestException('Invalid backup file format (expected D.G.Yard One v1.0 backup)');
     }
 
     const asArray = <T>(key: string): T[] => (Array.isArray(b[key]) ? (b[key] as T[]) : []);
@@ -1103,7 +1103,7 @@ export class BusinessService {
         title: `App Update Available • v${payload.latestVersion}`,
         body:
           (payload.releaseNotes as string | null) ||
-          `A new version (v${payload.latestVersion}) of CosmoTrack ERP is ready. Open Settings or Update prompt to install.`,
+          `A new version (v${payload.latestVersion}) of D.G.Yard One is ready. Open Settings or Update prompt to install.`,
         targetScreen: 'settings',
       });
     }

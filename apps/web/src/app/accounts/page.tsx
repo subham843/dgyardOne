@@ -120,8 +120,17 @@ interface BankReconRes {
   }>;
 }
 
-type AccTab = 'pnl' | 'balance' | 'trial' | 'cashbank' | 'reconcile' | 'ledger' | 'journals' | 'coa';
+type AccTab = 'pnl' | 'balance' | 'trial' | 'cashbank' | 'reconcile' | 'fiscal' | 'ledger' | 'journals' | 'coa';
 const todayStr = () => new Date().toISOString().slice(0, 10);
+
+interface FiscalYearRow {
+  id: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  isClosed: boolean;
+  closedAt: string | null;
+}
 
 export default function AccountsPage() {
   const { user } = useAuth();
@@ -170,6 +179,23 @@ export default function AccountsPage() {
   const [reconCsvText, setReconCsvText] = useState('');
   const [reconLoading, setReconLoading] = useState(false);
 
+  // Fiscal Year Closing state
+  const [fiscalYears, setFiscalYears] = useState<FiscalYearRow[]>([]);
+  const [fyForm, setFyForm] = useState(() => {
+    const y = new Date().getFullYear();
+    const startYear = new Date().getMonth() >= 3 ? y : y - 1;
+    return {
+      label: `FY ${startYear}-${String(startYear + 1).slice(-2)}`,
+      startDate: `${startYear}-04-01`,
+      endDate: `${startYear + 1}-03-31`,
+      nextLabel: `FY ${startYear + 1}-${String(startYear + 2).slice(-2)}`,
+      nextStartDate: `${startYear + 1}-04-01`,
+      nextEndDate: `${startYear + 2}-03-31`,
+      resetVoucherNumbers: true,
+    };
+  });
+  const [fyClosingBusy, setFyClosingBusy] = useState(false);
+
   const loadAll = useCallback(async () => {
     setError(null);
     try {
@@ -178,7 +204,7 @@ export default function AccountsPage() {
       if (to) qs.set('to', to);
       const qStr = qs.toString() ? `?${qs.toString()}` : '';
 
-      const [accs, tb, pl, bs, cb, bb, jvs, bks] = await Promise.all([
+      const [accs, tb, pl, bs, cb, bb, jvs, bks, fys] = await Promise.all([
         apiFetch<ChartAccount[]>('/accounting/accounts'),
         apiFetch<TrialBalanceRes>(`/accounting/trial-balance${qStr}`),
         apiFetch<ProfitLossRes>(`/accounting/profit-loss${qStr}`),
@@ -187,6 +213,7 @@ export default function AccountsPage() {
         apiFetch<LedgerRes>(`/accounting/bank-book${qStr}`),
         apiFetch<JournalRow[]>(`/accounting/journals${qStr}`),
         apiFetch<BankAccRow[]>('/accounting/bank-accounts'),
+        apiFetch<FiscalYearRow[]>('/accounting/fiscal-years').catch(() => []),
       ]);
       setAccounts(accs);
       setTrial(tb);
@@ -196,6 +223,7 @@ export default function AccountsPage() {
       setBankBook(bb);
       setJournals(jvs);
       setBanks(bks);
+      setFiscalYears(fys);
       if (!selectedAccountId && accs[0]) setSelectedAccountId(accs[0].id);
       if (!reconBankId && bks[0]) setReconBankId(bks[0].id);
     } catch (err) {
@@ -433,6 +461,7 @@ export default function AccountsPage() {
             { key: 'trial' as const, label: 'Trial Balance' },
             { key: 'cashbank' as const, label: 'Cash & Bank Book' },
             { key: 'reconcile' as const, label: 'Bank Reconciliation' },
+            { key: 'fiscal' as const, label: 'FY Closing' },
             { key: 'ledger' as const, label: 'Account Ledger' },
             { key: 'journals' as const, label: `Journal Book (${journals.length})` },
             { key: 'coa' as const, label: `Chart of Accounts (${accounts.length})` },
@@ -1233,6 +1262,172 @@ export default function AccountsPage() {
                   ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'fiscal' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6 space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Close Financial Year &amp; Carry Forward Books
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Automatically calculates Net Profit/Loss for the selected Financial Year, posts a
+                  closing journal entry to Capital (`3000`), locks the period, and optionally resets
+                  invoice &amp; voucher sequences to `1`.
+                </p>
+              </div>
+              {error && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                  {error}
+                </div>
+              )}
+              {success && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                  {success}
+                </div>
+              )}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError(null);
+                  setSuccess(null);
+                  setFyClosingBusy(true);
+                  try {
+                    const res = await apiFetch<{
+                      netProfit: number;
+                      voucherReset: boolean;
+                    }>('/accounting/fiscal-years/close', {
+                      method: 'POST',
+                      body: JSON.stringify(fyForm),
+                    });
+                    setSuccess(
+                      `${fyForm.label} closed cleanly! Net P&L transferred: ₹${Number(res.netProfit ?? 0).toLocaleString('en-IN')}${
+                        res.voucherReset ? ' • Document voucher numbers reset for new FY.' : ''
+                      }`,
+                    );
+                    await loadAll();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Unable to close fiscal year');
+                  } finally {
+                    setFyClosingBusy(false);
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Closing FY Label</label>
+                    <input
+                      required
+                      value={fyForm.label}
+                      onChange={(e) => setFyForm({ ...fyForm, label: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Start Date</label>
+                    <input
+                      type="date"
+                      required
+                      value={fyForm.startDate}
+                      onChange={(e) => setFyForm({ ...fyForm, startDate: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">End Date</label>
+                    <input
+                      type="date"
+                      required
+                      value={fyForm.endDate}
+                      onChange={(e) => setFyForm({ ...fyForm, endDate: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Next FY Label</label>
+                    <input
+                      value={fyForm.nextLabel}
+                      onChange={(e) => setFyForm({ ...fyForm, nextLabel: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Next Start</label>
+                    <input
+                      type="date"
+                      value={fyForm.nextStartDate}
+                      onChange={(e) => setFyForm({ ...fyForm, nextStartDate: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Next End</label>
+                    <input
+                      type="date"
+                      value={fyForm.nextEndDate}
+                      onChange={(e) => setFyForm({ ...fyForm, nextEndDate: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={fyForm.resetVoucherNumbers}
+                    onChange={(e) => setFyForm({ ...fyForm, resetVoucherNumbers: e.target.checked })}
+                  />
+                  Reset Invoice, Purchase, Order &amp; Receipt sequences to 1 for the new year
+                </label>
+                {canManage && (
+                  <button
+                    type="submit"
+                    disabled={fyClosingBusy}
+                    className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {fyClosingBusy ? 'Closing Books...' : 'Close Financial Year & Post Entry'}
+                  </button>
+                )}
+              </form>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Recorded Financial Years</h3>
+              {fiscalYears.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No Financial Year periods created yet. Closing your first period records it here.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {fiscalYears.map((fy) => (
+                    <div key={fy.id} className="flex items-center justify-between px-3.5 py-2.5 text-xs">
+                      <div>
+                        <div className="font-bold text-slate-900">{fy.label}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {new Date(fy.startDate).toLocaleDateString('en-IN')} &ndash;{' '}
+                          {new Date(fy.endDate).toLocaleDateString('en-IN')}
+                        </div>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          fy.isClosed
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-blue-50 text-blue-700'
+                        }`}
+                      >
+                        {fy.isClosed ? 'Closed & Carried Forward' : 'Active'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

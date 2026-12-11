@@ -56,6 +56,16 @@ const reconcileTxnSchema = z.object({
   isReconciled: z.boolean(),
 });
 
+const closeFiscalYearSchema = z.object({
+  label: z.string().min(4).max(40),
+  startDate: z.string().min(8),
+  endDate: z.string().min(8),
+  nextLabel: z.string().min(4).max(40).optional(),
+  nextStartDate: z.string().optional(),
+  nextEndDate: z.string().optional(),
+  resetVoucherNumbers: z.boolean().optional(),
+});
+
 @Controller('accounting')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AccountingController {
@@ -214,5 +224,21 @@ export class AccountingController {
     body: z.infer<typeof reconcileTxnSchema>,
   ) {
     return this.accountingService.toggleBankTxnReconcile(user.businessId, id, body.isReconciled);
+  }
+
+  @Get('fiscal-years')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_VIEW)
+  listFiscalYears(@CurrentUser() user: AuthenticatedUser) {
+    return this.accountingService.listFiscalYears(user.businessId);
+  }
+
+  @Post('fiscal-years/close')
+  @RequirePermissions(PERMISSIONS.ACCOUNTING_MANAGE)
+  closeFiscalYear(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(closeFiscalYearSchema))
+    body: z.infer<typeof closeFiscalYearSchema>,
+  ) {
+    return this.accountingService.closeFiscalYear(user, body);
   }
 }

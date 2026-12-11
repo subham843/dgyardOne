@@ -400,6 +400,10 @@ export class MastersService {
         category: { select: { id: true, name: true } },
         subcategory: { select: { id: true, name: true } },
         unit: { select: { id: true, name: true, shortCode: true } },
+        prices: {
+          select: { id: true, tierName: true, price: true },
+          orderBy: { tierName: 'asc' },
+        },
         inventoryBalances: {
           where: { quantity: { gt: 0 } },
           select: { quantity: true },
@@ -418,6 +422,7 @@ export class MastersService {
         mrp: Number(p.mrp),
         taxPercent: Number(p.taxPercent),
         unitConversionRate: Number(p.unitConversionRate ?? 1),
+        prices: p.prices.map((pr) => ({ ...pr, price: Number(pr.price) })),
         currentStock,
         inventoryBalances: undefined,
       };
@@ -719,5 +724,78 @@ export class MastersService {
           }
         : null,
     };
+  }
+
+  async setProductTierPrices(
+    businessId: string,
+    productId: string,
+    prices: Array<{ tierName: string; price: number }>,
+  ) {
+    const product = await this.prisma.product.findFirst({ where: { id: productId, businessId } });
+    if (!product) throw new NotFoundException('Product not found');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.productPrice.deleteMany({ where: { productId } });
+      const clean = prices
+        .map((p) => ({ tierName: p.tierName.trim().toUpperCase(), price: Number(p.price) }))
+        .filter((p) => p.tierName && p.price >= 0);
+      if (clean.length > 0) {
+        await tx.productPrice.createMany({
+          data: clean.map((p) => ({ productId, tierName: p.tierName, price: p.price })),
+        });
+      }
+    });
+
+    return this.prisma.productPrice.findMany({
+      where: { productId },
+      orderBy: { tierName: 'asc' },
+    });
+  }
+
+  async bulkImportProducts(
+    businessId: string,
+    memberId: string,
+    items: Array<{
+      name: string;
+      sku: string;
+      barcode?: string;
+      hsnCode?: string;
+      taxPercent?: number;
+      purchasePrice?: number;
+      dealerPrice?: number;
+      sellingPrice: number;
+      mrp?: number;
+      minStockLevel?: number;
+    }>,
+  ) {
+    let createdCount = 0;
+    let skippedCount = 0;
+    const errors: Array<{ sku: string; reason: string }> = [];
+
+    for (const item of items) {
+      try {
+        await this.createProduct(businessId, memberId, {
+          name: item.name,
+          sku: item.sku,
+          barcode: item.barcode,
+          hsnCode: item.hsnCode,
+          taxPercent: item.taxPercent ?? 18,
+          purchasePrice: item.purchasePrice ?? item.sellingPrice,
+          dealerPrice: item.dealerPrice ?? item.sellingPrice,
+          sellingPrice: item.sellingPrice,
+          mrp: item.mrp ?? item.sellingPrice,
+          minStockLevel: item.minStockLevel ?? 10,
+        });
+        createdCount += 1;
+      } catch (err) {
+        skippedCount += 1;
+        errors.push({
+          sku: item.sku,
+          reason: err instanceof Error ? err.message : 'Skipped',
+        });
+      }
+    }
+
+    return { createdCount, skippedCount, errors: errors.slice(0, 20) };
   }
 }

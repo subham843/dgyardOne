@@ -15,6 +15,7 @@ import {
 } from './api-client';
 import {
   hydrateLocalDatabase,
+  resetLocalBrowserCacheAndRehydrate,
   saveOfflineLoginCredentials,
   verifyOfflineLoginCredentials,
 } from './local-db';
@@ -44,6 +45,7 @@ interface AuthContextValue {
   user: SessionUser | null;
   loading: boolean;
   login: (identifier: string, password: string, redirectTo?: string) => Promise<void>;
+  activateOfflineSession: (offlineUser: SessionUser, redirectTo?: string) => Promise<void>;
   logout: (redirectTo?: string) => Promise<void>;
   updateSessionSubscription: (subscription: SubscriptionHealth) => void;
 }
@@ -112,25 +114,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const msg = err instanceof Error ? err.message : '';
         const allowOfflineFallback =
           isNetworkError(err) || /database.*unreachable|can't reach database|503/i.test(msg);
+        const isDesktop = typeof window !== 'undefined' && Boolean(window.dgyardDesktop?.isDesktop);
 
-        if (allowOfflineFallback) {
+        if (allowOfflineFallback || isDesktop) {
           const offlineUser = await verifyOfflineLoginCredentials<SessionUser>(
             cleanIdentifier,
             password,
           );
-          if (offlineUser) {
+          const isPureLocalWorkspace = Boolean(offlineUser?.business?.id?.startsWith('offline-'));
+          if (offlineUser && (allowOfflineFallback || isPureLocalWorkspace)) {
             setStoredSession(OFFLINE_SESSION_TOKEN, OFFLINE_SESSION_TOKEN, offlineUser);
             await hydrateLocalDatabase();
             setUser(offlineUser);
             router.replace(redirectTo);
             return;
           }
-          throw new Error(
-            'Offline and no saved credentials found on this device. Connect to internet once to sign in and download local data.',
-          );
+          if (allowOfflineFallback) {
+            throw new Error(
+              'Offline and no saved credentials found on this device. Connect to internet once to sign in and download local data.',
+            );
+          }
         }
         throw err;
       }
+    },
+    [router],
+  );
+
+  const activateOfflineSession = useCallback(
+    async (offlineUser: SessionUser, redirectTo = '/dashboard') => {
+      setStoredSession(OFFLINE_SESSION_TOKEN, OFFLINE_SESSION_TOKEN, offlineUser);
+      await resetLocalBrowserCacheAndRehydrate();
+      setUser(offlineUser);
+      router.replace(redirectTo);
     },
     [router],
   );
@@ -166,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, logout, updateSessionSubscription }}
+      value={{ user, loading, login, activateOfflineSession, logout, updateSessionSubscription }}
     >
       {children}
     </AuthContext.Provider>

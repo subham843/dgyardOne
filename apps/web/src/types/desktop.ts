@@ -74,6 +74,23 @@ export interface DgyardDesktopBridge {
   };
   dataCenter?: {
     getInfo: () => Promise<DesktopDataCenterInfo>;
+    listCompanies: () => Promise<DesktopCompanyState>;
+    createCompany: (payload: {
+      name: string;
+      gstin?: string;
+      city?: string;
+      industryType?: string;
+      mode?: string;
+      seedSnapshot?: Record<string, unknown>;
+      offlineAuth?: {
+        identifier: string;
+        password: string;
+        user: unknown;
+      };
+    }) => Promise<DesktopDataCenterInfo & { ok: boolean; company: DesktopCompanyEntry }>;
+    switchCompany: (
+      companyId: string,
+    ) => Promise<DesktopDataCenterInfo & { ok: boolean; company: DesktopCompanyEntry }>;
     browseDataPath: () => Promise<DesktopDataCenterInfo & { ok: boolean; canceled?: boolean }>;
     openDataFolder: () => Promise<{ ok: boolean; dataDir: string }>;
     saveEncryptedBackup: (
@@ -125,11 +142,33 @@ export interface DesktopLocalBackupEntry {
   modifiedAt: string;
 }
 
+export interface DesktopCompanyEntry {
+  id: string;
+  name: string;
+  gstin: string | null;
+  city: string | null;
+  industryType: string;
+  mode: string;
+  folderPath: string;
+  createdAt: string;
+  isDefault?: boolean;
+}
+
+export interface DesktopCompanyState {
+  rootDataDir: string;
+  activeCompanyId: string;
+  companies: DesktopCompanyEntry[];
+}
+
 export interface DesktopDataCenterInfo {
   dataDir: string;
+  rootDataDir?: string;
   backupsDir: string;
   dbFilePath: string;
   licenseFilePath: string;
+  activeCompanyId?: string;
+  activeCompanyName?: string;
+  companies?: DesktopCompanyEntry[];
   backups: DesktopLocalBackupEntry[];
 }
 

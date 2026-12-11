@@ -276,4 +276,42 @@ export class SuppliersService {
       ...ledger,
     };
   }
+
+  async bulkImportSuppliers(
+    businessId: string,
+    memberId: string,
+    items: Array<{
+      name: string;
+      contactPerson?: string;
+      mobile: string;
+      email?: string;
+      gstin?: string;
+      address?: string;
+      city?: string;
+      state?: string;
+      pinCode?: string;
+      openingBalance?: number;
+    }>,
+  ) {
+    let createdCount = 0;
+    let skippedCount = 0;
+    const errors: Array<{ row: number; name: string; reason: string }> = [];
+
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      try {
+        await this.createSupplier(businessId, memberId, item);
+        createdCount += 1;
+      } catch (err) {
+        skippedCount += 1;
+        errors.push({
+          row: i + 1,
+          name: item.name,
+          reason: err instanceof Error ? err.message : 'Unable to create supplier',
+        });
+      }
+    }
+
+    return { createdCount, skippedCount, errors };
+  }
 }

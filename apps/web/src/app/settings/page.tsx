@@ -13,6 +13,8 @@ import { ErpShell } from '@/components/erp-shell';
 import { LicenseActivationPanel, type LicenseStatusResponse } from '@/components/license-gate';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { resetLocalBrowserCacheAndRehydrate } from '@/lib/local-db';
+import { createDesktopOfflineCompany } from '@/lib/offline-company';
 import type { DesktopDataCenterInfo } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
@@ -106,7 +108,7 @@ interface MobileAppReleaseState {
 }
 
 export default function SettingsPage() {
-  const { user, updateSessionSubscription } = useAuth();
+  const { user, updateSessionSubscription, logout, activateOfflineSession } = useAuth();
   const canViewAudit = user?.permissions.includes(PERMISSIONS.AUDIT_LOGS_VIEW) ?? false;
   const canManage = user?.permissions.includes(PERMISSIONS.SETTINGS_MANAGE) ?? false;
 
@@ -132,6 +134,17 @@ export default function SettingsPage() {
   const [pendingEncryptedText, setPendingEncryptedText] = useState<string | null>(null);
   const [restorePreview, setRestorePreview] = useState<RestorePreview | null>(null);
   const [desktopDataInfo, setDesktopDataInfo] = useState<DesktopDataCenterInfo | null>(null);
+  const [showNewVaultForm, setShowNewVaultForm] = useState(false);
+  const [newVaultBusy, setNewVaultBusy] = useState(false);
+  const [newVaultForm, setNewVaultForm] = useState({
+    companyName: '',
+    gstin: '',
+    city: '',
+    industryType: 'GENERAL_TRADING' as IndustryProfileCode,
+    adminName: '',
+    adminMobile: '',
+    adminPassword: '',
+  });
   const [cloudBackups, setCloudBackups] = useState<
     Array<{
       id: string;
@@ -419,6 +432,37 @@ export default function SettingsPage() {
     if (res.ok) {
       setDesktopDataInfo(res);
       setMessage(`Desktop Data Path switched to: ${res.dataDir}`);
+    }
+  }
+
+  async function handleSwitchDesktopCompany(companyId: string) {
+    const dc = typeof window !== 'undefined' ? window.dgyardDesktop?.dataCenter : undefined;
+    if (!dc || !desktopDataInfo || companyId === desktopDataInfo.activeCompanyId) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await dc.switchCompany(companyId);
+      setDesktopDataInfo(res);
+      await resetLocalBrowserCacheAndRehydrate();
+      await logout('/login');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to switch desktop company vault');
+    }
+  }
+
+  async function handleCreateDesktopVault(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    setNewVaultBusy(true);
+    try {
+      const { sessionUser } = await createDesktopOfflineCompany(newVaultForm);
+      setShowNewVaultForm(false);
+      await activateOfflineSession(sessionUser, '/dashboard');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create local company vault');
+    } finally {
+      setNewVaultBusy(false);
     }
   }
 
@@ -1263,6 +1307,157 @@ export default function SettingsPage() {
                   <span className="font-sans font-semibold text-slate-500">Backups Folder:</span>{' '}
                   {desktopDataInfo.backupsDir}
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">
+                      Multi-Company Local Vaults ({desktopDataInfo.companies?.length ?? 1})
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Each company gets its own isolated PC folder, local ledger database &amp; offline license.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewVaultForm((prev) => !prev)}
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    {showNewVaultForm ? 'Cancel' : '+ Add New Offline Company'}
+                  </button>
+                </div>
+
+                {desktopDataInfo.companies && desktopDataInfo.companies.length > 0 && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {desktopDataInfo.companies.map((co) => {
+                      const isActive = co.id === desktopDataInfo.activeCompanyId;
+                      return (
+                        <div
+                          key={co.id}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                            isActive
+                              ? 'border-indigo-400 bg-white shadow-sm'
+                              : 'border-slate-200 bg-white/80'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-bold text-slate-900">{co.name}</div>
+                            <div className="truncate text-[10px] text-slate-500">
+                              {co.city || 'Local PC'} {co.gstin ? `• ${co.gstin}` : ''}
+                            </div>
+                          </div>
+                          {isActive ? (
+                            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                              Active
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleSwitchDesktopCompany(co.id)}
+                              className="shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                            >
+                              Switch
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {showNewVaultForm && (
+                  <form
+                    onSubmit={handleCreateDesktopVault}
+                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5"
+                  >
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      <input
+                        type="text"
+                        required
+                        value={newVaultForm.companyName}
+                        onChange={(e) =>
+                          setNewVaultForm({ ...newVaultForm, companyName: e.target.value })
+                        }
+                        placeholder="Company Name *"
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={newVaultForm.city}
+                        onChange={(e) => setNewVaultForm({ ...newVaultForm, city: e.target.value })}
+                        placeholder="City"
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={newVaultForm.gstin}
+                        onChange={(e) =>
+                          setNewVaultForm({ ...newVaultForm, gstin: e.target.value })
+                        }
+                        placeholder="GSTIN (Optional)"
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs uppercase"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                      <select
+                        value={newVaultForm.industryType}
+                        onChange={(e) =>
+                          setNewVaultForm({
+                            ...newVaultForm,
+                            industryType: e.target.value as IndustryProfileCode,
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                      >
+                        {INDUSTRY_PROFILES.map((code) => (
+                          <option key={code} value={code}>
+                            {INDUSTRY_PRESETS[code].shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        required
+                        value={newVaultForm.adminName}
+                        onChange={(e) =>
+                          setNewVaultForm({ ...newVaultForm, adminName: e.target.value })
+                        }
+                        placeholder="Admin Name *"
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={newVaultForm.adminMobile}
+                        onChange={(e) =>
+                          setNewVaultForm({ ...newVaultForm, adminMobile: e.target.value })
+                        }
+                        placeholder="Login Mobile *"
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                      />
+                      <input
+                        type="password"
+                        required
+                        value={newVaultForm.adminPassword}
+                        onChange={(e) =>
+                          setNewVaultForm({ ...newVaultForm, adminPassword: e.target.value })
+                        }
+                        placeholder="Password *"
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={newVaultBusy}
+                        className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        {newVaultBusy ? 'Creating Vault...' : 'Create & Switch to New Company'}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
 
               {desktopDataInfo.backups.length > 0 && (

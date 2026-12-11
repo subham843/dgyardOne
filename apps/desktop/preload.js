@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('dgyardDesktop', {
   },
   dataCenter: {
     getInfo: () => ipcRenderer.invoke('dgyard:dataPath:getInfo'),
+    listCompanies: () => ipcRenderer.invoke('dgyard:companies:list'),
+    createCompany: (payload) => ipcRenderer.invoke('dgyard:companies:create', payload),
+    switchCompany: (companyId) => ipcRenderer.invoke('dgyard:companies:switch', companyId),
     browseDataPath: () => ipcRenderer.invoke('dgyard:dataPath:browse'),
     openDataFolder: () => ipcRenderer.invoke('dgyard:dataPath:openFolder'),
     saveEncryptedBackup: (payload, password, businessName) =>

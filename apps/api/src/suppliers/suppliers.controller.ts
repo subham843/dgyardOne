@@ -39,6 +39,10 @@ const bulkDeleteSuppliersSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200),
 });
 
+const bulkImportSuppliersSchema = z.object({
+  items: z.array(createSupplierSchema).min(1).max(500),
+});
+
 @Controller('suppliers')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class SuppliersController {
@@ -88,6 +92,16 @@ export class SuppliersController {
     body: z.infer<typeof bulkDeleteSuppliersSchema>,
   ) {
     return this.suppliersService.bulkDeleteSuppliers(user.businessId, user.memberId, body.ids);
+  }
+
+  @Post('bulk-import')
+  @RequirePermissions(PERMISSIONS.SUPPLIERS_MANAGE)
+  bulkImportSuppliers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(bulkImportSuppliersSchema))
+    body: z.infer<typeof bulkImportSuppliersSchema>,
+  ) {
+    return this.suppliersService.bulkImportSuppliers(user.businessId, user.memberId, body.items);
   }
 
   @Get(':id/ledger')

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
+import { BulkImportModal } from '@/components/bulk-import-modal';
 import { TallyLedgerView } from '@/components/TallyLedgerView';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -61,6 +62,7 @@ export default function SuppliersPage() {
   const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyAction, setBusyAction] = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
   const [ledger, setLedger] = useState<SupplierLedgerResponse | null>(null);
 
   const [name, setName] = useState('');
@@ -271,21 +273,30 @@ export default function SuppliersPage() {
           className="w-72 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
         />
         {canManage && (
-          <button
-            type="button"
-            onClick={() => {
-              if (showForm) {
-                resetForm();
-                setShowForm(false);
-              } else {
-                resetForm();
-                setShowForm(true);
-              }
-            }}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-          >
-            {showForm ? 'Cancel' : '+ Add Supplier'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowBulkImport(true)}
+              className="rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              Bulk Import CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (showForm) {
+                  resetForm();
+                  setShowForm(false);
+                } else {
+                  resetForm();
+                  setShowForm(true);
+                }
+              }}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              {showForm ? 'Cancel' : '+ Add Supplier'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -652,6 +663,26 @@ export default function SuppliersPage() {
           />
         </div>
       )}
+
+      <BulkImportModal
+        open={showBulkImport}
+        onClose={() => setShowBulkImport(false)}
+        title="Bulk Import Suppliers"
+        subtitle="Upload or paste vendor/supplier rows from Excel / CSV"
+        endpoint="/suppliers/bulk-import"
+        sampleFilename="dgyard-suppliers-template.csv"
+        columns={[
+          { key: 'name', label: 'Supplier Name', required: true, sample: 'Aarti Formulations Pvt Ltd' },
+          { key: 'contactPerson', label: 'Contact Person', sample: 'Vikram Patel' },
+          { key: 'mobile', label: 'Mobile', required: true, sample: '9820112233' },
+          { key: 'email', label: 'Email', sample: 'sales@aartipharma.in' },
+          { key: 'gstin', label: 'GSTIN', sample: '24AAAAA0000A1Z5' },
+          { key: 'openingBalance', label: 'Opening Balance', type: 'number', sample: '0' },
+          { key: 'city', label: 'City', sample: 'Ahmedabad' },
+          { key: 'state', label: 'State', sample: 'Gujarat' },
+        ]}
+        onImported={() => loadSuppliers()}
+      />
     </ErpShell>
   );
 }
