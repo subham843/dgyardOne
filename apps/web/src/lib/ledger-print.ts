@@ -250,7 +250,15 @@ export function buildTallyLedgerPrintHtml(
   <meta charset="utf-8" />
   <title>&nbsp;</title>
   <style>
-    @page { size: ${pageCss.cssSize}; margin: 0 !important; }
+    @page { size: ${pageCss.cssSize}; margin: 0; }
+    @page {
+      @top-left { content: none; }
+      @top-center { content: none; }
+      @top-right { content: none; }
+      @bottom-left { content: none; }
+      @bottom-center { content: none; }
+      @bottom-right { content: none; }
+    }
     * { box-sizing: border-box; }
     body { font-family: monospace; color: #0f172a; margin: 0; padding: ${pageCss.marginCss}; font-size: 10.5px; line-height: 1.35; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .head { text-align: center; border-bottom: 1px dashed #64748b; padding-bottom: 6px; margin-bottom: 6px; }
@@ -323,7 +331,15 @@ export function buildTallyLedgerPrintHtml(
   <meta charset="utf-8" />
   <title>&nbsp;</title>
   <style>
-    @page { size: ${pageCss.cssSize}; margin: 0 !important; }
+    @page { size: ${pageCss.cssSize}; margin: 0; }
+    @page {
+      @top-left { content: none; }
+      @top-center { content: none; }
+      @top-right { content: none; }
+      @bottom-left { content: none; }
+      @bottom-center { content: none; }
+      @bottom-right { content: none; }
+    }
     * { box-sizing: border-box; }
     body {
       font-family: 'Segoe UI', Arial, Helvetica, sans-serif;

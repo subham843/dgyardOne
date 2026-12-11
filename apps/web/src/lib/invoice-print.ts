@@ -59,17 +59,16 @@ export interface InvoiceBusinessProfile {
  * Triggers window.print() while clearing document.title so browsers/PDF exporters
  * never stamp an app brand name or URL at the top of printed vouchers.
  */
-export function triggerCleanPrint(fallbackTitle = ''): void {
+export function triggerCleanPrint(fallbackTitle = '\u00A0'): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const prevTitle = document.title;
-  document.title = fallbackTitle;
+  document.title = fallbackTitle || '\u00A0';
   const restore = () => {
     document.title = prevTitle;
     window.removeEventListener('afterprint', restore);
   };
   window.addEventListener('afterprint', restore);
   window.print();
-  window.setTimeout(restore, 1200);
 }
 
 export interface PrintableInvoiceItem {

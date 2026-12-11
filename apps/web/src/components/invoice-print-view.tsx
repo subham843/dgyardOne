@@ -98,6 +98,27 @@ export function InvoicePrintView({
     }
   }, [setup]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    let savedTitle: string | null = null;
+    const onBeforePrint = () => {
+      savedTitle = document.title;
+      document.title = '\u00A0';
+    };
+    const onAfterPrint = () => {
+      if (savedTitle !== null) {
+        document.title = savedTitle;
+        savedTitle = null;
+      }
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, []);
+
   const pageCss = useMemo(() => resolvePageCssDimensions(setup), [setup]);
   const sellerAddressLine = [business.address, business.city, business.state, business.pinCode]
     .filter(Boolean)
@@ -156,27 +177,48 @@ export function InvoicePrintView({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 print:space-y-0">
       <style>{`
+        @page {
+          size: ${pageCss.cssSize};
+          margin: 0;
+        }
+        @page {
+          @top-left { content: none; }
+          @top-center { content: none; }
+          @top-right { content: none; }
+          @bottom-left { content: none; }
+          @bottom-center { content: none; }
+          @bottom-right { content: none; }
+        }
         @media print {
-          @page {
-            size: ${pageCss.cssSize};
-            margin: 0 !important;
-          }
+          html,
           body {
+            margin: 0 !important;
+            padding: 0 !important;
+            height: auto !important;
+            min-height: 0 !important;
             background: #ffffff !important;
             background-image: none !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
+          .dgyard-print-page-wrap {
+            padding: ${pageCss.marginCss} !important;
+            margin: 0 !important;
+            overflow: visible !important;
+          }
           .dgyard-bill-sheet {
             width: 100% !important;
             max-width: 100% !important;
-            padding: ${pageCss.marginCss} !important;
-            border: 0 !important;
-            border-radius: 0 !important;
             box-shadow: none !important;
             margin: 0 !important;
+            padding: ${pageCss.isThermal ? '8px' : '16px'} !important;
+          }
+          .dgyard-bill-sheet tr,
+          .dgyard-print-block {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
           }
         }
       `}</style>
@@ -447,7 +489,7 @@ export function InvoicePrintView({
       </div>
 
       {/* Actual Printable Sheet */}
-      <div className="overflow-x-auto pb-4 print:overflow-visible print:pb-0">
+      <div className="dgyard-print-page-wrap overflow-x-auto pb-4 print:overflow-visible print:pb-0">
         {pageCss.isThermal || setup.template === 'COMPACT' ? (
           /* ================= FORMAT 3: COMPACT / THERMAL RECEIPT ================= */
           <div
@@ -588,7 +630,7 @@ export function InvoicePrintView({
             </div>
 
             {/* Seller & Invoice Header Box */}
-            <div className="grid grid-cols-1 border border-slate-300 sm:grid-cols-12">
+            <div className="dgyard-print-block grid grid-cols-1 border border-slate-300 sm:grid-cols-12">
               <div className="flex items-start gap-4 border-b border-slate-300 p-4 sm:col-span-7 sm:border-b-0 sm:border-r">
                 {setup.showLogo && business.logoDataUrl && (
                   <div className="flex h-20 w-24 shrink-0 items-center justify-center rounded border border-slate-200 bg-white p-1.5">
@@ -663,7 +705,7 @@ export function InvoicePrintView({
             </div>
 
             {/* Billed To Party Box */}
-            <div className="border-x border-b border-slate-300 bg-white px-4 py-3 text-xs">
+            <div className="dgyard-print-block border-x border-b border-slate-300 bg-white px-4 py-3 text-xs">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Billed To / Buyer Details
               </div>
@@ -759,7 +801,7 @@ export function InvoicePrintView({
             </table>
 
             {/* Summary + Amount in Words */}
-            <div className="grid grid-cols-1 border-x border-b border-slate-300 sm:grid-cols-12">
+            <div className="dgyard-print-block grid grid-cols-1 border-x border-b border-slate-300 sm:grid-cols-12">
               <div className="flex flex-col justify-between border-b border-slate-300 p-4 text-xs sm:col-span-7 sm:border-b-0 sm:border-r">
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -840,7 +882,7 @@ export function InvoicePrintView({
             </div>
 
             {/* Terms, UPI QR & Signatory */}
-            <div className="grid grid-cols-1 border-x border-b border-slate-300 text-xs sm:grid-cols-12">
+            <div className="dgyard-print-block grid grid-cols-1 border-x border-b border-slate-300 text-xs sm:grid-cols-12">
               <div className="flex items-start justify-between gap-3 border-b border-slate-300 p-4 sm:col-span-7 sm:border-b-0 sm:border-r">
                 <div className="min-w-0 flex-1">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">

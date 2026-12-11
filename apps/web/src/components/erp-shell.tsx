@@ -688,7 +688,7 @@ export function ErpShell({
   );
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen print:block print:min-h-0">
       <aside className="hidden w-64 shrink-0 print:hidden lg:sticky lg:top-0 lg:block lg:h-screen">
         {renderNavContent(desktopNavRef)}
       </aside>
@@ -719,7 +719,7 @@ export function ErpShell({
         )}
       </AnimatePresence>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col print:block">
         <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200/70 bg-white/75 px-4 py-3 backdrop-blur-xl print:hidden sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -958,7 +958,7 @@ export function ErpShell({
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="erp-content flex-1 p-4 sm:p-6 lg:p-7 print:p-0"
+          className="erp-content flex-1 p-4 sm:p-6 lg:p-7 print:block print:p-0 print:[transform:none]"
         >
           {(() => {
             const isPlatformRoute = pathname === '/platform' || pathname === '/platform/';
