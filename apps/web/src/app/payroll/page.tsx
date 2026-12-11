@@ -227,8 +227,8 @@ export default function PayrollPage() {
 
   return (
     <ErpShell
-      title="Payroll, Overtime, Bonus & Payslips"
-      subtitle="Auto-calculated salary from attendance, staff week-offs, festival holidays & overtime with Bank/UPI payout tracking"
+      title="Salary & Payroll"
+      subtitle="Monthly salary, attendance, bonus & payslips"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-1">

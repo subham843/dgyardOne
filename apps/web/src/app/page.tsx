@@ -52,11 +52,11 @@ const INDUSTRY_SHOWCASES = [
   {
     id: 'pharma',
     label: 'Pharmacy & Cosmetics',
-    headline: 'Batch, Mfg/Expiry, FEFO & Salt Composition built in.',
-    activeFields: ['Batch Number', 'Mfg & Expiry Date', 'FEFO Auto-Pick', 'MRP & Strip/Box UOM'],
+    headline: 'Batch, Mfg/Expiry, Earliest-Expiry Dispatch & Composition built in.',
+    activeFields: ['Batch Number', 'Mfg & Expiry Date', 'Earliest-Expiry Pick', 'MRP & Strip/Box Unit'],
     hiddenFields: ['Garment Size/Color', 'IMEI / Serial No.'],
     bullets: [
-      'Automatic earliest-expiry (FEFO) batch deduction on every sales invoice',
+      'Automatic earliest-expiry batch selection on every sales invoice',
       'Strip / Box / Piece multi-unit conversion with MRP & GST compliance',
       'Adaptive screens keep irrelevant garment sizes and IMEI boxes completely hidden',
     ],
@@ -121,7 +121,7 @@ const CAPABILITY_PILLARS = [
   {
     icon: ShieldCheck,
     title: 'Tamper-Proof Licensing',
-    desc: 'Ed25519 cryptographically signed offline & cloud license keys bound cleanly to authorized devices.',
+    desc: 'Signed offline & cloud license keys bound cleanly to authorized devices.',
     tone: 'from-amber-500/15 to-orange-500/10 text-amber-700 border-amber-200/80',
   },
 ];
@@ -446,7 +446,7 @@ export default function HomePage() {
                 <div className="text-slate-500">Multi-tenant &amp; local vaults</div>
               </div>
               <div>
-                <div className="text-lg font-black text-slate-900">Ed25519 Signed</div>
+                <div className="text-lg font-black text-slate-900">Hardware-Locked</div>
                 <div className="text-slate-500">Tamper-proof licensing</div>
               </div>
               <div>
@@ -506,7 +506,7 @@ export default function HomePage() {
                     Vault Backup
                   </div>
                   <div className="mt-1 text-xl font-black text-slate-900">AES-256</div>
-                  <div className="text-[11px] text-slate-500">Encrypted `.cosmobak`</div>
+                  <div className="text-[11px] text-slate-500">Encrypted Backups</div>
                 </div>
               </div>
 
@@ -889,8 +889,8 @@ export default function HomePage() {
                 Download D.G.Yard One for Desktop &amp; Mobile
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                Install the Windows Desktop Vault for offline multi-company billing &amp; encrypted
-                `.cosmobak` backups, or connect field staff via the Android APK.
+                Install the Windows Desktop app for offline multi-company billing &amp; encrypted
+                backups, or connect field staff via the Android APK.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 {storefront?.config.windowsDownloadUrl ? (
@@ -934,8 +934,8 @@ export default function HomePage() {
                 <ShieldCheck className="h-5 w-5" /> Commercial Security Guarantee
               </div>
               <p className="leading-relaxed text-slate-300">
-                Every license is cryptographically signed with Ed25519 keys. Your business records
-                stay isolated in your dedicated workspace or encrypted local PC vault.
+                Every license is digitally verified and device-protected. Your business records
+                stay isolated in your dedicated cloud or local PC workspace.
               </p>
               <div className="border-t border-white/10 pt-3 text-[11px] text-slate-300">
                 Onboarding &amp; CSV data migration support:{' '}

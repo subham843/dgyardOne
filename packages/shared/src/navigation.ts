@@ -3,10 +3,10 @@ import { PERMISSIONS, type PermissionCode } from './roles';
 export type SidebarNavGroupKey = 'CORE' | 'SUPPLY' | 'FINANCE' | 'TEAM';
 
 export const WEB_SIDEBAR_GROUPS: Array<{ key: SidebarNavGroupKey; label: string }> = [
-  { key: 'CORE', label: 'Sales & Orders' },
-  { key: 'SUPPLY', label: 'Stock & Supply' },
-  { key: 'FINANCE', label: 'Parties & Finance' },
-  { key: 'TEAM', label: 'Team, HR & Settings' },
+  { key: 'CORE', label: 'Sales' },
+  { key: 'SUPPLY', label: 'Stock & Purchase' },
+  { key: 'FINANCE', label: 'Money & Books' },
+  { key: 'TEAM', label: 'Team & Settings' },
 ];
 
 export interface SidebarNavItem {
@@ -21,28 +21,28 @@ export interface SidebarNavItem {
 export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   {
     key: 'dashboard',
-    label: 'Dashboard',
+    label: 'Home',
     href: '/dashboard',
     group: 'CORE',
     anyOfPermissions: [PERMISSIONS.DASHBOARD_VIEW],
   },
   {
     key: 'pos-counter',
-    label: 'POS Billing',
+    label: 'POS Counter',
     href: '/pos',
     group: 'CORE',
     anyOfPermissions: [PERMISSIONS.SALES_CREATE],
   },
   {
     key: 'sales-billing',
-    label: 'Sales & Invoices',
+    label: 'Sales Bills',
     href: '/sales',
     group: 'CORE',
     anyOfPermissions: [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE],
   },
   {
     key: 'quotations',
-    label: 'Quotations / Estimates',
+    label: 'Estimates',
     href: '/quotations',
     group: 'CORE',
     anyOfPermissions: [PERMISSIONS.SALES_VIEW, PERMISSIONS.ORDERS_BOOK],
@@ -56,7 +56,7 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
   {
     key: 'order-booking',
-    label: 'Order Booking',
+    label: 'New Order',
     href: '/order-booking',
     group: 'CORE',
     anyOfPermissions: [PERMISSIONS.ORDERS_BOOK],
@@ -77,14 +77,14 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
   {
     key: 'inventory',
-    label: 'Inventory',
+    label: 'Stock',
     href: '/inventory',
     group: 'SUPPLY',
     anyOfPermissions: [PERMISSIONS.INVENTORY_VIEW],
   },
   {
     key: 'manufacturing',
-    label: 'Manufacturing & BOM',
+    label: 'Production',
     href: '/manufacturing',
     group: 'SUPPLY',
     anyOfPermissions: [PERMISSIONS.INVENTORY_ADJUST, PERMISSIONS.PRODUCTS_MANAGE],
@@ -92,14 +92,14 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
   {
     key: 'products-brands',
-    label: 'Products & Brands',
+    label: 'Products',
     href: '/products',
     group: 'SUPPLY',
     anyOfPermissions: [PERMISSIONS.PRODUCTS_VIEW],
   },
   {
     key: 'dealers',
-    label: 'Customers / Dealers',
+    label: 'Customers',
     href: '/dealers',
     group: 'FINANCE',
     anyOfPermissions: [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED],
@@ -113,14 +113,14 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
   {
     key: 'collections',
-    label: 'Collections',
+    label: 'Payments In',
     href: '/collections',
     group: 'FINANCE',
     anyOfPermissions: [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.COLLECTIONS_CREATE],
   },
   {
     key: 'khata',
-    label: 'Khata & Reminders',
+    label: 'Party Ledger & Reminders',
     href: '/khata',
     group: 'FINANCE',
     anyOfPermissions: [
@@ -164,7 +164,7 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
   {
     key: 'payroll',
-    label: 'Payroll',
+    label: 'Salary & Payroll',
     href: '/payroll',
     group: 'TEAM',
     anyOfPermissions: [
@@ -182,7 +182,7 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
   {
     key: 'live-tracking',
-    label: 'Live Tracking',
+    label: 'Staff Map',
     href: '/tracking',
     group: 'TEAM',
     anyOfPermissions: [PERMISSIONS.LOCATION_VIEW_TEAM],

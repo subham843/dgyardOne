@@ -176,8 +176,8 @@ export default function ManufacturingPage() {
 
   return (
     <ErpShell
-      title="Manufacturing & Bill of Materials"
-      subtitle="Define raw-to-finished BOM formulas and post production batches with automatic stock ledger updates"
+      title="Production"
+      subtitle="Create product recipes and record finished batches"
     >
       {!prefs.enableBomProduction && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">

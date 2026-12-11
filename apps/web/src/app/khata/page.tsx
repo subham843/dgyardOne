@@ -205,8 +205,8 @@ export default function KhataPage() {
 
   return (
     <ErpShell
-      title="Khata Book & Overdue Reminders"
-      subtitle="Simple You Gave / You Got cash ledger, automated WhatsApp UPI reminders & shareable customer portals"
+      title="Party Ledger & Reminders"
+      subtitle="Track money given or received and send payment links"
     >
       {/* Top KPIs */}
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -263,7 +263,7 @@ export default function KhataPage() {
           className="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4 space-y-3.5"
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">Quick Khata Entry</h2>
+            <h2 className="text-sm font-bold text-slate-900">Quick Ledger Entry</h2>
             <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs font-semibold">
               <button
                 type="button"
@@ -302,7 +302,7 @@ export default function KhataPage() {
                   : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
               }`}
             >
-              ↑ You Gave ₹ (Udhaar)
+              ↑ You Gave ₹
             </button>
             <button
               type="button"
@@ -313,7 +313,7 @@ export default function KhataPage() {
                   : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
               }`}
             >
-              ↓ You Got ₹ (Jama)
+              ↓ You Got ₹
             </button>
           </div>
 

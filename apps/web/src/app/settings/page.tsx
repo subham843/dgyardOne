@@ -685,8 +685,8 @@ export default function SettingsPage() {
 
   return (
     <ErpShell
-      title="Business Settings, Backup & Security"
-      subtitle="Working hours, Batch/Mfg/Expiry preferences, Data Backup & Restore, and Audit Trail"
+      title="Settings"
+      subtitle="Company details, bill format, plan & data backup"
     >
       <div className="mb-4 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white p-1 w-fit">
         <button
@@ -696,7 +696,7 @@ export default function SettingsPage() {
             tab === 'general' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
           }`}
         >
-          General &amp; Inventory
+          Shop &amp; Print
         </button>
         <button
           type="button"
@@ -705,7 +705,7 @@ export default function SettingsPage() {
             tab === 'license' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
           }`}
         >
-          License &amp; Plan
+          Plan &amp; License
         </button>
         {canManage && (
           <button
@@ -715,7 +715,7 @@ export default function SettingsPage() {
               tab === 'backup' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
-            Data Backup &amp; Restore
+            Backup &amp; Restore
           </button>
         )}
         {canViewAudit && (
@@ -726,7 +726,7 @@ export default function SettingsPage() {
               tab === 'audit' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
-            Security Audit Logs
+            Activity Log
           </button>
         )}
       </div>
@@ -1228,7 +1228,7 @@ export default function SettingsPage() {
                       }
                       className="h-4 w-4 rounded border-slate-300"
                     />
-                    <span>Expiry Date &amp; FEFO Dispatch</span>
+                    <span>Expiry Date &amp; Earliest-Expiry Dispatch</span>
                   </label>
                   <label className="flex items-center gap-2 text-sm text-slate-800">
                     <input
@@ -1772,21 +1772,21 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-3 shadow-sm">
               <h2 className="text-base font-bold text-slate-900">
-                Offline Backup (.cosmobak Encrypted / .json)
+                Offline Backup (Encrypted File)
               </h2>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Save complete company data (Products, Batches, Stock, Suppliers, Dealers, Purchase
-                Bills, Sales Invoices, Payments, Ledgers) to any PC folder or USB pen drive.
+                Save complete company data (Products, Batches, Stock, Suppliers, Customers, Bills,
+                Invoices, Payments, and Ledgers) to any PC folder or USB drive.
               </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
-                  Backup Encryption Password (Optional — Recommended for .cosmobak)
+                  Backup Password (Optional — Recommended)
                 </label>
                 <input
                   type="password"
                   value={backupPassword}
                   onChange={(e) => setBackupPassword(e.target.value)}
-                  placeholder="Optional password to lock/unlock .cosmobak file"
+                  placeholder="Optional password to lock/unlock backup file"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                 />
               </div>
@@ -1797,7 +1797,7 @@ export default function SettingsPage() {
                   onClick={() => void handleExportEncryptedCosmobak(false)}
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
-                  {backupBusy ? 'Encrypting...' : 'Save Encrypted Backup (.cosmobak)'}
+                  {backupBusy ? 'Encrypting...' : 'Save Encrypted Backup'}
                 </button>
                 {desktopDataInfo && (
                   <button
@@ -1815,18 +1815,18 @@ export default function SettingsPage() {
                   onClick={() => void handleExportBackup()}
                   className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
-                  Plain JSON (.json)
+                  Standard JSON (.json)
                 </button>
               </div>
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
               <h2 className="text-base font-bold text-slate-900">
-                Restore from Offline Backup File
+                Restore from Backup File
               </h2>
               <p className="text-xs text-slate-600">
-                Choose any `.cosmobak` (encrypted) or `.json` file to preview counts and run Safe
-                Merge or Full Company Restore (Masters + Stock + Bills + Invoices).
+                Choose an encrypted backup or JSON file to preview counts and restore your company
+                data safely.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {desktopDataInfo && (
@@ -1836,7 +1836,7 @@ export default function SettingsPage() {
                     onClick={() => void handlePickDesktopBackup()}
                     className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
                   >
-                    Browse .cosmobak / .json (Desktop)
+                    Browse PC Backups
                   </button>
                 )}
                 <input
@@ -1916,8 +1916,8 @@ export default function SettingsPage() {
             {user?.subscription && !user.subscription.cloudAllowed ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
                 Your company is currently on the <strong>Offline Desktop Plan</strong>. Use Offline
-                `.cosmobak` Backups above, or activate a <strong>Cloud / Hybrid License Key</strong>{' '}
-                in the <strong>License &amp; Plan</strong> tab to unlock Cloud Backup Vault &amp;
+                Encrypted Backups above, or activate a <strong>Cloud / Hybrid License Key</strong>{' '}
+                in the <strong>Plan &amp; License</strong> tab to unlock Cloud Backups &amp;
                 Multi-Device Sync.
               </div>
             ) : (

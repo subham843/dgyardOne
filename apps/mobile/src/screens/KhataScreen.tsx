@@ -86,7 +86,7 @@ export function KhataScreen({
 
   const loadData = useCallback(async () => {
     if (!online) {
-      setError('Connect to internet to refresh live Khata Book & reminder balances.');
+      setError('Connect to internet to refresh live party ledger balances.');
       return;
     }
     setLoading(true);
@@ -171,7 +171,7 @@ export function KhataScreen({
       setEntryModal(false);
       setAmount('');
       setNote('');
-      setSuccess(`Khata ${entryType === 'GAVE' ? 'You Gave' : 'You Got'} entry recorded.`);
+      setSuccess(`Ledger ${entryType === 'GAVE' ? 'You Gave' : 'You Got'} entry recorded.`);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save entry');
@@ -269,7 +269,7 @@ export function KhataScreen({
 
       {tab === 'receivable' &&
         (dealersFiltered.length === 0 ? (
-          <EmptyNotice title="No customers in Khata" subtitle="Sync online or add a customer." />
+          <EmptyNotice title="No customers in ledger" subtitle="Sync online or add a customer." />
         ) : (
           dealersFiltered.map((d) => (
             <View key={d.id} style={commonStyles.card}>
@@ -330,7 +330,7 @@ export function KhataScreen({
 
       {tab === 'payable' &&
         (suppliersFiltered.length === 0 ? (
-          <EmptyNotice title="No suppliers in Khata" subtitle="Add suppliers or refresh." />
+          <EmptyNotice title="No suppliers in ledger" subtitle="Add suppliers or refresh." />
         ) : (
           suppliersFiltered.map((s) => (
             <View key={s.id} style={commonStyles.card}>
@@ -354,7 +354,7 @@ export function KhataScreen({
 
       {tab === 'entries' &&
         ((summary?.entries ?? []).length === 0 ? (
-          <EmptyNotice title="No Khata entries" subtitle="Record You Gave / You Got transactions." />
+          <EmptyNotice title="No ledger entries" subtitle="Record money given or received." />
         ) : (
           (summary?.entries ?? []).map((e) => (
             <View key={e.id} style={commonStyles.card}>
@@ -391,7 +391,7 @@ export function KhataScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={[styles.rowBetween, { marginBottom: 12 }]}>
-              <Text style={commonStyles.cardTitle}>New Khata Entry</Text>
+              <Text style={commonStyles.cardTitle}>New Ledger Entry</Text>
               <TouchableOpacity onPress={() => setEntryModal(false)}>
                 <Text style={{ color: COLORS.muted, fontWeight: '700' }}>Close</Text>
               </TouchableOpacity>
@@ -489,7 +489,7 @@ export function KhataScreen({
               {busyId === 'save' ? (
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
-                <Text style={commonStyles.primaryBtnText}>Save Khata Entry</Text>
+                <Text style={commonStyles.primaryBtnText}>Save Entry</Text>
               )}
             </TouchableOpacity>
           </View>

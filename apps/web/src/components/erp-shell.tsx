@@ -18,6 +18,7 @@ import {
   BellOff,
   BookOpen,
   Boxes,
+  ChevronDown,
   ChevronRight,
   ClipboardList,
   Clock,
@@ -165,6 +166,7 @@ export function ErpShell({
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [apiUrlDraft, setApiUrlDraft] = useState('');
   const [urlSavedFlash, setUrlSavedFlash] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [localCounts, setLocalCounts] = useState(() => getSnapshotCounts());
   const [offlineAuthNotice, setOfflineAuthNotice] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -541,6 +543,27 @@ export function ErpShell({
     return true;
   });
 
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem('dgyard_sidebar_collapsed_v1');
+      if (saved) setCollapsedGroups(JSON.parse(saved));
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
+
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        sessionStorage.setItem('dgyard_sidebar_collapsed_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  };
+
   const renderNavContent = (navRef: React.RefObject<HTMLElement>) => (
     <div className="flex h-full flex-col bg-white/85 backdrop-blur-2xl border-r border-slate-200/75">
       <div className="flex items-center justify-between border-b border-slate-200/60 px-4 py-4">
@@ -554,10 +577,7 @@ export function ErpShell({
             <div className="truncate text-sm font-extrabold tracking-tight text-slate-900">
               D.G.Yard One
             </div>
-            <div className="text-[10px] font-semibold text-indigo-600">
-              Universal Business ERP
-            </div>
-            <div className="truncate text-[10px] font-medium text-slate-500 max-w-[155px]">
+            <div className="truncate text-[11px] font-semibold text-indigo-600 max-w-[155px]">
               {user.business.name}
             </div>
           </div>
@@ -584,11 +604,23 @@ export function ErpShell({
         {WEB_SIDEBAR_GROUPS.map((grp) => {
           const items = visibleNavItems.filter((i) => i.group === grp.key);
           if (items.length === 0) return null;
+          const hasActiveItem = items.some((i) => pathname === i.href || pathname === `${i.href}/`);
+          const isCollapsed = Boolean(collapsedGroups[grp.key]) && !hasActiveItem;
           return (
             <div key={grp.key}>
-              <div className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {grp.label}
-              </div>
+              <button
+                type="button"
+                onClick={() => toggleGroup(grp.key)}
+                className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:bg-slate-100/70 hover:text-slate-600"
+              >
+                <span>{grp.label}</span>
+                {isCollapsed ? (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {!isCollapsed && (
               <div className="space-y-0.5">
                 {items.map((item) => {
                   const active = pathname === item.href || pathname === `${item.href}/`;
@@ -634,6 +666,7 @@ export function ErpShell({
                   );
                 })}
               </div>
+              )}
             </div>
           );
         })}
@@ -1125,7 +1158,7 @@ export function ErpShell({
             <div className="flex items-center justify-between bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-5 py-3.5 text-xs text-white">
               <div className="flex items-center gap-2">
                 <RefreshCw className={`h-4 w-4 text-indigo-300 ${syncing ? 'animate-spin' : ''}`} />
-                <span className="font-bold tracking-wide">Offline Sync &amp; Server Center</span>
+                <span className="font-bold tracking-wide">Data Sync</span>
               </div>
               <button
                 type="button"
@@ -1219,11 +1252,11 @@ export function ErpShell({
 
               <div>
                 <div className="mb-1.5 font-bold text-slate-800">
-                  Offline Pending Queue ({syncQueue.length})
+                  Pending Changes ({syncQueue.length})
                 </div>
                 {syncQueue.length === 0 ? (
                   <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3.5 text-slate-500">
-                    All local entries are synced with the central database.
+                    All local data is up to date.
                   </div>
                 ) : (
                   <div className="max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-200">
@@ -1252,7 +1285,7 @@ export function ErpShell({
 
               <div className="border-t border-slate-200/80 pt-3.5">
                 <label className="mb-1.5 block font-bold text-slate-800">
-                  API Server Endpoint URL
+                  Server Address (Advanced)
                 </label>
                 <div className="flex gap-2">
                   <input

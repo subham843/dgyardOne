@@ -346,8 +346,8 @@ export default function OrdersPage() {
 
   return (
     <ErpShell
-      title="Daily Order Register & Order Management"
-      subtitle="View, approve, and edit Phone, Market Visit, and Counter orders even after order receipt"
+      title="Orders"
+      subtitle="View, approve & update customer orders"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
         <div className="flex flex-wrap items-center gap-2">

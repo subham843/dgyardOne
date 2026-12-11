@@ -244,8 +244,8 @@ export default function CollectionsPage() {
 
   return (
     <ErpShell
-      title="Payment Collection & Dealer Ledger"
-      subtitle="Cash, UPI, Cheque & Bank Transfer collections, invoice allocation, cheque clearance & bounce audit"
+      title="Payments In"
+      subtitle="Record cash, UPI, bank & cheque receipts"
     >
       <div className="mb-4 flex gap-1.5 rounded-lg border border-slate-200 bg-white p-1 w-fit">
         <button

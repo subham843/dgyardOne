@@ -201,8 +201,8 @@ export default function ExpensesPage() {
 
   return (
     <ErpShell
-      title="Expenses & Field Staff Claims"
-      subtitle="Daily operating expenses (auto-posted to Accounts 5100) & staff reimbursement approvals"
+      title="Expenses"
+      subtitle="Record business expenses and staff claims"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
         <div className="flex gap-1.5">
@@ -356,19 +356,19 @@ export default function ExpensesPage() {
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
               >
                 <option value="0">GST 0% (Exempt)</option>
-                <option value="5">GST 5% ITC</option>
-                <option value="12">GST 12% ITC</option>
-                <option value="18">GST 18% ITC</option>
-                <option value="28">GST 28% ITC</option>
+                <option value="5">GST 5% Input</option>
+                <option value="12">GST 12% Input</option>
+                <option value="18">GST 18% Input</option>
+                <option value="28">GST 28% Input</option>
               </select>
               <select
                 data-tally-field="true"
                 value={expCostCentreId}
                 onChange={(e) => setExpCostCentreId(e.target.value)}
-                title="Cost Centre / Department"
+                title="Department (Optional)"
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
               >
-                <option value="">Cost Centre (Optional)</option>
+                <option value="">Department (Optional)</option>
                 {costCentres.map((cc) => (
                   <option key={cc.id} value={cc.id}>
                     {cc.code} — {cc.name}

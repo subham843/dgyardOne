@@ -791,7 +791,7 @@ export class AccountingService {
         voucherNo: k.entryType === 'GAVE' ? 'KH-OUT' : 'KH-IN',
         voucherType: 'KHATA',
         partyOrLedger: pName,
-        narration: k.note || (k.entryType === 'GAVE' ? 'You Gave (Udhaar)' : 'You Got (Jama)'),
+        narration: k.note || (k.entryType === 'GAVE' ? 'You Gave' : 'You Got'),
         debitAmount: k.entryType === 'GOT' ? amt : 0,
         creditAmount: k.entryType === 'GAVE' ? amt : 0,
         amount: amt,

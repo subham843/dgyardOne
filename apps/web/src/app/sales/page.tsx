@@ -175,6 +175,7 @@ const todayStr = () => new Date().toISOString().slice(0, 10);
 export default function SalesPage() {
   const { user } = useAuth();
   const [tab, setTab] = useState<SalesTab>('create');
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [enableBatchNumber, setEnableBatchNumber] = useState(false);
   const [enableVariantMatrix, setEnableVariantMatrix] = useState(false);
   const [enableSerialTracking, setEnableSerialTracking] = useState(false);
@@ -884,7 +885,7 @@ export default function SalesPage() {
   return (
     <ErpShell
       title="Sales & Billing"
-      subtitle="Create invoices, accept instant payments & manage returns"
+      subtitle="Create bills, receive payments & manage returns"
     >
       <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 w-fit print:hidden">
         {[
@@ -1060,56 +1061,70 @@ export default function SalesPage() {
                 <input type="checkbox" checked={isGst} onChange={(e) => setIsGst(e.target.checked)} />
                 <span>GST Tax Invoice</span>
               </label>
-              <label className="flex items-center gap-2 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={isReverseCharge}
-                  onChange={(e) => setIsReverseCharge(e.target.checked)}
-                />
-                <span>RCM</span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <select
-                  value={currencyCode}
-                  onChange={(e) => {
-                    const code = e.target.value;
-                    setCurrencyCode(code);
-                    if (code === 'INR') setExchangeRate('1');
-                  }}
-                  className="rounded border border-slate-300 bg-white px-2 py-1 font-semibold"
-                >
-                  {SUPPORTED_CURRENCIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.code}
-                    </option>
-                  ))}
-                </select>
-                {currencyCode !== 'INR' && (
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={exchangeRate}
-                    onChange={(e) => setExchangeRate(e.target.value)}
-                    placeholder="Rate to INR"
-                    className="w-20 rounded border border-slate-300 px-2 py-1 text-right"
-                    title="1 Foreign Unit = ₹"
-                  />
-                )}
-              </div>
-              {costCentres.length > 0 && (
-                <select
-                  value={costCentreId}
-                  onChange={(e) => setCostCentreId(e.target.value)}
-                  className="rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700"
-                >
-                  <option value="">Cost Centre</option>
-                  {costCentres.map((cc) => (
-                    <option key={cc.id} value={cc.id}>
-                      {cc.code} — {cc.name}
-                    </option>
-                  ))}
-                </select>
+              <button
+                type="button"
+                onClick={() => setShowMoreOptions((p) => !p)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-indigo-700 hover:bg-indigo-50"
+              >
+                {showMoreOptions ? 'Hide Extra Options' : '+ More Options'}
+              </button>
+              {(showMoreOptions ||
+                isReverseCharge ||
+                currencyCode !== 'INR' ||
+                Boolean(costCentreId)) && (
+                <>
+                  <label className="flex items-center gap-2 font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={isReverseCharge}
+                      onChange={(e) => setIsReverseCharge(e.target.checked)}
+                    />
+                    <span>Reverse Charge</span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={currencyCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setCurrencyCode(code);
+                        if (code === 'INR') setExchangeRate('1');
+                      }}
+                      className="rounded border border-slate-300 bg-white px-2 py-1 font-semibold"
+                    >
+                      {SUPPORTED_CURRENCIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.code}
+                        </option>
+                      ))}
+                    </select>
+                    {currencyCode !== 'INR' && (
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={exchangeRate}
+                        onChange={(e) => setExchangeRate(e.target.value)}
+                        placeholder="Rate to INR"
+                        className="w-20 rounded border border-slate-300 px-2 py-1 text-right"
+                        title="1 Foreign Unit = ₹"
+                      />
+                    )}
+                  </div>
+                  {costCentres.length > 0 && (
+                    <select
+                      value={costCentreId}
+                      onChange={(e) => setCostCentreId(e.target.value)}
+                      className="rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700"
+                    >
+                      <option value="">Department (Optional)</option>
+                      {costCentres.map((cc) => (
+                        <option key={cc.id} value={cc.id}>
+                          {cc.code} — {cc.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
               )}
               {selectedOrderId && (
                 <label className="flex items-center gap-2 font-medium text-slate-700">
@@ -1438,76 +1453,84 @@ export default function SalesPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs">
-              <div className="flex items-center gap-1">
-                <input
-                  value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                  placeholder="Coupon"
-                  className="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-xs uppercase"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!couponCode.trim()) return;
-                    setError(null);
-                    try {
-                      const res = await apiFetch<{ code: string; discountAmount: number }>(
-                        '/sales/coupons/validate',
-                        {
-                          method: 'POST',
-                          body: JSON.stringify({
-                            code: couponCode,
-                            billSubtotal: voucherTotals.gross,
-                          }),
-                        },
-                      );
-                      setAppliedCoupon(res);
-                    } catch (err) {
-                      setAppliedCoupon(null);
-                      setError(err instanceof Error ? err.message : 'Invalid coupon');
-                    }
-                  }}
-                  className="rounded border border-indigo-200 bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"
-                >
-                  Apply
-                </button>
-              </div>
-              {selectedDealer && (selectedDealer.loyaltyPoints ?? 0) > 0 && (
-                <input
-                  type="number"
-                  min={0}
-                  max={selectedDealer.loyaltyPoints}
-                  value={redeemLoyaltyPoints}
-                  onChange={(e) => setRedeemLoyaltyPoints(e.target.value)}
-                  placeholder={`Pts (${selectedDealer.loyaltyPoints})`}
-                  className="w-24 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs"
-                  title={`Redeem Loyalty Points (1 pt = ₹${loyaltyRedeemValue})`}
-                />
+              {(showMoreOptions ||
+                Boolean(appliedCoupon) ||
+                Number(redeemLoyaltyPoints) > 0 ||
+                Number(tdsAmount) > 0 ||
+                Number(tcsAmount) > 0) && (
+                <>
+                  <div className="flex items-center gap-1">
+                    <input
+                      value={couponCode}
+                      onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                      placeholder="Coupon"
+                      className="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-xs uppercase"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!couponCode.trim()) return;
+                        setError(null);
+                        try {
+                          const res = await apiFetch<{ code: string; discountAmount: number }>(
+                            '/sales/coupons/validate',
+                            {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                code: couponCode,
+                                billSubtotal: voucherTotals.gross,
+                              }),
+                            },
+                          );
+                          setAppliedCoupon(res);
+                        } catch (err) {
+                          setAppliedCoupon(null);
+                          setError(err instanceof Error ? err.message : 'Invalid coupon');
+                        }
+                      }}
+                      className="rounded border border-indigo-200 bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                  {selectedDealer && (selectedDealer.loyaltyPoints ?? 0) > 0 && (
+                    <input
+                      type="number"
+                      min={0}
+                      max={selectedDealer.loyaltyPoints}
+                      value={redeemLoyaltyPoints}
+                      onChange={(e) => setRedeemLoyaltyPoints(e.target.value)}
+                      placeholder={`Pts (${selectedDealer.loyaltyPoints})`}
+                      className="w-24 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs"
+                      title={`Redeem Loyalty Points (1 pt = ₹${loyaltyRedeemValue})`}
+                    />
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500">TDS ₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={tdsAmount}
+                      onChange={(e) => setTdsAmount(e.target.value)}
+                      placeholder="0"
+                      className="w-16 rounded border border-slate-300 bg-white px-1.5 py-1 text-right text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500">TCS ₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={tcsAmount}
+                      onChange={(e) => setTcsAmount(e.target.value)}
+                      placeholder="0"
+                      className="w-16 rounded border border-slate-300 bg-white px-1.5 py-1 text-right text-xs"
+                    />
+                  </div>
+                </>
               )}
-              <div className="flex items-center gap-1.5">
-                <span className="text-slate-500">TDS ₹</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={tdsAmount}
-                  onChange={(e) => setTdsAmount(e.target.value)}
-                  placeholder="0"
-                  className="w-16 rounded border border-slate-300 bg-white px-1.5 py-1 text-right text-xs"
-                />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-slate-500">TCS ₹</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={tcsAmount}
-                  onChange={(e) => setTcsAmount(e.target.value)}
-                  placeholder="0"
-                  className="w-16 rounded border border-slate-300 bg-white px-1.5 py-1 text-right text-xs"
-                />
-              </div>
               <span>Qty: <strong>{voucherTotals.qty}</strong></span>
               <span>
                 Taxable: <strong>₹{(voucherTotals.gross - voucherTotals.discount).toFixed(2)}</strong>
@@ -2489,10 +2512,10 @@ export default function SalesPage() {
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  E-Invoice (IRN / QR) &amp; E-Way Bill — {einvoiceModal.invoiceNumber}
+                  GST E-Invoice &amp; E-Way Bill — {einvoiceModal.invoiceNumber}
                 </h3>
                 <p className="text-slate-500">
-                  NIC INV-1 v1.1 schema ready for GST Portal / GSP upload, plus IRN &amp; E-Way attachment.
+                  Download GST portal file or save IRN and E-Way bill details.
                 </p>
               </div>
               <button
@@ -2506,7 +2529,7 @@ export default function SalesPage() {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="sm:col-span-2">
-                <label className="mb-1 block font-semibold">IRN (64-char Hash from NIC Portal)</label>
+                <label className="mb-1 block font-semibold">IRN Number</label>
                 <input
                   value={einvoiceModal.irn}
                   onChange={(e) =>

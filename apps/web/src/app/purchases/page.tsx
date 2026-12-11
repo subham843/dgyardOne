@@ -193,6 +193,7 @@ const emptyBillLine = (): BillRowLine => ({
 
 export default function PurchasesPage() {
   const [tab, setTab] = useState<PurchaseTab>('bills');
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [prefs, setPrefs] = useState<BusinessPrefs>({
     enableBatchNumber: false,
     enableMfgDate: false,
@@ -990,8 +991,8 @@ export default function PurchasesPage() {
 
   return (
     <ErpShell
-      title="Purchases & Stock-In"
-      subtitle="Enter purchase bills, scan supplier invoices & record payments"
+      title="Purchases"
+      subtitle="Add supplier bills, scan invoices & manage payments"
     >
       <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 w-fit print:hidden">
         {[
@@ -1444,27 +1445,38 @@ export default function PurchasesPage() {
                 >
                   + Add Row
                 </button>
-                <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={billIsRcm}
-                    onChange={(e) => setBillIsRcm(e.target.checked)}
-                  />
-                  <span>Reverse Charge (RCM)</span>
-                </label>
-                {costCentres.length > 0 && (
-                  <select
-                    value={billCostCentreId}
-                    onChange={(e) => setBillCostCentreId(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-medium text-slate-700"
-                  >
-                    <option value="">Cost Centre (Optional)</option>
-                    {costCentres.map((cc) => (
-                      <option key={cc.id} value={cc.id}>
-                        {cc.code} — {cc.name}
-                      </option>
-                    ))}
-                  </select>
+                <button
+                  type="button"
+                  onClick={() => setShowMoreOptions((p) => !p)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  {showMoreOptions ? 'Hide Extra Options' : '+ More Options'}
+                </button>
+                {(showMoreOptions || billIsRcm || Boolean(billCostCentreId)) && (
+                  <>
+                    <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={billIsRcm}
+                        onChange={(e) => setBillIsRcm(e.target.checked)}
+                      />
+                      <span>Reverse Charge</span>
+                    </label>
+                    {costCentres.length > 0 && (
+                      <select
+                        value={billCostCentreId}
+                        onChange={(e) => setBillCostCentreId(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-medium text-slate-700"
+                      >
+                        <option value="">Department (Optional)</option>
+                        {costCentres.map((cc) => (
+                          <option key={cc.id} value={cc.id}>
+                            {cc.code} — {cc.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </>
                 )}
               </div>
 

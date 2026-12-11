@@ -225,7 +225,7 @@ export default function DeliveryChallansPage() {
   return (
     <ErpShell
       title="Delivery Challans"
-      subtitle="Issue dispatch challans, job-work / approval slips with LR & E-Way details and convert to invoice"
+      subtitle="Create dispatch slips and convert to sales bills"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 print:hidden">
         <div className="flex gap-2">

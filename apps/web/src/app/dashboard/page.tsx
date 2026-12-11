@@ -328,8 +328,8 @@ export default function DashboardPage() {
 
   return (
     <ErpShell
-      title="Executive Dashboard"
-      subtitle="Live business summary across sales, inventory, collections & staff"
+      title="Home"
+      subtitle="Sales, stock, payments & team overview"
     >
       {/* Hero Summary & Quick Launch Strip */}
       <motion.div

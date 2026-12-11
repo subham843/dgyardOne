@@ -85,7 +85,7 @@ export function DayBookScreen({ online }: { online: boolean }) {
 
   const loadData = useCallback(async () => {
     if (!online) {
-      setError('Connect to internet to refresh Day Book & Bill-by-Bill Ageing.');
+      setError('Connect to internet to refresh Day Book & Overdue Bills.');
       return;
     }
     setLoading(true);
@@ -125,7 +125,7 @@ export function DayBookScreen({ online }: { online: boolean }) {
         onChange={setTab}
         options={[
           { key: 'daybook', label: `Day Book (${dayBook?.rows.length ?? 0})` },
-          { key: 'ageing', label: 'Bill Ageing' },
+          { key: 'ageing', label: 'Overdue Bills' },
         ]}
       />
 
@@ -242,7 +242,7 @@ export function DayBookScreen({ online }: { online: boolean }) {
       {tab === 'ageing' && ageing && (
         <View style={{ gap: 10 }}>
           <View style={commonStyles.card}>
-            <Text style={commonStyles.cardTitle}>Receivables Ageing Summary</Text>
+            <Text style={commonStyles.cardTitle}>Overdue Summary</Text>
             <View style={styles.rowBetween}>
               <Text style={styles.meta}>Total Pending: {formatInr(ageing.receivableSummary.totalPending)}</Text>
               <Text style={[styles.meta, { color: COLORS.rose, fontWeight: '700' }]}>

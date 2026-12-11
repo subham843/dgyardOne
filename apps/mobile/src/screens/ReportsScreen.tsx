@@ -4,7 +4,7 @@ import { EmptyNotice, SegmentedControl } from '../components/IosUi';
 import { mobileApiFetch } from '../lib/api';
 import { COLORS, commonStyles, formatInr } from '../lib/theme';
 
-type ReportTab = 'sales' | 'gst' | 'inventory' | 'collections' | 'staff';
+type ReportTab = 'sales' | 'gst' | 'collections' | 'staff';
 
 export function ReportsScreen({ online }: { online: boolean }) {
   const [tab, setTab] = useState<ReportTab>('sales');
@@ -15,8 +15,7 @@ export function ReportsScreen({ online }: { online: boolean }) {
     if (!online) return;
     setLoading(true);
     try {
-      const url = tab === 'inventory' ? '/reports/inventory' : `/reports/${tab}`;
-      const res = await mobileApiFetch<Record<string, unknown>>(url);
+      const res = await mobileApiFetch<Record<string, unknown>>(`/reports/${tab}`);
       setData(res);
     } catch {
       setData(null);
@@ -43,23 +42,22 @@ export function ReportsScreen({ online }: { online: boolean }) {
         options={[
           { key: 'sales', label: 'Sales' },
           { key: 'gst', label: 'GST' },
-          { key: 'inventory', label: 'Stock' },
-          { key: 'collections', label: 'Collections' },
+          { key: 'collections', label: 'Payments' },
           { key: 'staff', label: 'Staff' },
         ]}
       />
 
       {!online ? (
-        <EmptyNotice title="Offline Mode" subtitle="Connect to internet to view live analytical reports." />
+        <EmptyNotice title="Offline Mode" subtitle="Connect to internet to view live reports." />
       ) : loading ? (
         <ActivityIndicator color={COLORS.primary} />
       ) : !data ? (
-        <EmptyNotice title="Report unavailable" subtitle="Insufficient permissions or no data." />
+        <EmptyNotice title="Report unavailable" subtitle="No data found for this report." />
       ) : (
         <View style={{ gap: 12 }}>
           {entries.length > 0 && (
             <View style={commonStyles.card}>
-              <Text style={commonStyles.cardTitle}>Summary Metrics</Text>
+              <Text style={commonStyles.cardTitle}>Summary</Text>
               {entries.map(([k, v]) => (
                 <View key={k} style={styles.row}>
                   <Text style={styles.key}>{k.replace(/([A-Z])/g, ' $1')}</Text>
@@ -76,7 +74,7 @@ export function ReportsScreen({ online }: { online: boolean }) {
           {rows.length > 0 && (
             <View style={commonStyles.card}>
               <Text style={commonStyles.cardTitle}>
-                Breakdown ({rows.length} rows)
+                Details ({rows.length})
               </Text>
               {rows.slice(0, 60).map((item, idx) => {
                 const label =

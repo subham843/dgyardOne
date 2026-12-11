@@ -233,8 +233,8 @@ export default function InventoryPage() {
 
   return (
     <ErpShell
-      title="Inventory / Stock (FEFO)"
-      subtitle="Batch-wise First-Expiry-First-Out stock, valuation, alerts, adjustments & godown transfers"
+      title="Stock"
+      subtitle="Available stock, expiry alerts, valuation & transfers"
     >
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -266,11 +266,11 @@ export default function InventoryPage() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white p-1">
           {[
-            { key: 'batches' as const, label: `Batch Stock FEFO (${batches.length})` },
-            { key: 'summary' as const, label: 'Product Valuation' },
-            { key: 'alerts' as const, label: 'Low Stock & Expiry Alerts' },
-            { key: 'adjust' as const, label: 'Adjust / Damage / Expired' },
-            { key: 'transfers' as const, label: 'Transfers & Movements' },
+            { key: 'batches' as const, label: `Batch Stock (${batches.length})` },
+            { key: 'summary' as const, label: 'Stock Value' },
+            { key: 'alerts' as const, label: 'Low Stock & Expiry' },
+            { key: 'adjust' as const, label: 'Adjust / Damage' },
+            { key: 'transfers' as const, label: 'Transfers' },
           ].map((t) => (
             <button
               key={t.key}

@@ -421,7 +421,7 @@ export class KhataService {
     const message =
       input.customMessage?.trim() ||
       [
-        `Namaste ${dealer.shopName || dealer.name},`,
+        `Hello ${dealer.shopName || dealer.name},`,
         `Payment reminder from *${bizName}*.`,
         `Total Pending Balance: *₹${dueAmt.toFixed(2)}*${dealer.overdueAmount > 0 ? ` (Overdue: ₹${dealer.overdueAmount.toFixed(2)}, ${dealer.maxOverdueDays} days)` : ''}.`,
         summary.business?.upiId ? `Pay via UPI ID: *${summary.business.upiId}*` : null,
@@ -502,7 +502,7 @@ export class KhataService {
           if (recentlyReminded.has(d.id)) continue;
           const token = d.portalToken || (await this.ensurePortalToken(biz.id, d.id));
           const msg = [
-            `Namaste ${d.shopName || d.name},`,
+            `Hello ${d.shopName || d.name},`,
             `Automated Payment Reminder from *${biz.name}*.`,
             `Overdue Balance: *₹${d.overdueAmount.toFixed(2)}* (${d.maxOverdueDays} days overdue). Total Due: ₹${d.netBalance.toFixed(2)}.`,
             biz.upiId ? `Pay via UPI ID: *${biz.upiId}*` : null,

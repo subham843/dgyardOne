@@ -32,17 +32,35 @@ export function AppsLauncherScreen({
   const commerceRaw: AppTileItem[] = [
     {
       key: 'sales',
-      title: 'Sales & Billing',
-      subtitle: 'Invoices, Returns, PDF/Share',
+      title: 'Sales Bills',
+      subtitle: 'Bills, Returns & Print',
       badge: 'INV',
       bg: COLORS.primarySoft,
       fg: COLORS.primary,
       visible: hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]),
     },
     {
+      key: 'quotations',
+      title: 'Estimates',
+      subtitle: 'Price Quotes & 1-Tap Bill',
+      badge: 'EST',
+      bg: COLORS.violetSoft,
+      fg: COLORS.violet,
+      visible: hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]),
+    },
+    {
+      key: 'challans',
+      title: 'Delivery Challans',
+      subtitle: 'Dispatch Slips & Convert',
+      badge: 'DC',
+      bg: COLORS.skySoft,
+      fg: COLORS.sky,
+      visible: hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]),
+    },
+    {
       key: 'purchases',
       title: 'Purchases',
-      subtitle: 'Bills, PO, GRN & Bill Scan',
+      subtitle: 'Supplier Bills & Scan',
       badge: 'PUR',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
@@ -50,10 +68,10 @@ export function AppsLauncherScreen({
     },
     {
       key: 'products',
-      title: perms.includes(PERMISSIONS.PRODUCTS_MANAGE) ? 'Products & Masters' : 'Product Catalog',
+      title: 'Products',
       subtitle: perms.includes(PERMISSIONS.PRODUCTS_MANAGE)
-        ? 'Catalog, Barcode & OCR Scan'
-        : 'Price List, MRP & Stock',
+        ? 'Catalog & Barcode Scan'
+        : 'Price List & Stock',
       badge: 'SKU',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
@@ -61,8 +79,8 @@ export function AppsLauncherScreen({
     },
     {
       key: 'inventory',
-      title: 'Inventory & Stock',
-      subtitle: 'Godowns, Batches, Transfers',
+      title: 'Stock',
+      subtitle: 'Batches, Expiry & Transfers',
       badge: 'STK',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
@@ -70,7 +88,7 @@ export function AppsLauncherScreen({
     },
     {
       key: 'orders',
-      title: 'Order Management',
+      title: 'Orders',
       subtitle: 'Book & Approve Orders',
       badge: 'ORD',
       bg: COLORS.amberSoft,
@@ -79,12 +97,8 @@ export function AppsLauncherScreen({
     },
     {
       key: 'dealers',
-      title: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE])
-        ? 'Customers / Dealers'
-        : 'Customers & Ledger',
-      subtitle: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE])
-        ? 'Parties, Limits & Ledger'
-        : 'My Customers, Dues & Ledger',
+      title: 'Customers',
+      subtitle: 'Parties, Dues & Ledger',
       badge: 'CUS',
       bg: '#E0E7FF',
       fg: COLORS.primaryDark,
@@ -92,7 +106,7 @@ export function AppsLauncherScreen({
     },
     {
       key: 'suppliers',
-      title: 'Suppliers & Ledger',
+      title: 'Suppliers',
       subtitle: 'Vendors & Payable Ledger',
       badge: 'SUP',
       bg: '#FCE7F3',
@@ -100,28 +114,10 @@ export function AppsLauncherScreen({
       visible: perms.includes(PERMISSIONS.SUPPLIERS_VIEW),
     },
     {
-      key: 'quotations',
-      title: 'Quotations & Estimates',
-      subtitle: 'Proforma, WhatsApp & 1-Tap Invoice',
-      badge: 'QT',
-      bg: COLORS.violetSoft,
-      fg: COLORS.violet,
-      visible: hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]),
-    },
-    {
-      key: 'challans',
-      title: 'Delivery Challans',
-      subtitle: 'Dispatch, Job Work & Convert',
-      badge: 'DC',
-      bg: COLORS.skySoft,
-      fg: COLORS.sky,
-      visible: hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]),
-    },
-    {
       key: 'khata',
-      title: 'Khata Book & Reminders',
-      subtitle: 'You Gave/Got, WhatsApp & UPI',
-      badge: 'KHT',
+      title: 'Party Ledger & Reminders',
+      subtitle: 'Money Given/Got & Alerts',
+      badge: 'LED',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
       visible: hasAnyPermission(perms, [
@@ -132,7 +128,7 @@ export function AppsLauncherScreen({
     },
     {
       key: 'collections',
-      title: 'Collections',
+      title: 'Payments In',
       subtitle: 'Receipts & Cheque Status',
       badge: 'PAY',
       bg: COLORS.emeraldSoft,
@@ -210,8 +206,8 @@ export function AppsLauncherScreen({
   const financeRaw: AppTileItem[] = [
     {
       key: 'accounts',
-      title: 'Accounts & Finance',
-      subtitle: 'Cash/Bank Book, P&L, Ledger',
+      title: 'Accounts',
+      subtitle: 'Cash Book, Profit & Ledgers',
       badge: 'ACC',
       bg: '#F1F5F9',
       fg: COLORS.text,
@@ -219,8 +215,8 @@ export function AppsLauncherScreen({
     },
     {
       key: 'daybook',
-      title: 'Day Book & Ageing',
-      subtitle: 'All Vouchers & Due Buckets',
+      title: 'Day Book & Overdue',
+      subtitle: 'Daily Entries & Pending Bills',
       badge: 'DAY',
       bg: COLORS.amberSoft,
       fg: COLORS.amber,
@@ -228,8 +224,8 @@ export function AppsLauncherScreen({
     },
     {
       key: 'reports',
-      title: 'Business Reports',
-      subtitle: 'Sales, GST, Stock & Staff',
+      title: 'Reports',
+      subtitle: 'Sales, GST & Payments',
       badge: 'RPT',
       bg: COLORS.primarySoft,
       fg: COLORS.primary,

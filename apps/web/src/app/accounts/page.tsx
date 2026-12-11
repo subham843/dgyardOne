@@ -545,8 +545,8 @@ export default function AccountsPage() {
 
   return (
     <ErpShell
-      title="Accounting & Financial Books"
-      subtitle="Profit & Loss, Balance Sheet, Trial Balance, Cash/Bank Books, Ledgers & Manual Journal Vouchers"
+      title="Accounts"
+      subtitle="Profit & loss, cash books, bank reconciliation & ledgers"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 print:hidden">
         <div className="flex flex-wrap gap-1.5">
@@ -555,15 +555,15 @@ export default function AccountsPage() {
             { key: 'balance' as const, label: 'Balance Sheet' },
             { key: 'trial' as const, label: 'Trial Balance' },
             { key: 'daybook' as const, label: 'Day Book' },
-            { key: 'ageing' as const, label: 'Bill Ageing' },
-            { key: 'vouchers' as const, label: 'Contra / Notes' },
-            { key: 'costcentres' as const, label: `Cost Centres (${costCentres.length})` },
-            { key: 'cashbank' as const, label: 'Cash & Bank Book' },
-            { key: 'reconcile' as const, label: 'Bank Reconciliation' },
-            { key: 'fiscal' as const, label: 'FY Closing' },
+            { key: 'ageing' as const, label: 'Overdue Ageing' },
+            { key: 'vouchers' as const, label: 'Cash Transfer & Notes' },
+            { key: 'costcentres' as const, label: `Departments (${costCentres.length})` },
+            { key: 'cashbank' as const, label: 'Cash & Bank' },
+            { key: 'reconcile' as const, label: 'Bank Match' },
+            { key: 'fiscal' as const, label: 'Year Closing' },
             { key: 'ledger' as const, label: 'Account Ledger' },
-            { key: 'journals' as const, label: `Journal Book (${journals.length})` },
-            { key: 'coa' as const, label: `Chart of Accounts (${accounts.length})` },
+            { key: 'journals' as const, label: `Manual Entries (${journals.length})` },
+            { key: 'coa' as const, label: `Account List (${accounts.length})` },
           ].map((t) => (
             <button
               key={t.key}

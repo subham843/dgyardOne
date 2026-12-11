@@ -337,8 +337,8 @@ export default function DealersPage() {
 
   return (
     <ErpShell
-      title="Dealers / Customers CRM"
-      subtitle="Retailers & dealers directory, credit limits, salesperson assignment & order history"
+      title="Customers"
+      subtitle="Customer directory, credit limits & order history"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <input

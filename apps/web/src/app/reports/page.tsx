@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch } from '@/lib/api-client';
@@ -15,7 +16,6 @@ type ReportTab =
   | 'gstr3b'
   | 'gstr2b'
   | 'margins'
-  | 'inventory'
   | 'orders'
   | 'collections'
   | 'staff';
@@ -33,24 +33,21 @@ export default function ReportsPage() {
   const availableTabs: Array<{ key: ReportTab; label: string }> = [
     ...(perms.includes(PERMISSIONS.REPORTS_SALES)
       ? [
-          { key: 'sales' as const, label: 'Sales & Returns' },
-          { key: 'orders' as const, label: 'Orders Register' },
+          { key: 'sales' as const, label: 'Sales' },
+          { key: 'orders' as const, label: 'Orders' },
         ]
       : []),
     ...(perms.includes(PERMISSIONS.REPORTS_FINANCIAL)
       ? [
-          { key: 'gst' as const, label: 'GST Summary' },
-          { key: 'gstr3b' as const, label: 'GSTR-3B / CMP-08' },
-          { key: 'gstr2b' as const, label: 'GSTR-2B Reconcile' },
-          { key: 'margins' as const, label: 'Margins & Valuation' },
+          { key: 'gst' as const, label: 'GST Report' },
+          { key: 'gstr3b' as const, label: 'GSTR-3B' },
+          { key: 'gstr2b' as const, label: 'GSTR-2B Match' },
+          { key: 'margins' as const, label: 'Profit Margins' },
         ]
-      : []),
-    ...(perms.includes(PERMISSIONS.REPORTS_INVENTORY)
-      ? [{ key: 'inventory' as const, label: 'Stock & Expiry' }]
       : []),
     ...(perms.includes(PERMISSIONS.REPORTS_FINANCIAL) ||
     perms.includes(PERMISSIONS.REPORTS_SALES)
-      ? [{ key: 'collections' as const, label: 'Collections & Dues' }]
+      ? [{ key: 'collections' as const, label: 'Due Payments' }]
       : []),
     ...(perms.includes(PERMISSIONS.REPORTS_STAFF)
       ? [{ key: 'staff' as const, label: 'Staff Performance' }]
@@ -204,13 +201,11 @@ export default function ReportsPage() {
       if (to) qs.set('to', to);
       const qStr = qs.toString() ? `?${qs.toString()}` : '';
       const url =
-        tab === 'inventory'
-          ? '/reports/inventory'
-          : tab === 'gstr3b'
-            ? `/reports/gst/gstr3b${qStr}`
-            : tab === 'margins'
-              ? `/reports/profit-margins${qStr}`
-              : `/reports/${tab}${qStr}`;
+        tab === 'gstr3b'
+          ? `/reports/gst/gstr3b${qStr}`
+          : tab === 'margins'
+            ? `/reports/profit-margins${qStr}`
+            : `/reports/${tab}${qStr}`;
       const res = await apiFetch(url);
       setPayload(res);
     } catch (err) {
@@ -269,22 +264,6 @@ export default function ReportsPage() {
           ]),
         ],
       );
-    } else if (tab === 'inventory') {
-      downloadCsv(
-        `inventory-valuation-${todayStr()}`,
-        ['SKU', 'Product', 'Brand', 'Stock Qty', 'Min Stock', 'Purchase Val', 'Sell Val', 'Damaged', 'Expired'],
-        (payload.products ?? []).map((p: any) => [
-          p.sku,
-          p.name,
-          p.brand,
-          p.currentStock,
-          p.minStockLevel,
-          p.purchaseValue,
-          p.sellingValue,
-          p.damagedQty,
-          p.expiredQty,
-        ]),
-      );
     } else if (tab === 'orders') {
       downloadCsv(
         `orders-report-${from}-to-${to}`,
@@ -335,11 +314,11 @@ export default function ReportsPage() {
 
   return (
     <ErpShell
-      title="Business Reports & CSV / Print Exports"
-      subtitle="Sales, GST, Inventory & Expiry, Orders, Collections, and Staff Performance reports"
+      title="Reports"
+      subtitle="Sales, GST, profit margins & team reports"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 print:hidden">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {availableTabs.map((t) => (
             <button
               key={t.key}
@@ -355,32 +334,36 @@ export default function ReportsPage() {
               {t.label}
             </button>
           ))}
+          {perms.includes(PERMISSIONS.REPORTS_INVENTORY) && (
+            <Link
+              href="/inventory"
+              className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+            >
+              Stock Report →
+            </Link>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {tab !== 'inventory' && (
-            <>
-              <input
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                className="rounded-lg border border-slate-300 px-2 py-1"
-              />
-              <span>to</span>
-              <input
-                type="date"
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-                className="rounded-lg border border-slate-300 px-2 py-1"
-              />
-            </>
-          )}
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+            className="rounded-lg border border-slate-300 px-2 py-1"
+          />
+          <span>to</span>
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            className="rounded-lg border border-slate-300 px-2 py-1"
+          />
           <button
             type="button"
             onClick={exportActiveCsv}
             className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
           >
-            Download Excel (CSV)
+            Download CSV
           </button>
           {perms.includes(PERMISSIONS.REPORTS_FINANCIAL) && (
             <button
@@ -389,7 +372,7 @@ export default function ReportsPage() {
               onClick={() => void handleDownloadCaAuditPack()}
               className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              {caBusy ? 'Exporting...' : 'CA Audit Pack (.xls)'}
+              {caBusy ? 'Exporting...' : 'Accountant Pack (.xls)'}
             </button>
           )}
           <button
@@ -480,31 +463,6 @@ export default function ReportsPage() {
               `₹${s.taxable.toFixed(2)}`,
               `₹${s.gstAmount.toFixed(2)}`,
               `₹${s.totalAmount.toFixed(2)}`,
-            ])}
-          />
-        </div>
-      )}
-
-      {!loading && payload && tab === 'inventory' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <Kpi label="Active SKUs" value={String(payload.summary?.skuCount ?? 0)} />
-            <Kpi label="Total Units" value={String(payload.summary?.totalUnits ?? 0)} />
-            <Kpi label="Stock Purchase Val" value={`₹${(payload.summary?.totalPurchaseValue ?? 0).toFixed(2)}`} />
-            <Kpi label="Low Stock SKUs" value={String(payload.summary?.lowStockCount ?? 0)} />
-            <Kpi label="Expiry Alerts" value={String(payload.summary?.expiryAlertsCount ?? 0)} />
-          </div>
-          <SimpleTable
-            headers={['SKU', 'Product', 'Brand', 'Stock', 'Min', 'Purchase Val', 'Damaged', 'Expired']}
-            rows={(payload.products ?? []).map((p: any) => [
-              p.sku,
-              p.name,
-              p.brand,
-              String(p.currentStock),
-              String(p.minStockLevel),
-              `₹${p.purchaseValue.toFixed(2)}`,
-              String(p.damagedQty),
-              String(p.expiredQty),
             ])}
           />
         </div>
@@ -718,12 +676,11 @@ export default function ReportsPage() {
 
       {!loading && payload && tab === 'margins' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Kpi label="Net Revenue" value={`₹${(payload.summary?.totalRevenue ?? 0).toFixed(2)}`} />
-            <Kpi label="Purchase COGS" value={`₹${(payload.summary?.totalCost ?? 0).toFixed(2)}`} />
+            <Kpi label="Product Cost" value={`₹${(payload.summary?.totalCost ?? 0).toFixed(2)}`} />
             <Kpi label="Gross Profit" value={`₹${(payload.summary?.totalGrossProfit ?? 0).toFixed(2)}`} />
-            <Kpi label="Overall Margin %" value={`${payload.summary?.overallMarginPct ?? 0}%`} />
-            <Kpi label="FIFO Stock Value" value={`₹${(payload.summary?.totalStockCostValue ?? 0).toFixed(2)}`} />
+            <Kpi label="Margin %" value={`${payload.summary?.overallMarginPct ?? 0}%`} />
           </div>
           <SimpleTable
             headers={['Product', 'SKU', 'Sold Qty', 'Net Revenue', 'Est. Cost', 'Gross Profit', 'Margin %']}
@@ -738,7 +695,7 @@ export default function ReportsPage() {
             ])}
           />
           <SimpleTable
-            headers={['Party / Customer', 'Invoices', 'Net Revenue', 'Est. Cost', 'Gross Profit', 'Margin %']}
+            headers={['Customer / Party', 'Invoices', 'Net Revenue', 'Est. Cost', 'Gross Profit', 'Margin %']}
             rows={(payload.partyMargins ?? []).map((p: any) => [
               p.shopName,
               String(p.invoices),
@@ -746,16 +703,6 @@ export default function ReportsPage() {
               `₹${p.cost.toFixed(2)}`,
               `₹${p.profit.toFixed(2)}`,
               `${p.marginPct}%`,
-            ])}
-          />
-          <SimpleTable
-            headers={['Stock Valuation (FIFO Batch Cost)', 'SKU', 'On Hand', 'Cost Value', 'Retail Value']}
-            rows={(payload.stockValuation ?? []).map((s: any) => [
-              s.name,
-              s.sku,
-              String(s.currentStock),
-              `₹${s.costValuation.toFixed(2)}`,
-              `₹${s.retailValuation.toFixed(2)}`,
             ])}
           />
         </div>
