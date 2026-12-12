@@ -15,13 +15,13 @@ import {
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UpiQrBadge } from '@/components/upi-qr';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
-import { emailInvoice } from '@/lib/email-share';
+import { emailInvoicePdf, whatsappInvoicePdf } from '@/lib/email-share';
+import { generateInvoicePdf } from '@/lib/pdf-generator';
 import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   PRINT_FORMAT_OPTIONS,
   amountToIndianWords,
-  buildFormattedWhatsAppShareUrl,
   formatInvoiceShareMessage,
   parseStoredPageSize,
   resolvePageCssDimensions,
@@ -184,19 +184,24 @@ export function InvoicePrintView({
   }
 
   async function handleNativeShare() {
-    const text = formatInvoiceShareMessage(invoice, business);
-    if (typeof navigator !== 'undefined' && navigator.share) {
+    const pdf = generateInvoicePdf(invoice, business);
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [pdf.file] })
+    ) {
       try {
         await navigator.share({
+          files: [pdf.file],
           title: `${business.name} - Invoice ${invoice.invoiceNumber}`,
-          text,
         });
         return;
       } catch {
-        // User cancelled or fallback to clipboard
+        // Fallback below
       }
     }
-    await handleCopyShareText();
+    await whatsappInvoicePdf(invoice, business);
   }
 
   return (
@@ -299,22 +304,21 @@ export function InvoicePrintView({
                 </>
               )}
             </button>
-            <a
-              href={buildFormattedWhatsAppShareUrl(invoice, business)}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={() => void whatsappInvoicePdf(invoice, business)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
             >
               <MessageCircle className="h-3.5 w-3.5" />
-              WhatsApp Share
-            </a>
+              WhatsApp PDF
+            </button>
             <button
               type="button"
-              onClick={() => emailInvoice(invoice, business)}
+              onClick={() => void emailInvoicePdf(invoice, business)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
             >
               <Mail className="h-3.5 w-3.5" />
-              Email
+              Email PDF
             </button>
             <button
               type="button"
@@ -322,7 +326,7 @@ export function InvoicePrintView({
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <Share2 className="h-3.5 w-3.5" />
-              Share
+              Share PDF
             </button>
             <UsbDscSignButton
               defaultFilename={`${invoice.invoiceNumber}-Signed`}

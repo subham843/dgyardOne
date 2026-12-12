@@ -157,6 +157,18 @@ export interface DgyardDesktopBridge {
       error?: string;
     }>;
   };
+  pdf?: {
+    prepareShare: (payload: {
+      filename: string;
+      pdfBase64: string;
+      revealInFolder?: boolean;
+    }) => Promise<{
+      ok: boolean;
+      filePath?: string;
+      copiedToClipboard?: boolean;
+      error?: string;
+    }>;
+  };
 }
 
 export interface DesktopDscCertificate {

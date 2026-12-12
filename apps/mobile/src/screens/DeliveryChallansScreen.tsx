@@ -13,7 +13,8 @@ import { PERMISSIONS } from '@dgyard/shared';
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { mobileApiFetch } from '../lib/api';
-import { buildMobileVoucherEmail, openMobileFormalEmail } from '../lib/email-share';
+import { formatMobileCompanySignature } from '../lib/email-share';
+import { buildMobileVoucherPdfHtml, emailMobilePdfFile, shareMobilePdfFile } from '../lib/pdf-share';
 import { getCachedBusinessProfile, getCachedDealers, getCachedProducts } from '../lib/offline-db';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
 import type { CachedDealer, CachedProduct, MobileBusinessProfile } from '../lib/types';
@@ -251,25 +252,61 @@ export function DeliveryChallansScreen({
                   <View style={[styles.rowBetween, { marginTop: 10, gap: 8 }]}>
                     <TouchableOpacity
                       onPress={() =>
-                        void openMobileFormalEmail(
-                          buildMobileVoucherEmail({
+                        void shareMobilePdfFile({
+                          html: buildMobileVoucherPdfHtml({
                             docHeading: `Delivery Challan (${ch.challanType.replace(/_/g, ' ')})`,
                             docNumber: ch.challanNumber,
                             docDate: ch.challanDate,
+                            partyLabel: 'Consignee / Party',
                             partyName: ch.dealer.shopName || ch.dealer.name,
-                            totalAmount: estValue,
                             items: ch.items.map((it) => ({
                               name: it.product.name,
                               quantity: it.quantity,
+                              unitPrice: Number(it.unitPrice),
                               totalAmount: Number(it.unitPrice) * it.quantity,
                             })),
+                            totalAmount: estValue,
                             business: businessProfile,
                           }),
-                        )
+                          filename: `Challan-${ch.challanNumber}`,
+                          dialogTitle: `Send ${ch.challanNumber} PDF`,
+                        })
                       }
+                      style={[commonStyles.outlineBtn, { paddingVertical: 7, borderColor: '#A7F3D0', backgroundColor: '#ECFDF5' }]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>WhatsApp PDF</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        const company = businessProfile?.name?.trim() || 'Authorized Company';
+                        void emailMobilePdfFile({
+                          html: buildMobileVoucherPdfHtml({
+                            docHeading: `Delivery Challan (${ch.challanType.replace(/_/g, ' ')})`,
+                            docNumber: ch.challanNumber,
+                            docDate: ch.challanDate,
+                            partyLabel: 'Consignee / Party',
+                            partyName: ch.dealer.shopName || ch.dealer.name,
+                            items: ch.items.map((it) => ({
+                              name: it.product.name,
+                              quantity: it.quantity,
+                              unitPrice: Number(it.unitPrice),
+                              totalAmount: Number(it.unitPrice) * it.quantity,
+                            })),
+                            totalAmount: estValue,
+                            business: businessProfile,
+                          }),
+                          filename: `Challan-${ch.challanNumber}`,
+                          subject: `Delivery Challan ${ch.challanNumber} - ${company}`,
+                          body: [
+                            `Dear ${ch.dealer.shopName || ch.dealer.name},`,
+                            `Please find attached PDF of Delivery Challan ${ch.challanNumber} dated ${formatShortDate(ch.challanDate)}.`,
+                            formatMobileCompanySignature(businessProfile),
+                          ].join('\n\n'),
+                        });
+                      }}
                       style={[commonStyles.outlineBtn, { paddingVertical: 7, borderColor: '#BAE6FD', backgroundColor: '#F0F9FF' }]}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369A1' }}>Email</Text>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369A1' }}>Email PDF</Text>
                     </TouchableOpacity>
                     {ch.status === 'OPEN' && (
                       <TouchableOpacity

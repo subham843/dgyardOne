@@ -9,5 +9,6 @@ import { PlatformService } from './platform.service';
   imports: [LicensingModule],
   controllers: [PlatformController, StorefrontController],
   providers: [PlatformService, MailerService],
+  exports: [MailerService],
 })
 export class PlatformModule {}

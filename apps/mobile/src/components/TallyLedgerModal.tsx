@@ -16,7 +16,8 @@ import {
   View,
 } from 'react-native';
 import * as Print from 'expo-print';
-import { formatMobileCompanySignature, openMobileFormalEmail } from '../lib/email-share';
+import { formatMobileCompanySignature } from '../lib/email-share';
+import { emailMobilePdfFile, shareMobilePdfFile } from '../lib/pdf-share';
 import { SegmentedControl } from './IosUi';
 import { getCachedBusinessProfile } from '../lib/offline-db';
 import { COLORS, RADIUS, SHADOWS, formatShortDate } from '../lib/theme';
@@ -493,35 +494,32 @@ export function TallyLedgerModal({
     }
   }
 
-  async function handleShareText() {
+  function getActiveLedgerPdfHtml() {
+    if (!activeLedger) return '';
+    return buildMobileLedgerPrintHtml(activeLedger, business, {
+      pageSize,
+      customWidthMm: Number(customWidthMm) || 210,
+      customHeightMm: Number(customHeightMm) || 297,
+      orientation,
+      showLogo,
+    });
+  }
+
+  async function handleSharePdf() {
     if (!activeLedger) return;
     try {
-      const message = formatLedgerTextStatement(activeLedger, business);
-      await Share.share({
-        title: `${activeLedger.accountName} - ${activeLedger.title}`,
-        message,
+      await shareMobilePdfFile({
+        html: getActiveLedgerPdfHtml(),
+        filename: `Ledger-${activeLedger.accountName}`,
+        dialogTitle: `Send ${activeLedger.accountName} Ledger PDF`,
       });
     } catch (err) {
-      Alert.alert('Share Failed', err instanceof Error ? err.message : 'Unable to share ledger');
+      Alert.alert('PDF Share Failed', err instanceof Error ? err.message : 'Unable to share ledger PDF');
     }
   }
 
   async function handleWhatsApp() {
-    if (!activeLedger) return;
-    const raw = (activeLedger.partyPhone || '').replace(/[^0-9]/g, '');
-    if (!raw) {
-      Alert.alert('No Mobile Number', 'Use Print / Save PDF or Share Statement.');
-      return;
-    }
-    const phone = raw.length === 10 ? `91${raw}` : raw;
-    const text = formatLedgerTextStatement(activeLedger, business);
-    const url = `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
-    const supported = await Linking.canOpenURL(url);
-    if (!supported) {
-      Alert.alert('WhatsApp Unavailable', 'Install WhatsApp or use Share Statement.');
-      return;
-    }
-    await Linking.openURL(url);
+    await handleSharePdf();
   }
 
   async function handleEmail() {
@@ -530,20 +528,15 @@ export function TallyLedgerModal({
     const subject = `${activeLedger.title} (${activeLedger.accountName}) - ${company}`;
     const body = [
       `Dear ${activeLedger.accountName},`,
-      `Please find attached your ${activeLedger.title.toLowerCase()} for ${activeLedger.periodLabel || 'All Transactions'} from ${company}.`,
-      [
-        'Statement Summary:',
-        `- Account: ${activeLedger.accountName}`,
-        `- Period: ${activeLedger.periodLabel || 'All Transactions'}`,
-        `- Opening Balance: ${fmtBal(openingBal, normalSide)}`,
-        `- Total Debit: Rs. ${fmtAmt(totalDebit)}`,
-        `- Total Credit: Rs. ${fmtAmt(totalCredit)}`,
-        `- Closing Balance: ${fmtBal(closingBal, normalSide)}`,
-      ].join('\n'),
-      'Please find the attached ledger PDF for your records. Kindly reach out if you need any clarification.',
+      `Please find attached PDF of your ${activeLedger.title.toLowerCase()} for ${activeLedger.periodLabel || 'All Transactions'} (Closing Balance: ${fmtBal(closingBal, normalSide)}).`,
       formatMobileCompanySignature(business),
     ].join('\n\n');
-    await openMobileFormalEmail({ subject, body });
+    await emailMobilePdfFile({
+      html: getActiveLedgerPdfHtml(),
+      filename: `Ledger-${activeLedger.accountName}`,
+      subject,
+      body,
+    });
   }
 
   const companyAddr = [business?.address, business?.city, business?.state, business?.pinCode]
@@ -873,10 +866,10 @@ export function TallyLedgerModal({
                 )}
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => void handleShareText()}
+                onPress={() => void handleSharePdf()}
                 style={[styles.actBtn, styles.shareBtn]}
               >
-                <Text style={styles.actTxt}>Share Text</Text>
+                <Text style={styles.actTxt}>Share PDF</Text>
               </TouchableOpacity>
             </View>
             <View style={styles.actionRow}>
@@ -884,16 +877,14 @@ export function TallyLedgerModal({
                 onPress={() => void handleEmail()}
                 style={[styles.actBtn, { flex: 1, backgroundColor: '#0284C7' }]}
               >
-                <Text style={styles.actTxt}>Email Ledger</Text>
+                <Text style={styles.actTxt}>Gmail / Email PDF</Text>
               </TouchableOpacity>
-              {activeLedger.partyPhone ? (
-                <TouchableOpacity
-                  onPress={() => void handleWhatsApp()}
-                  style={[styles.actBtn, styles.waBtn, { flex: 1 }]}
-                >
-                  <Text style={styles.actTxt}>WhatsApp Party</Text>
-                </TouchableOpacity>
-              ) : null}
+              <TouchableOpacity
+                onPress={() => void handleWhatsApp()}
+                style={[styles.actBtn, styles.waBtn, { flex: 1 }]}
+              >
+                <Text style={styles.actTxt}>WhatsApp PDF</Text>
+              </TouchableOpacity>
             </View>
           </ScrollView>
         )}

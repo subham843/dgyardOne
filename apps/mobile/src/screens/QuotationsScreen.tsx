@@ -18,7 +18,8 @@ import {
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { mobileApiFetch } from '../lib/api';
-import { buildMobileVoucherEmail, openMobileFormalEmail } from '../lib/email-share';
+import { formatMobileCompanySignature } from '../lib/email-share';
+import { buildMobileVoucherPdfHtml, emailMobilePdfFile, shareMobilePdfFile } from '../lib/pdf-share';
 import { getCachedBusinessProfile, getCachedDealers, getCachedProducts } from '../lib/offline-db';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
 import type { CachedDealer, CachedProduct, MobileBusinessProfile } from '../lib/types';
@@ -214,14 +215,46 @@ export function QuotationsScreen({
     }
   }
 
+  function getQuoteHtml(q: QuotationRow) {
+    return buildMobileVoucherPdfHtml({
+      docHeading: 'Quotation / Estimate',
+      docNumber: q.quotationNumber,
+      docDate: q.quotationDate,
+      validUntil: q.validUntil,
+      partyLabel: 'Prepared For',
+      partyName: q.dealer.shopName || q.dealer.name,
+      partyMeta: q.dealer.mobile ? `Ph: ${q.dealer.mobile}` : null,
+      items: q.items.map((it) => ({
+        name: it.product.name,
+        quantity: it.quantity,
+        unitPrice: it.quantity > 0 ? it.totalAmount / it.quantity : 0,
+        totalAmount: it.totalAmount,
+      })),
+      totalAmount: q.totalAmount,
+      business: businessProfile,
+    });
+  }
+
   function shareQuoteWhatsApp(q: QuotationRow) {
-    const phone = (q.dealer.mobile || '').replace(/\D/g, '');
-    const waPhone = phone.length === 10 ? `91${phone}` : phone;
-    const itemSummary = q.items
-      .map((it, idx) => `${idx + 1}. ${it.product.name} x ${it.quantity} = ₹${it.totalAmount.toFixed(2)}`)
-      .join('\n');
-    const msg = `*Quotation ${q.quotationNumber}*\nParty: ${q.dealer.shopName || q.dealer.name}\n\n${itemSummary}\n\n*Total Estimate: ₹${q.totalAmount.toFixed(2)}*`;
-    void Linking.openURL(`https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`);
+    void shareMobilePdfFile({
+      html: getQuoteHtml(q),
+      filename: `Quotation-${q.quotationNumber}`,
+      dialogTitle: `Send Quotation ${q.quotationNumber} PDF`,
+    });
+  }
+
+  function emailQuotePdf(q: QuotationRow) {
+    const company = businessProfile?.name?.trim() || 'Authorized Company';
+    void emailMobilePdfFile({
+      html: getQuoteHtml(q),
+      filename: `Quotation-${q.quotationNumber}`,
+      subject: `Quotation ${q.quotationNumber} - ${company}`,
+      body: [
+        `Dear ${q.dealer.shopName || q.dealer.name},`,
+        `Please find attached PDF of Quotation ${q.quotationNumber} dated ${formatShortDate(q.quotationDate)} for ${formatInr(q.totalAmount)}.`,
+        formatMobileCompanySignature(businessProfile),
+      ].join('\n\n'),
+    });
   }
 
   return (
@@ -289,30 +322,13 @@ export function QuotationsScreen({
 
               <View style={[styles.rowBetween, { marginTop: 12, gap: 6, flexWrap: 'wrap' }]}>
                 <TouchableOpacity onPress={() => shareQuoteWhatsApp(q)} style={styles.waBtn}>
-                  <Text style={styles.waBtnTxt}>WhatsApp</Text>
+                  <Text style={styles.waBtnTxt}>WhatsApp PDF</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  onPress={() =>
-                    void openMobileFormalEmail(
-                      buildMobileVoucherEmail({
-                        docHeading: 'Quotation / Estimate',
-                        docNumber: q.quotationNumber,
-                        docDate: q.quotationDate,
-                        validUntil: q.validUntil,
-                        partyName: q.dealer.shopName || q.dealer.name,
-                        totalAmount: q.totalAmount,
-                        items: q.items.map((it) => ({
-                          name: it.product.name,
-                          quantity: it.quantity,
-                          totalAmount: it.totalAmount,
-                        })),
-                        business: businessProfile,
-                      }),
-                    )
-                  }
+                  onPress={() => emailQuotePdf(q)}
                   style={styles.emailBtn}
                 >
-                  <Text style={styles.emailBtnTxt}>Email</Text>
+                  <Text style={styles.emailBtnTxt}>Email PDF</Text>
                 </TouchableOpacity>
                 {canCreate && online && q.status !== 'CONVERTED' && q.status !== 'REJECTED' && (
                   <>

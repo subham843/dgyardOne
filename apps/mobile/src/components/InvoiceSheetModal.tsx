@@ -13,7 +13,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { buildMobileVoucherEmail, openMobileFormalEmail } from '../lib/email-share';
+import { formatMobileCompanySignature } from '../lib/email-share';
+import { buildMobileVoucherPdfHtml, emailMobilePdfFile, shareMobilePdfFile } from '../lib/pdf-share';
 import { SegmentedControl, StatusPill } from './IosUi';
 import { COLORS, RADIUS, SHADOWS, formatInr, formatShortDate } from '../lib/theme';
 import type { MobileBusinessProfile } from '../lib/types';
@@ -138,41 +139,68 @@ export function InvoiceSheetModal({
   const totalFree = invoice.items.reduce((s, it) => s + (it.freeQuantity || 0), 0);
   const halfTax = Number(invoice.taxAmount || 0) / 2;
 
-  async function handleShareText() {
+  function getInvoicePdfHtml() {
+    if (!invoice) return '';
+    return buildMobileVoucherPdfHtml({
+      docHeading: invoice.isGstInvoice ? 'Tax Invoice' : 'Bill of Supply',
+      docNumber: invoice.invoiceNumber,
+      docDate: invoice.invoiceDate,
+      extraMeta: [
+        { label: 'Subtotal', value: formatInr(invoice.subtotal) },
+        ...(Number(invoice.taxAmount) > 0 ? [{ label: 'GST Tax', value: formatInr(invoice.taxAmount) }] : []),
+        { label: 'Paid', value: formatInr(invoice.paidAmount) },
+        { label: 'Balance Due', value: formatInr(invoice.balanceAmount) },
+      ],
+      partyLabel: 'Billed To',
+      partyName: invoice.dealer.shopName || invoice.dealer.name,
+      partyMeta: [
+        invoice.dealer.mobile ? `Ph: ${invoice.dealer.mobile}` : null,
+        invoice.dealer.gstin ? `GSTIN: ${invoice.dealer.gstin}` : null,
+        dealerAddress || null,
+      ]
+        .filter(Boolean)
+        .join(' | '),
+      items: invoice.items.map((it) => ({
+        name: it.product.name,
+        sublabel: it.freeQuantity > 0 ? `+ ${it.freeQuantity} Free` : undefined,
+        quantity: it.quantity,
+        unitPrice: Number(it.unitPrice || 0),
+        totalAmount: Number(it.totalAmount || 0),
+      })),
+      totalAmount: Number(invoice.totalAmount || 0),
+      notesText: business?.invoiceFooterNote,
+      business,
+    });
+  }
+
+  async function handleSharePdf() {
     if (!invoice) return;
-    await Share.share({
-      title: `Invoice ${invoice.invoiceNumber}`,
-      message: buildMobileInvoiceShareText(invoice, business),
+    await shareMobilePdfFile({
+      html: getInvoicePdfHtml(),
+      filename: `Invoice-${invoice.invoiceNumber}`,
+      dialogTitle: `Send ${invoice.invoiceNumber} PDF`,
     });
   }
 
   async function handleWhatsApp() {
-    if (!invoice) return;
-    const digits = invoice.dealer.mobile.replace(/[^0-9]/g, '');
-    const waPhone = digits.length === 10 ? `91${digits}` : digits;
-    const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(
-      buildMobileInvoiceShareText(invoice, business),
-    )}`;
-    await Linking.openURL(url);
+    await handleSharePdf();
   }
 
   async function handleEmail() {
     if (!invoice) return;
-    const payload = buildMobileVoucherEmail({
-      docHeading: invoice.isGstInvoice ? 'Tax Invoice' : 'Bill of Supply',
-      docNumber: invoice.invoiceNumber,
-      docDate: invoice.invoiceDate,
-      partyName: invoice.dealer.shopName || invoice.dealer.name,
-      totalAmount: Number(invoice.totalAmount || 0),
-      balanceAmount: Number(invoice.balanceAmount || 0),
-      items: invoice.items.map((it) => ({
-        name: it.product.name,
-        quantity: it.quantity,
-        totalAmount: Number(it.totalAmount || 0),
-      })),
-      business,
+    const company = business?.name?.trim() || 'Authorized Company';
+    const subject = `${invoice.isGstInvoice ? 'Tax Invoice' : 'Bill of Supply'} ${invoice.invoiceNumber} - ${company}`;
+    const body = [
+      `Dear ${invoice.dealer.shopName || invoice.dealer.name},`,
+      `Please find attached PDF of ${invoice.isGstInvoice ? 'Tax Invoice' : 'Bill of Supply'} (${invoice.invoiceNumber}) dated ${formatShortDate(invoice.invoiceDate)} for ${formatInr(invoice.totalAmount)}.`,
+      formatMobileCompanySignature(business),
+    ].join('\n\n');
+    await emailMobilePdfFile({
+      html: getInvoicePdfHtml(),
+      filename: `Invoice-${invoice.invoiceNumber}`,
+      subject,
+      body,
     });
-    await openMobileFormalEmail(payload);
   }
 
   return (
@@ -390,13 +418,13 @@ export function InvoiceSheetModal({
           {/* Action Buttons */}
           <View style={styles.actionRow}>
             <TouchableOpacity onPress={() => void handleWhatsApp()} style={[styles.actBtn, styles.waBtn]}>
-              <Text style={styles.actBtnTxt}>WhatsApp Share</Text>
+              <Text style={styles.actBtnTxt}>WhatsApp PDF</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={() => void handleEmail()} style={[styles.actBtn, styles.emailBtn]}>
-              <Text style={styles.actBtnTxt}>Email</Text>
+              <Text style={styles.actBtnTxt}>Gmail / Email PDF</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => void handleShareText()} style={[styles.actBtn, styles.shareBtn]}>
-              <Text style={styles.actBtnTxt}>Share Text</Text>
+            <TouchableOpacity onPress={() => void handleSharePdf()} style={[styles.actBtn, styles.shareBtn]}>
+              <Text style={styles.actBtnTxt}>Share PDF</Text>
             </TouchableOpacity>
           </View>
           {onGoodsReturn && invoice.status !== 'CANCELLED' ? (

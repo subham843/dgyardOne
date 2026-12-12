@@ -8,7 +8,7 @@ import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { VoucherPrintView } from '@/components/voucher-print-view';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
-import { buildVoucherEmailPayload, openFormalEmail } from '@/lib/email-share';
+import { emailVoucherPdf, whatsappVoucherPdf } from '@/lib/email-share';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
 import type { InvoiceBusinessProfile } from '@/lib/invoice-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
@@ -318,6 +318,7 @@ export default function DeliveryChallansPage() {
             ],
             partyLabel: 'Consignee / Party',
             partyName: printChallan.dealer.shopName || printChallan.dealer.name,
+            partyPhone: printChallan.dealer.mobile,
             partySublabel: `${printChallan.dealer.name} • ${printChallan.dealer.mobile}`,
             partyGstin: printChallan.dealer.gstin,
             items: printChallan.items.map((it) => ({
@@ -652,13 +653,14 @@ export default function DeliveryChallansPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        openFormalEmail(
-                          buildVoucherEmailPayload({
+                        void whatsappVoucherPdf(
+                          {
                             docHeading: `Delivery Challan (${c.challanType.replace(/_/g, ' ')})`,
                             docNumber: c.challanNumber,
                             docDate: c.challanDate,
+                            partyLabel: 'Consignee / Party',
                             partyName: c.dealer.shopName || c.dealer.name,
-                            totalAmount: c.totalValue,
+                            partyGstin: c.dealer.gstin,
                             extraMeta: [
                               { label: 'Dispatch From', value: c.godown.name },
                               ...(c.vehicleNumber ? [{ label: 'Vehicle No', value: c.vehicleNumber }] : []),
@@ -667,18 +669,55 @@ export default function DeliveryChallansPage() {
                             items: c.items.map((it) => ({
                               name: it.product.name,
                               quantity: it.quantity,
+                              unitPrice: it.unitPrice,
                               totalAmount: it.totalAmount,
                             })),
-                            business: {
-                              ...prefs,
-                              name: prefs.name || user?.business.name || 'Authorized Company',
-                            },
-                          }),
+                            totalAmount: c.totalValue,
+                          },
+                          c.dealer.mobile,
+                          {
+                            ...prefs,
+                            name: prefs.name || user?.business.name || 'Authorized Company',
+                          },
+                        )
+                      }
+                      className="font-semibold text-emerald-700 hover:underline"
+                    >
+                      WhatsApp PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void emailVoucherPdf(
+                          {
+                            docHeading: `Delivery Challan (${c.challanType.replace(/_/g, ' ')})`,
+                            docNumber: c.challanNumber,
+                            docDate: c.challanDate,
+                            partyLabel: 'Consignee / Party',
+                            partyName: c.dealer.shopName || c.dealer.name,
+                            partyGstin: c.dealer.gstin,
+                            extraMeta: [
+                              { label: 'Dispatch From', value: c.godown.name },
+                              ...(c.vehicleNumber ? [{ label: 'Vehicle No', value: c.vehicleNumber }] : []),
+                              ...(c.lrNumber ? [{ label: 'LR / GR No', value: c.lrNumber }] : []),
+                            ],
+                            items: c.items.map((it) => ({
+                              name: it.product.name,
+                              quantity: it.quantity,
+                              unitPrice: it.unitPrice,
+                              totalAmount: it.totalAmount,
+                            })),
+                            totalAmount: c.totalValue,
+                          },
+                          {
+                            ...prefs,
+                            name: prefs.name || user?.business.name || 'Authorized Company',
+                          },
                         )
                       }
                       className="font-semibold text-indigo-700 hover:underline"
                     >
-                      Email
+                      Email PDF
                     </button>
                     {canCreate &&
                       !c.convertedInvoiceId &&

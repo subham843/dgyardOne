@@ -24,11 +24,8 @@ import { ShortcutsHelpButton } from '@/components/shortcuts-popover';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
-import { emailInvoice } from '@/lib/email-share';
-import {
-  buildFormattedWhatsAppShareUrl,
-  type InvoiceBusinessProfile,
-} from '@/lib/invoice-print';
+import { emailInvoicePdf, whatsappInvoicePdf } from '@/lib/email-share';
+import type { InvoiceBusinessProfile } from '@/lib/invoice-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
 
 interface Dealer {
@@ -877,8 +874,14 @@ export default function SalesPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [tab, handleCreateReturn]);
 
-  function buildWhatsAppLink(inv: SalesInvoice): string {
-    return buildFormattedWhatsAppShareUrl(inv, businessProfile ?? user?.business);
+  function shareWhatsAppPdf(inv: SalesInvoice) {
+    void whatsappInvoicePdf(
+      inv,
+      businessProfile ?? {
+        name: user?.business.name ?? 'D.G.Yard One',
+        tagline: user?.business.tagline ?? null,
+      },
+    );
   }
 
   const selectedDealer = dealers.find((d) => d.id === dealerId);
@@ -1665,18 +1668,17 @@ export default function SalesPage() {
                     >
                       E-Invoice / E-Way
                     </button>
-                    <a
-                      href={buildWhatsAppLink(inv)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => shareWhatsAppPdf(inv)}
                       className="font-medium text-emerald-700 hover:underline"
                     >
-                      WhatsApp
-                    </a>
+                      WhatsApp PDF
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
-                        emailInvoice(
+                        void emailInvoicePdf(
                           inv,
                           businessProfile ?? {
                             name: user?.business.name ?? 'D.G.Yard One',
@@ -1686,7 +1688,7 @@ export default function SalesPage() {
                       }
                       className="font-medium text-indigo-700 hover:underline"
                     >
-                      Email
+                      Email PDF
                     </button>
                   </td>
                 </tr>

@@ -43,4 +43,7 @@ contextBridge.exposeInMainWorld('dgyardDesktop', {
     listCerts: () => ipcRenderer.invoke('dgyard:dsc:listCerts'),
     exportSignedPdf: (payload) => ipcRenderer.invoke('dgyard:dsc:exportSignedPdf', payload),
   },
+  pdf: {
+    prepareShare: (payload) => ipcRenderer.invoke('dgyard:pdf:prepareShare', payload),
+  },
 });

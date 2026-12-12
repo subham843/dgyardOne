@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Mail, Printer, Settings2 } from 'lucide-react';
+import { Mail, MessageCircle, Printer, Settings2 } from 'lucide-react';
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
-import { buildVoucherEmailPayload, openFormalEmail } from '@/lib/email-share';
+import { emailVoucherPdf, whatsappVoucherPdf } from '@/lib/email-share';
 import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
@@ -42,6 +42,7 @@ export interface PrintableVoucherData {
   partyLabel: string;
   partyName: string;
   partyEmail?: string | null;
+  partyPhone?: string | null;
   partySublabel?: string | null;
   partyGstin?: string | null;
   partyAddress?: string | null;
@@ -224,29 +225,62 @@ export function VoucherPrintView({
             <button
               type="button"
               onClick={() =>
-                openFormalEmail(
-                  buildVoucherEmailPayload({
+                void whatsappVoucherPdf(
+                  {
                     docHeading: voucher.docHeading,
                     docNumber: voucher.docNumber,
                     docDate: voucher.docDate,
+                    extraMeta: voucher.extraMeta,
+                    partyLabel: voucher.partyLabel,
+                    partyName: voucher.partyName,
+                    partySublabel: voucher.partySublabel,
+                    partyGstin: voucher.partyGstin,
+                    partyAddress: voucher.partyAddress,
+                    items: voucher.items,
+                    subtotal: voucher.subtotal,
+                    taxAmount: voucher.taxAmount,
+                    totalAmount: voucher.totalAmount,
+                    notesText: voucher.notesText,
+                    hidePriceInChallan: voucher.hidePriceInChallan,
+                  },
+                  voucher.partyPhone,
+                  business,
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              WhatsApp PDF
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void emailVoucherPdf(
+                  {
+                    docHeading: voucher.docHeading,
+                    docNumber: voucher.docNumber,
+                    docDate: voucher.docDate,
+                    extraMeta: voucher.extraMeta,
+                    partyLabel: voucher.partyLabel,
                     partyName: voucher.partyName,
                     partyEmail: voucher.partyEmail,
+                    partySublabel: voucher.partySublabel,
+                    partyGstin: voucher.partyGstin,
+                    partyAddress: voucher.partyAddress,
+                    items: voucher.items,
+                    subtotal: voucher.subtotal,
+                    taxAmount: voucher.taxAmount,
                     totalAmount: voucher.totalAmount,
-                    extraMeta: voucher.extraMeta,
-                    items: voucher.items.map((it) => ({
-                      name: it.name,
-                      quantity: it.quantity,
-                      totalAmount: it.totalAmount,
-                    })),
                     notesText: voucher.notesText,
-                    business,
-                  }),
+                    hidePriceInChallan: voucher.hidePriceInChallan,
+                  },
+                  business,
                 )
               }
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
             >
               <Mail className="h-3.5 w-3.5" />
-              Email
+              Email PDF
             </button>
             <UsbDscSignButton
               defaultFilename={`${voucher.docNumber}-Signed`}

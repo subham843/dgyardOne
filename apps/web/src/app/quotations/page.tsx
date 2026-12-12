@@ -8,7 +8,7 @@ import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { VoucherPrintView } from '@/components/voucher-print-view';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
-import { buildVoucherEmailPayload, openFormalEmail } from '@/lib/email-share';
+import { emailVoucherPdf, whatsappVoucherPdf } from '@/lib/email-share';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
 import type { InvoiceBusinessProfile } from '@/lib/invoice-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
@@ -270,18 +270,32 @@ export default function QuotationsPage() {
   }
 
   function shareQuoteWhatsApp(q: QuotationRow) {
-    const phone = (q.dealer.mobile || '').replace(/\D/g, '');
-    const itemsText = q.items
-      .map(
-        (it, i) =>
-          `${i + 1}. ${it.product.name} x ${it.quantity} = ₹${it.totalAmount.toFixed(2)}`,
-      )
-      .join('\n');
-    const msg = `*Quotation ${q.quotationNumber}*\nDate: ${new Date(q.quotationDate).toLocaleDateString('en-IN')}\nParty: ${q.dealer.shopName || q.dealer.name}\n\n${itemsText}\n\n*Total Estimate: ₹${q.totalAmount.toFixed(2)}*\n\nSent via ${prefs.name || 'D.G.Yard One'}`;
-    const url = phone
-      ? `https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    void whatsappVoucherPdf(
+      {
+        docHeading: 'Quotation / Estimate',
+        docNumber: q.quotationNumber,
+        docDate: q.quotationDate,
+        validUntil: q.validUntil,
+        partyLabel: 'Prepared For',
+        partyName: q.dealer.shopName || q.dealer.name,
+        partyGstin: q.dealer.gstin,
+        items: q.items.map((it) => ({
+          name: it.product.name,
+          hsnCode: it.product.hsnCode,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          discountPercent: it.discountPercent,
+          taxPercent: it.taxPercent,
+          totalAmount: it.totalAmount,
+        })),
+        subtotal: q.subtotal,
+        taxAmount: q.taxAmount,
+        totalAmount: q.totalAmount,
+        notesText: q.termsAndNotes,
+      },
+      q.dealer.mobile,
+      { ...prefs, name: prefs.name || user?.business.name || 'Authorized Company' },
+    );
   }
 
   return (
@@ -395,6 +409,7 @@ export default function QuotationsPage() {
             ],
             partyLabel: 'Prepared For',
             partyName: printQuote.dealer.shopName || printQuote.dealer.name,
+            partyPhone: printQuote.dealer.mobile,
             partySublabel: `${printQuote.dealer.name} • ${printQuote.dealer.mobile}`,
             partyGstin: printQuote.dealer.gstin,
             items: printQuote.items.map((it) => ({
@@ -745,37 +760,43 @@ export default function QuotationsPage() {
                       onClick={() => shareQuoteWhatsApp(q)}
                       className="font-semibold text-emerald-700 hover:underline"
                     >
-                      WhatsApp
+                      WhatsApp PDF
                     </button>
                     <button
                       type="button"
                       onClick={() =>
-                        openFormalEmail(
-                          buildVoucherEmailPayload({
+                        void emailVoucherPdf(
+                          {
                             docHeading: 'Quotation / Estimate',
                             docNumber: q.quotationNumber,
                             docDate: q.quotationDate,
                             validUntil: q.validUntil,
+                            partyLabel: 'Prepared For',
                             partyName: q.dealer.shopName || q.dealer.name,
-                            totalAmount: q.totalAmount,
-                            currencyCode: q.currencyCode,
-                            exchangeRate: q.exchangeRate,
+                            partyGstin: q.dealer.gstin,
                             items: q.items.map((it) => ({
                               name: it.product.name,
+                              hsnCode: it.product.hsnCode,
                               quantity: it.quantity,
+                              unitPrice: it.unitPrice,
+                              discountPercent: it.discountPercent,
+                              taxPercent: it.taxPercent,
                               totalAmount: it.totalAmount,
                             })),
+                            subtotal: q.subtotal,
+                            taxAmount: q.taxAmount,
+                            totalAmount: q.totalAmount,
                             notesText: q.termsAndNotes,
-                            business: {
-                              ...prefs,
-                              name: prefs.name || user?.business.name || 'Authorized Company',
-                            },
-                          }),
+                          },
+                          {
+                            ...prefs,
+                            name: prefs.name || user?.business.name || 'Authorized Company',
+                          },
                         )
                       }
                       className="font-semibold text-indigo-700 hover:underline"
                     >
-                      Email
+                      Email PDF
                     </button>
                     {canCreate && q.status !== 'CONVERTED' && q.status !== 'REJECTED' && (
                       <>

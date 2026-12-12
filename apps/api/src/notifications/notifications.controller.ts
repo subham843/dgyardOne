@@ -18,6 +18,7 @@ import { RequirePermissions } from '../common/decorators/require-permissions.dec
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { MailerService } from '../platform/mailer.service';
 import { NotificationsService } from './notifications.service';
 
 const pushTokenSchema = z.object({
@@ -69,6 +70,16 @@ const uploadNotificationImageSchema = z.object({
   dataUrl: z.string().min(30).max(2_000_000),
 });
 
+const emailDocumentPdfSchema = z.object({
+  to: z.string().email(),
+  subject: z.string().min(2).max(200),
+  textBody: z.string().min(2).max(4000),
+  filename: z.string().min(3).max(120),
+  pdfBase64: z.string().min(20).max(8_000_000),
+  replyToEmail: z.string().email().nullable().optional(),
+  fromName: z.string().max(120).nullable().optional(),
+});
+
 function resolvePublicOrigin(req: Request): string {
   const configured =
     process.env.PUBLIC_API_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim();
@@ -102,7 +113,26 @@ export class NotificationMediaController {
 @Controller('notifications')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly mailerService: MailerService,
+  ) {}
+
+  @Post('email-pdf')
+  emailDocumentPdf(
+    @Body(new ZodValidationPipe(emailDocumentPdfSchema))
+    body: z.infer<typeof emailDocumentPdfSchema>,
+  ) {
+    return this.mailerService.sendDocumentPdfEmail({
+      toEmail: body.to,
+      subject: body.subject,
+      textBody: body.textBody,
+      filename: body.filename,
+      pdfBase64: body.pdfBase64,
+      replyToEmail: body.replyToEmail,
+      fromName: body.fromName,
+    });
+  }
 
   @Get()
   @RequirePermissions(PERMISSIONS.NOTIFICATIONS_VIEW)

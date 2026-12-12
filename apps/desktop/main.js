@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 const { app, BrowserWindow, Menu, dialog, session, shell, ipcMain } = require('electron');
 const { DesktopLocalStore } = require('./local-store');
 const { DesktopLicenseStore } = require('./license-store');
@@ -413,6 +414,48 @@ if (!gotLock) {
         return {
           ok: false,
           error: err instanceof Error ? err.message : 'USB Token signing failed.',
+        };
+      }
+    });
+
+    ipcMain.handle('dgyard:pdf:prepareShare', async (_event, args) => {
+      try {
+        const cleanBase64 = String(args?.pdfBase64 || '')
+          .replace(/^data:application\/pdf;base64,/, '')
+          .trim();
+        if (!cleanBase64) return { ok: false, error: 'Empty PDF payload' };
+        const baseName =
+          String(args?.filename || 'Document')
+            .replace(/[^a-z0-9._-]+/gi, '_')
+            .replace(/\.pdf$/i, '')
+            .slice(0, 80) + '.pdf';
+        const docsDir = path.join(app.getPath('documents'), 'D.G.Yard One PDFs');
+        fs.mkdirSync(docsDir, { recursive: true });
+        const targetPath = path.join(docsDir, baseName);
+        fs.writeFileSync(targetPath, Buffer.from(cleanBase64, 'base64'));
+
+        let copiedToClipboard = false;
+        if (process.platform === 'win32') {
+          copiedToClipboard = await new Promise((resolve) => {
+            const escaped = targetPath.replace(/'/g, "''");
+            const ps = `Add-Type -AssemblyName System.Windows.Forms; $col = New-Object System.Collections.Specialized.StringCollection; $col.Add('${escaped}'); [System.Windows.Forms.Clipboard]::SetFileDropList($col)`;
+            execFile(
+              'powershell.exe',
+              ['-NoProfile', '-NonInteractive', '-STA', '-Command', ps],
+              { windowsHide: true, timeout: 4000 },
+              (err) => resolve(!err),
+            );
+          });
+        }
+
+        if (args?.revealInFolder) {
+          shell.showItemInFolder(targetPath);
+        }
+        return { ok: true, filePath: targetPath, copiedToClipboard };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to prepare PDF file',
         };
       }
     });

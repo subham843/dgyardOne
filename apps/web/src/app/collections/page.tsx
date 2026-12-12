@@ -545,6 +545,7 @@ export default function CollectionsPage() {
                 title: 'CUSTOMER / DEALER LEDGER',
                 accountName: ledger.dealer.shopName,
                 accountMeta: `Mobile: ${ledger.dealer.mobile}`,
+                accountPhone: ledger.dealer.mobile,
                 normalSide: 'DR',
                 openingBalance: ledger.openingBalance,
                 closingBalance: ledger.closingBalance,

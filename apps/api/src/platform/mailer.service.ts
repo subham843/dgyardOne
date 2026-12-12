@@ -115,4 +115,74 @@ export class MailerService {
     );
     return { sent: false, provider: 'none' };
   }
+
+  async sendDocumentPdfEmail(payload: {
+    toEmail: string;
+    subject: string;
+    textBody: string;
+    filename: string;
+    pdfBase64: string;
+    replyToEmail?: string | null;
+    fromName?: string | null;
+  }): Promise<{ sent: boolean; provider: string }> {
+    const cleanFilename = payload.filename.replace(/[^a-z0-9._-]+/gi, '_').replace(/\.pdf$/i, '') + '.pdf';
+    const cleanBase64 = payload.pdfBase64.replace(/^data:application\/pdf;base64,/, '').trim();
+    const fromHeader = process.env.RESEND_FROM_EMAIL?.trim() || 'D.G.Yard One <onboarding@resend.dev>';
+
+    const resendKey = process.env.RESEND_API_KEY?.trim();
+    if (resendKey) {
+      try {
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromHeader,
+            to: [payload.toEmail],
+            ...(payload.replyToEmail ? { reply_to: payload.replyToEmail } : {}),
+            subject: payload.subject,
+            text: payload.textBody,
+            attachments: [
+              {
+                filename: cleanFilename,
+                content: cleanBase64,
+              },
+            ],
+          }),
+        });
+        if (res.ok) return { sent: true, provider: 'resend' };
+        const errText = await res.text();
+        this.logger.warn(`Resend PDF email returned ${res.status}: ${errText}`);
+      } catch (err) {
+        this.logger.warn(`Resend PDF email error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    const webhookUrl = process.env.EMAIL_WEBHOOK_URL?.trim();
+    if (webhookUrl) {
+      try {
+        const res = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'DOCUMENT_PDF',
+            toEmail: payload.toEmail,
+            subject: payload.subject,
+            textBody: payload.textBody,
+            filename: cleanFilename,
+            pdfBase64: cleanBase64,
+            replyToEmail: payload.replyToEmail ?? null,
+            fromName: payload.fromName ?? null,
+          }),
+        });
+        if (res.ok) return { sent: true, provider: 'webhook' };
+      } catch (err) {
+        this.logger.warn(`PDF email webhook error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    return { sent: false, provider: 'none' };
+  }
 }

@@ -621,6 +621,7 @@ export default function SuppliersPage() {
               title: 'SUPPLIER PAYABLE LEDGER',
               accountName: ledger.supplier.name,
               accountEmail: ledger.supplier.email,
+              accountPhone: ledger.supplier.mobile,
               accountMeta: [
                 ledger.supplier.mobile ? `Mobile: ${ledger.supplier.mobile}` : '',
                 ledger.supplier.gstin ? `GSTIN: ${ledger.supplier.gstin}` : '',
