@@ -7,5 +7,6 @@ import { DeliveryChallansService } from './delivery-challans.service';
   imports: [SalesModule],
   controllers: [DeliveryChallansController],
   providers: [DeliveryChallansService],
+  exports: [DeliveryChallansService],
 })
 export class DeliveryChallansModule {}

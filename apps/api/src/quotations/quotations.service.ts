@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { calculateLineTotals } from '@dgyard/shared';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { SequenceService } from '../common/services/sequence.service';
+import { DeliveryChallansService } from '../delivery-challans/delivery-challans.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SalesService } from '../sales/sales.service';
 
@@ -11,6 +12,7 @@ export class QuotationsService {
     private readonly prisma: PrismaService,
     private readonly sequenceService: SequenceService,
     private readonly salesService: SalesService,
+    private readonly deliveryChallansService: DeliveryChallansService,
   ) {}
 
   private async resolveBranchId(businessId: string, preferred?: string | null): Promise<string> {
@@ -216,5 +218,36 @@ export class QuotationsService {
     });
 
     return { quotationId: q.id, invoice };
+  }
+
+  async convertToChallan(user: AuthenticatedUser, id: string) {
+    const q = await this.prisma.quotation.findFirst({
+      where: { id, businessId: user.businessId },
+      include: { items: true },
+    });
+    if (!q) throw new NotFoundException('Quotation not found');
+    if (q.status === 'REJECTED') {
+      throw new BadRequestException('Rejected quotation cannot be converted to a delivery challan');
+    }
+
+    const challan = await this.deliveryChallansService.createChallan(user, {
+      dealerId: q.dealerId,
+      branchId: q.branchId,
+      challanType: 'DISPATCH',
+      remarks: `From Quotation ${q.quotationNumber}`,
+      items: q.items.map((it) => ({
+        productId: it.productId,
+        quantity: it.quantity,
+        unitPrice: Number(it.unitPrice),
+        variantLabel: it.variantLabel ?? undefined,
+      })),
+    });
+
+    await this.prisma.quotation.update({
+      where: { id: q.id },
+      data: { status: q.convertedInvId ? 'CONVERTED' : 'CHALLAN_ISSUED' },
+    });
+
+    return { quotationId: q.id, challan };
   }
 }

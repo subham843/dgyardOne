@@ -46,6 +46,7 @@ interface QuotationRow {
   exchangeRate?: number;
   termsAndNotes: string | null;
   convertedInvoiceId: string | null;
+  convertedInvId?: string | null;
   dealer: Dealer;
   items: Array<{
     id: string;
@@ -74,6 +75,7 @@ const STATUS_BADGE: Record<string, string> = {
   DRAFT: 'bg-slate-100 text-slate-700',
   SENT: 'bg-blue-50 text-blue-700',
   ACCEPTED: 'bg-emerald-50 text-emerald-700',
+  CHALLAN_ISSUED: 'bg-teal-50 text-teal-700',
   CONVERTED: 'bg-indigo-50 text-indigo-700',
   REJECTED: 'bg-rose-50 text-rose-700',
   EXPIRED: 'bg-amber-50 text-amber-700',
@@ -91,6 +93,7 @@ export default function QuotationsPage() {
   const [printQuote, setPrintQuote] = useState<QuotationRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [convertingId, setConvertingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -228,6 +231,7 @@ export default function QuotationsPage() {
   async function handleConvertToInvoice(q: QuotationRow) {
     setError(null);
     setSuccess(null);
+    setConvertingId(q.id);
     try {
       const res = await apiFetch<{ invoice: { invoiceNumber: string } }>(
         `/quotations/${q.id}/convert-to-invoice`,
@@ -239,6 +243,28 @@ export default function QuotationsPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to convert quotation');
+    } finally {
+      setConvertingId(null);
+    }
+  }
+
+  async function handleConvertToChallan(q: QuotationRow) {
+    setError(null);
+    setSuccess(null);
+    setConvertingId(q.id);
+    try {
+      const res = await apiFetch<{ challan: { challanNumber: string } }>(
+        `/quotations/${q.id}/convert-to-challan`,
+        { method: 'POST' },
+      );
+      setSuccess(
+        `Quotation ${q.quotationNumber} converted to Delivery Challan ${res.challan?.challanNumber ?? ''}.`,
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to convert quotation to delivery challan');
+    } finally {
+      setConvertingId(null);
     }
   }
 
@@ -260,7 +286,7 @@ export default function QuotationsPage() {
   return (
     <ErpShell
       title="Quotations & Estimates"
-      subtitle="Prepare proforma estimates, share on WhatsApp, print & convert to Tax Invoice in 1 click"
+      subtitle="Prepare estimates, share on WhatsApp, print & convert to Delivery Challan or Invoice in 1 click"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 print:hidden">
         <div className="flex gap-2">
@@ -293,12 +319,20 @@ export default function QuotationsPage() {
             </button>
           )}
         </div>
-        <Link
-          href="/sales"
-          className="text-xs font-semibold text-indigo-600 hover:underline"
-        >
-          Go to Tax Invoices →
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link
+            href="/delivery-challans"
+            className="text-xs font-semibold text-teal-700 hover:underline"
+          >
+            Delivery Challans →
+          </Link>
+          <Link
+            href="/sales"
+            className="text-xs font-semibold text-indigo-600 hover:underline"
+          >
+            Tax Invoices →
+          </Link>
+        </div>
       </div>
 
       {error && (
@@ -723,13 +757,26 @@ export default function QuotationsPage() {
                             Accept
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => void handleConvertToInvoice(q)}
-                          className="rounded-md bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700"
-                        >
-                          Convert to Invoice
-                        </button>
+                        {q.status !== 'CHALLAN_ISSUED' && (
+                          <button
+                            type="button"
+                            disabled={convertingId === q.id}
+                            onClick={() => void handleConvertToChallan(q)}
+                            className="rounded-md bg-teal-600 px-2.5 py-1 font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
+                          >
+                            Convert to Challan
+                          </button>
+                        )}
+                        {!q.convertedInvId && !q.convertedInvoiceId && (
+                          <button
+                            type="button"
+                            disabled={convertingId === q.id}
+                            onClick={() => void handleConvertToInvoice(q)}
+                            className="rounded-md bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                          >
+                            Convert to Invoice
+                          </button>
+                        )}
                       </>
                     )}
                   </td>

@@ -30,6 +30,7 @@ interface QuotationRow {
   quotationDate: string;
   validUntil: string | null;
   status: string;
+  convertedInvId?: string | null;
   totalAmount: number;
   currencyCode?: string;
   exchangeRate?: number;
@@ -188,6 +189,24 @@ export function QuotationsScreen({
     }
   }
 
+  async function handleConvertToChallan(q: QuotationRow) {
+    setBusyId(q.id);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await mobileApiFetch<{ challan: { challanNumber: string } }>(
+        `/quotations/${q.id}/convert-to-challan`,
+        { method: 'POST' },
+      );
+      setSuccess(`Converted ${q.quotationNumber} to Challan ${res.challan?.challanNumber ?? ''}.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to convert quotation to challan');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   function shareQuoteWhatsApp(q: QuotationRow) {
     const phone = (q.dealer.mobile || '').replace(/\D/g, '');
     const waPhone = phone.length === 10 ? `91${phone}` : phone;
@@ -228,7 +247,7 @@ export function QuotationsScreen({
 
       {tab === 'list' &&
         (quotations.length === 0 ? (
-          <EmptyNotice title="No quotations yet" subtitle="Create estimates and convert them to invoices in one tap." />
+          <EmptyNotice title="No quotations yet" subtitle="Create estimates and convert them to delivery challans or invoices in one tap." />
         ) : (
           quotations.map((q) => (
             <View key={q.id} style={commonStyles.card}>
@@ -250,29 +269,54 @@ export function QuotationsScreen({
                   )}
                   <StatusPill
                     label={q.status}
-                    tone={q.status === 'CONVERTED' ? 'emerald' : q.status === 'REJECTED' ? 'rose' : 'indigo'}
+                    tone={
+                      q.status === 'CONVERTED' || q.status === 'CHALLAN_ISSUED'
+                        ? 'emerald'
+                        : q.status === 'REJECTED'
+                          ? 'rose'
+                          : 'indigo'
+                    }
                   />
                 </View>
               </View>
 
-              <View style={[styles.rowBetween, { marginTop: 12, gap: 8 }]}>
+              <View style={[styles.rowBetween, { marginTop: 12, gap: 6, flexWrap: 'wrap' }]}>
                 <TouchableOpacity onPress={() => shareQuoteWhatsApp(q)} style={styles.waBtn}>
-                  <Text style={styles.waBtnTxt}>Share WhatsApp</Text>
+                  <Text style={styles.waBtnTxt}>WhatsApp</Text>
                 </TouchableOpacity>
                 {canCreate && online && q.status !== 'CONVERTED' && q.status !== 'REJECTED' && (
-                  <TouchableOpacity
-                    onPress={() => void handleConvert(q)}
-                    disabled={busyId === q.id}
-                    style={[commonStyles.primaryBtn, { flex: 1, paddingVertical: 8 }]}
-                  >
-                    {busyId === q.id ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                    ) : (
-                      <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
-                        Convert to Invoice
-                      </Text>
+                  <>
+                    {q.status !== 'CHALLAN_ISSUED' && (
+                      <TouchableOpacity
+                        onPress={() => void handleConvertToChallan(q)}
+                        disabled={busyId === q.id}
+                        style={[styles.challanBtn, { flex: 1 }]}
+                      >
+                        {busyId === q.id ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
+                            To Challan
+                          </Text>
+                        )}
+                      </TouchableOpacity>
                     )}
-                  </TouchableOpacity>
+                    {!q.convertedInvId && (
+                      <TouchableOpacity
+                        onPress={() => void handleConvert(q)}
+                        disabled={busyId === q.id}
+                        style={[commonStyles.primaryBtn, { flex: 1, paddingVertical: 8 }]}
+                      >
+                        {busyId === q.id ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
+                            To Invoice
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    )}
+                  </>
                 )}
               </View>
             </View>
@@ -467,6 +511,14 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
   },
   waBtnTxt: { fontSize: 12, fontWeight: '700', color: COLORS.emerald },
+  challanBtn: {
+    backgroundColor: '#0D9488',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   currChip: {
     borderWidth: 1,
     borderColor: COLORS.borderStrong,

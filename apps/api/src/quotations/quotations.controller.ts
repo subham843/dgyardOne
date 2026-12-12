@@ -75,4 +75,10 @@ export class QuotationsController {
   convertToInvoice(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.quotationsService.convertToInvoice(user, id);
   }
+
+  @Post(':id/convert-to-challan')
+  @RequirePermissions(PERMISSIONS.SALES_CREATE)
+  convertToChallan(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.quotationsService.convertToChallan(user, id);
+  }
 }
