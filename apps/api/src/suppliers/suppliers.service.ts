@@ -271,6 +271,7 @@ export class SuppliersService {
         id: supplier.id,
         name: supplier.name,
         mobile: supplier.mobile,
+        email: supplier.email,
         gstin: supplier.gstin,
       },
       ...ledger,

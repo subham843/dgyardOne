@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import {
   Check,
   Copy,
+  Mail,
   MessageCircle,
   Printer,
   RotateCcw,
@@ -14,6 +15,7 @@ import {
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UpiQrBadge } from '@/components/upi-qr';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
+import { emailInvoice } from '@/lib/email-share';
 import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
@@ -306,6 +308,14 @@ export function InvoicePrintView({
               <MessageCircle className="h-3.5 w-3.5" />
               WhatsApp Share
             </a>
+            <button
+              type="button"
+              onClick={() => emailInvoice(invoice, business)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Email
+            </button>
             <button
               type="button"
               onClick={() => void handleNativeShare()}

@@ -41,9 +41,37 @@ export interface SessionUser {
   permissions: PermissionCode[];
 }
 
+export interface CloudCompanyOption {
+  memberId: string;
+  businessId: string;
+  name: string;
+  legalName: string | null;
+  city: string | null;
+  state: string | null;
+  gstin: string | null;
+  industryType?: string | null;
+  roleCode: UserRoleCode;
+  roleName: string;
+  branchName: string | null;
+  subscriptionStatus: string;
+}
+
+export interface CreateCloudCompanyInput {
+  businessName: string;
+  legalName?: string;
+  gstin?: string;
+  city?: string;
+  state?: string;
+  industryType?: string;
+}
+
 interface AuthContextValue {
   user: SessionUser | null;
   loading: boolean;
+  companies: CloudCompanyOption[];
+  refreshCompanies: () => Promise<void>;
+  switchCloudCompany: (businessId: string) => Promise<void>;
+  createCloudCompany: (input: CreateCloudCompanyInput) => Promise<void>;
   login: (identifier: string, password: string, redirectTo?: string) => Promise<void>;
   activateOfflineSession: (offlineUser: SessionUser, redirectTo?: string) => Promise<void>;
   logout: (redirectTo?: string) => Promise<void>;
@@ -52,10 +80,44 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function getClientPlatformMeta() {
+  const isDesktop = typeof window !== 'undefined' && Boolean(window.dgyardDesktop?.isDesktop);
+  return {
+    platform: isDesktop ? ('DESKTOP' as const) : ('WEB' as const),
+    deviceName: isDesktop
+      ? `D.G.Yard One Desktop (${window.dgyardDesktop?.platform})`
+      : typeof navigator !== 'undefined'
+        ? navigator.userAgent.slice(0, 80)
+        : 'Web',
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [companies, setCompanies] = useState<CloudCompanyOption[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+
+  const refreshCompanies = useCallback(async () => {
+    const { accessToken } = getStoredTokens();
+    const cached = getStoredUser<SessionUser>();
+    if (
+      !accessToken ||
+      accessToken === OFFLINE_SESSION_TOKEN ||
+      !cached ||
+      cached.business.id.startsWith('offline-') ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
+      setCompanies([]);
+      return;
+    }
+    try {
+      const list = await apiFetch<CloudCompanyOption[]>('/auth/companies');
+      if (Array.isArray(list)) setCompanies(list);
+    } catch {
+      // ignore offline or transient list fetch errors
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -73,6 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           navigator.onLine
         ) {
           void pullWebLocalSnapshot(false).catch(() => {});
+          void refreshCompanies();
         }
       }
       setLoading(false);
@@ -109,6 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await saveOfflineLoginCredentials(cleanIdentifier, password, data.user);
         setUser(data.user);
         void pullWebLocalSnapshot(false).catch(() => {});
+        void refreshCompanies();
         router.replace(redirectTo);
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
@@ -141,10 +205,69 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [router],
   );
 
+  const applyCloudCompanySession = useCallback(
+    async (data: { accessToken: string; refreshToken: string; user: SessionUser }) => {
+      setStoredSession(data.accessToken, data.refreshToken, data.user);
+      await resetLocalBrowserCacheAndRehydrate();
+      setUser(data.user);
+      void pullWebLocalSnapshot(false).catch(() => {});
+      void refreshCompanies();
+      if (typeof window !== 'undefined') {
+        window.location.assign('/dashboard');
+      } else {
+        router.replace('/dashboard');
+      }
+    },
+    [refreshCompanies, router],
+  );
+
+  const switchCloudCompany = useCallback(
+    async (businessId: string) => {
+      const { refreshToken } = getStoredTokens();
+      const meta = getClientPlatformMeta();
+      const data = await apiFetch<{
+        accessToken: string;
+        refreshToken: string;
+        user: SessionUser;
+      }>('/auth/switch-company', {
+        method: 'POST',
+        body: JSON.stringify({
+          businessId,
+          refreshToken: refreshToken && refreshToken !== OFFLINE_SESSION_TOKEN ? refreshToken : undefined,
+          ...meta,
+        }),
+      });
+      await applyCloudCompanySession(data);
+    },
+    [applyCloudCompanySession],
+  );
+
+  const createCloudCompany = useCallback(
+    async (input: CreateCloudCompanyInput) => {
+      const { refreshToken } = getStoredTokens();
+      const meta = getClientPlatformMeta();
+      const data = await apiFetch<{
+        accessToken: string;
+        refreshToken: string;
+        user: SessionUser;
+      }>('/auth/companies', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...input,
+          refreshToken: refreshToken && refreshToken !== OFFLINE_SESSION_TOKEN ? refreshToken : undefined,
+          ...meta,
+        }),
+      });
+      await applyCloudCompanySession(data);
+    },
+    [applyCloudCompanySession],
+  );
+
   const activateOfflineSession = useCallback(
     async (offlineUser: SessionUser, redirectTo = '/dashboard') => {
       setStoredSession(OFFLINE_SESSION_TOKEN, OFFLINE_SESSION_TOKEN, offlineUser);
       await resetLocalBrowserCacheAndRehydrate();
+      setCompanies([]);
       setUser(offlineUser);
       router.replace(redirectTo);
     },
@@ -164,6 +287,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore network errors on logout
     }
     clearStoredSession();
+    setCompanies([]);
     setUser(null);
     router.replace(redirectTo);
   }, [router]);
@@ -182,7 +306,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, activateOfflineSession, logout, updateSessionSubscription }}
+      value={{
+        user,
+        loading,
+        companies,
+        refreshCompanies,
+        switchCloudCompany,
+        createCloudCompany,
+        login,
+        activateOfflineSession,
+        logout,
+        updateSessionSubscription,
+      }}
     >
       {children}
     </AuthContext.Provider>

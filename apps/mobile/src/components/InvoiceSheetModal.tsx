@@ -13,6 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { buildMobileVoucherEmail, openMobileFormalEmail } from '../lib/email-share';
 import { SegmentedControl, StatusPill } from './IosUi';
 import { COLORS, RADIUS, SHADOWS, formatInr, formatShortDate } from '../lib/theme';
 import type { MobileBusinessProfile } from '../lib/types';
@@ -153,6 +154,25 @@ export function InvoiceSheetModal({
       buildMobileInvoiceShareText(invoice, business),
     )}`;
     await Linking.openURL(url);
+  }
+
+  async function handleEmail() {
+    if (!invoice) return;
+    const payload = buildMobileVoucherEmail({
+      docHeading: invoice.isGstInvoice ? 'Tax Invoice' : 'Bill of Supply',
+      docNumber: invoice.invoiceNumber,
+      docDate: invoice.invoiceDate,
+      partyName: invoice.dealer.shopName || invoice.dealer.name,
+      totalAmount: Number(invoice.totalAmount || 0),
+      balanceAmount: Number(invoice.balanceAmount || 0),
+      items: invoice.items.map((it) => ({
+        name: it.product.name,
+        quantity: it.quantity,
+        totalAmount: Number(it.totalAmount || 0),
+      })),
+      business,
+    });
+    await openMobileFormalEmail(payload);
   }
 
   return (
@@ -372,8 +392,11 @@ export function InvoiceSheetModal({
             <TouchableOpacity onPress={() => void handleWhatsApp()} style={[styles.actBtn, styles.waBtn]}>
               <Text style={styles.actBtnTxt}>WhatsApp Share</Text>
             </TouchableOpacity>
+            <TouchableOpacity onPress={() => void handleEmail()} style={[styles.actBtn, styles.emailBtn]}>
+              <Text style={styles.actBtnTxt}>Email</Text>
+            </TouchableOpacity>
             <TouchableOpacity onPress={() => void handleShareText()} style={[styles.actBtn, styles.shareBtn]}>
-              <Text style={styles.actBtnTxt}>Share Bill Text</Text>
+              <Text style={styles.actBtnTxt}>Share Text</Text>
             </TouchableOpacity>
           </View>
           {onGoodsReturn && invoice.status !== 'CANCELLED' ? (
@@ -515,6 +538,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   waBtn: { backgroundColor: '#059669' },
+  emailBtn: { backgroundColor: '#0284C7' },
   shareBtn: { backgroundColor: COLORS.primary },
   actBtnTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   retBtn: {

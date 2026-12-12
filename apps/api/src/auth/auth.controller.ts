@@ -19,7 +19,7 @@ const loginSchema = z.object({
   identifier: z.string().min(3),
   password: z.string().min(6),
   deviceName: z.string().max(120).optional(),
-  platform: z.enum(['WEB', 'ANDROID']).optional(),
+  platform: z.enum(['WEB', 'ANDROID', 'DESKTOP']).optional(),
 });
 
 const refreshSchema = z.object({
@@ -28,6 +28,27 @@ const refreshSchema = z.object({
 
 const logoutSchema = z.object({
   refreshToken: z.string().optional(),
+});
+
+const switchCompanySchema = z.object({
+  businessId: z.string().uuid(),
+  refreshToken: z.string().optional(),
+  deviceName: z.string().max(120).optional(),
+  platform: z.enum(['WEB', 'ANDROID', 'DESKTOP']).optional(),
+});
+
+const createCompanySchema = z.object({
+  businessName: z.string().min(2).max(150),
+  legalName: z.string().max(150).optional(),
+  gstin: z.string().max(20).optional(),
+  city: z.string().max(100).optional(),
+  state: z.string().max(100).optional(),
+  industryType: z.string().max(60).optional(),
+  phone: z.string().max(20).optional(),
+  email: z.string().email().optional().or(z.literal('')),
+  refreshToken: z.string().optional(),
+  deviceName: z.string().max(120).optional(),
+  platform: z.enum(['WEB', 'ANDROID', 'DESKTOP']).optional(),
 });
 
 @Controller('auth')
@@ -70,5 +91,38 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   me(@CurrentUser() user: AuthenticatedUser) {
     return user;
+  }
+
+  @Get('companies')
+  @UseGuards(JwtAuthGuard)
+  listCompanies(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.listCompanies(user.profileId);
+  }
+
+  @Post('switch-company')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  switchCompany(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(switchCompanySchema)) body: z.infer<typeof switchCompanySchema>,
+    @Req() req: Request,
+  ) {
+    return this.authService.switchCompany(user.profileId, {
+      ...body,
+      ipAddress: req.ip,
+    });
+  }
+
+  @Post('companies')
+  @UseGuards(JwtAuthGuard)
+  createCompany(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createCompanySchema)) body: z.infer<typeof createCompanySchema>,
+    @Req() req: Request,
+  ) {
+    return this.authService.createCompany(user, {
+      ...body,
+      ipAddress: req.ip,
+    });
   }
 }

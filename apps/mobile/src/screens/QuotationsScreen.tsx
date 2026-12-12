@@ -18,9 +18,10 @@ import {
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { mobileApiFetch } from '../lib/api';
-import { getCachedDealers, getCachedProducts } from '../lib/offline-db';
+import { buildMobileVoucherEmail, openMobileFormalEmail } from '../lib/email-share';
+import { getCachedBusinessProfile, getCachedDealers, getCachedProducts } from '../lib/offline-db';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
-import type { CachedDealer, CachedProduct } from '../lib/types';
+import type { CachedDealer, CachedProduct, MobileBusinessProfile } from '../lib/types';
 
 type QuoteTab = 'list' | 'create';
 
@@ -62,6 +63,7 @@ export function QuotationsScreen({
   const [quotations, setQuotations] = useState<QuotationRow[]>([]);
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
+  const [businessProfile, setBusinessProfile] = useState<MobileBusinessProfile | null>(null);
 
   const [dealerId, setDealerId] = useState('');
   const [dealerPickerOpen, setDealerPickerOpen] = useState(false);
@@ -76,9 +78,14 @@ export function QuotationsScreen({
 
   const loadData = useCallback(async () => {
     setError(null);
-    const [dRows, pRows] = await Promise.all([getCachedDealers(), getCachedProducts()]);
+    const [dRows, pRows, biz] = await Promise.all([
+      getCachedDealers(),
+      getCachedProducts(),
+      getCachedBusinessProfile(),
+    ]);
     setDealers(dRows);
     setProducts(pRows);
+    setBusinessProfile(biz);
     if (!online) {
       setError('Quotations require internet connection to fetch/create cloud estimates.');
       return;
@@ -283,6 +290,29 @@ export function QuotationsScreen({
               <View style={[styles.rowBetween, { marginTop: 12, gap: 6, flexWrap: 'wrap' }]}>
                 <TouchableOpacity onPress={() => shareQuoteWhatsApp(q)} style={styles.waBtn}>
                   <Text style={styles.waBtnTxt}>WhatsApp</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() =>
+                    void openMobileFormalEmail(
+                      buildMobileVoucherEmail({
+                        docHeading: 'Quotation / Estimate',
+                        docNumber: q.quotationNumber,
+                        docDate: q.quotationDate,
+                        validUntil: q.validUntil,
+                        partyName: q.dealer.shopName || q.dealer.name,
+                        totalAmount: q.totalAmount,
+                        items: q.items.map((it) => ({
+                          name: it.product.name,
+                          quantity: it.quantity,
+                          totalAmount: it.totalAmount,
+                        })),
+                        business: businessProfile,
+                      }),
+                    )
+                  }
+                  style={styles.emailBtn}
+                >
+                  <Text style={styles.emailBtnTxt}>Email</Text>
                 </TouchableOpacity>
                 {canCreate && online && q.status !== 'CONVERTED' && q.status !== 'REJECTED' && (
                   <>
@@ -511,6 +541,13 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
   },
   waBtnTxt: { fontSize: 12, fontWeight: '700', color: COLORS.emerald },
+  emailBtn: {
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+  },
+  emailBtnTxt: { fontSize: 12, fontWeight: '700', color: '#0369A1' },
   challanBtn: {
     backgroundColor: '#0D9488',
     paddingHorizontal: 10,

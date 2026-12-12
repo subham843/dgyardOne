@@ -16,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import * as Print from 'expo-print';
+import { formatMobileCompanySignature, openMobileFormalEmail } from '../lib/email-share';
 import { SegmentedControl } from './IosUi';
 import { getCachedBusinessProfile } from '../lib/offline-db';
 import { COLORS, RADIUS, SHADOWS, formatShortDate } from '../lib/theme';
@@ -523,6 +524,28 @@ export function TallyLedgerModal({
     await Linking.openURL(url);
   }
 
+  async function handleEmail() {
+    if (!activeLedger) return;
+    const company = business?.name?.trim() || 'D.G.Yard One';
+    const subject = `${activeLedger.title} (${activeLedger.accountName}) - ${company}`;
+    const body = [
+      `Dear ${activeLedger.accountName},`,
+      `Please find attached your ${activeLedger.title.toLowerCase()} for ${activeLedger.periodLabel || 'All Transactions'} from ${company}.`,
+      [
+        'Statement Summary:',
+        `- Account: ${activeLedger.accountName}`,
+        `- Period: ${activeLedger.periodLabel || 'All Transactions'}`,
+        `- Opening Balance: ${fmtBal(openingBal, normalSide)}`,
+        `- Total Debit: Rs. ${fmtAmt(totalDebit)}`,
+        `- Total Credit: Rs. ${fmtAmt(totalCredit)}`,
+        `- Closing Balance: ${fmtBal(closingBal, normalSide)}`,
+      ].join('\n'),
+      'Please find the attached ledger PDF for your records. Kindly reach out if you need any clarification.',
+      formatMobileCompanySignature(business),
+    ].join('\n\n');
+    await openMobileFormalEmail({ subject, body });
+  }
+
   const companyAddr = [business?.address, business?.city, business?.state, business?.pinCode]
     .filter((p) => Boolean(p && String(p).trim()))
     .join(', ');
@@ -856,14 +879,22 @@ export function TallyLedgerModal({
                 <Text style={styles.actTxt}>Share Text</Text>
               </TouchableOpacity>
             </View>
-            {activeLedger.partyPhone ? (
+            <View style={styles.actionRow}>
               <TouchableOpacity
-                onPress={() => void handleWhatsApp()}
-                style={[styles.actBtn, styles.waBtn]}
+                onPress={() => void handleEmail()}
+                style={[styles.actBtn, { flex: 1, backgroundColor: '#0284C7' }]}
               >
-                <Text style={styles.actTxt}>WhatsApp Party</Text>
+                <Text style={styles.actTxt}>Email Ledger</Text>
               </TouchableOpacity>
-            ) : null}
+              {activeLedger.partyPhone ? (
+                <TouchableOpacity
+                  onPress={() => void handleWhatsApp()}
+                  style={[styles.actBtn, styles.waBtn, { flex: 1 }]}
+                >
+                  <Text style={styles.actTxt}>WhatsApp Party</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
           </ScrollView>
         )}
       </View>

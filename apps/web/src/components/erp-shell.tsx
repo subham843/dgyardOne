@@ -5,11 +5,14 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  INDUSTRY_PRESETS,
+  INDUSTRY_PROFILES,
   PERMISSIONS,
   WEB_SIDEBAR_GROUPS,
   WEB_SIDEBAR_ITEMS,
   hasAnyPermission,
   isModuleEntitled,
+  type IndustryProfileCode,
 } from '@dgyard/shared';
 import {
   Banknote,
@@ -18,6 +21,8 @@ import {
   BellOff,
   BookOpen,
   Boxes,
+  Building2,
+  Check,
   ChevronDown,
   ChevronRight,
   ClipboardList,
@@ -150,12 +155,40 @@ export function ErpShell({
   subtitle?: string;
   children: React.ReactNode;
 }) {
-  const { user, loading, logout, updateSessionSubscription } = useAuth();
+  const {
+    user,
+    loading,
+    companies,
+    refreshCompanies,
+    switchCloudCompany,
+    createCloudCompany,
+    logout,
+    updateSessionSubscription,
+  } = useAuth();
   const { prefs: industryPrefs } = useBusinessPreferences();
   const pathname = usePathname();
   const router = useRouter();
   const desktopNavRef = useRef<HTMLElement>(null);
   const mobileNavRef = useRef<HTMLElement>(null);
+  const [companyModalOpen, setCompanyModalOpen] = useState(false);
+  const [companyTab, setCompanyTab] = useState<'list' | 'create'>('list');
+  const [companyBusy, setCompanyBusy] = useState(false);
+  const [companyError, setCompanyError] = useState<string | null>(null);
+  const [newCompanyForm, setNewCompanyForm] = useState<{
+    businessName: string;
+    legalName: string;
+    gstin: string;
+    city: string;
+    state: string;
+    industryType: IndustryProfileCode;
+  }>({
+    businessName: '',
+    legalName: '',
+    gstin: '',
+    city: '',
+    state: '',
+    industryType: 'GENERAL_TRADING',
+  });
   const [desktopLicense, setDesktopLicense] = useState<DesktopLicenseStatus | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
@@ -566,22 +599,44 @@ export function ErpShell({
 
   const renderNavContent = (navRef: React.RefObject<HTMLElement>) => (
     <div className="flex h-full flex-col bg-white/85 backdrop-blur-2xl border-r border-slate-200/75">
-      <div className="flex items-center justify-between border-b border-slate-200/60 px-4 py-4">
-        <Link href="/dashboard" className="flex items-center gap-3 group">
-          <img
-            src="/dgyard-one-logo.png"
-            alt="D.G.Yard One"
-            className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-md shadow-indigo-500/15 transition-transform duration-200 group-hover:scale-105"
-          />
-          <div className="min-w-0">
-            <div className="truncate text-sm font-extrabold tracking-tight text-slate-900">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 px-4 py-4">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <Link href="/dashboard" className="shrink-0 group">
+            <img
+              src="/dgyard-one-logo.png"
+              alt="D.G.Yard One"
+              className="h-10 w-10 rounded-2xl object-cover shadow-md shadow-indigo-500/15 transition-transform duration-200 group-hover:scale-105"
+            />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <Link
+              href="/dashboard"
+              className="block truncate text-sm font-extrabold tracking-tight text-slate-900 hover:text-indigo-700"
+            >
               D.G.Yard One
-            </div>
-            <div className="truncate text-[11px] font-semibold text-indigo-600 max-w-[155px]">
-              {user.business.name}
-            </div>
+            </Link>
+            {!user.business.id.startsWith('offline-') && !isOfflineSessionToken() ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCompanyError(null);
+                  setCompanyTab('list');
+                  setCompanyModalOpen(true);
+                  void refreshCompanies();
+                }}
+                title="Switch or create company"
+                className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded-lg bg-indigo-50/80 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+              >
+                <span className="truncate max-w-[130px]">{user.business.name}</span>
+                <ChevronDown className="h-3 w-3 shrink-0" />
+              </button>
+            ) : (
+              <div className="truncate text-[11px] font-semibold text-indigo-600 max-w-[155px]">
+                {user.business.name}
+              </div>
+            )}
           </div>
-        </Link>
+        </div>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
@@ -1064,6 +1119,269 @@ export function ErpShell({
           })()}
         </motion.main>
       </div>
+
+      <AnimatePresence>
+        {companyModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm print:hidden"
+            onClick={() => !companyBusy && setCompanyModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="w-full max-w-lg rounded-3xl border border-slate-200/80 bg-white p-6 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                    <Building2 className="h-4.5 w-4.5" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Your Companies</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Switch companies or create a new company with this login
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={companyBusy}
+                  onClick={() => setCompanyModalOpen(false)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {(user.roleCode === 'OWNER' ||
+                user.isPlatformAdmin ||
+                user.permissions.includes(PERMISSIONS.SETTINGS_MANAGE)) && (
+                <div className="mt-4 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompanyError(null);
+                      setCompanyTab('list');
+                    }}
+                    className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
+                      companyTab === 'list'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    Switch Company ({Math.max(companies.length, 1)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompanyError(null);
+                      setCompanyTab('create');
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
+                      companyTab === 'create'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                    }`}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Create New Company
+                  </button>
+                </div>
+              )}
+
+              {companyError && (
+                <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                  {companyError}
+                </div>
+              )}
+
+              {companyTab === 'list' ? (
+                <div className="mt-4 max-h-72 space-y-2 overflow-y-auto pr-1">
+                  {(companies.length > 0
+                    ? companies
+                    : [
+                        {
+                          memberId: user.memberId,
+                          businessId: user.business.id,
+                          name: user.business.name,
+                          legalName: null,
+                          city: null,
+                          state: null,
+                          gstin: null,
+                          roleCode: user.roleCode,
+                          roleName: user.roleName,
+                          branchName: user.branch?.name ?? null,
+                          subscriptionStatus: user.subscription?.status || 'ACTIVE',
+                        },
+                      ]
+                  ).map((comp) => {
+                    const isActive = comp.businessId === user.business.id;
+                    return (
+                      <div
+                        key={comp.businessId}
+                        className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 ${
+                          isActive
+                            ? 'border-indigo-300 bg-indigo-50/50'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-slate-900">{comp.name}</div>
+                          <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                            {[comp.roleName, comp.city, comp.gstin].filter(Boolean).join(' • ')}
+                          </div>
+                        </div>
+                        {isActive ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
+                            <Check className="h-3 w-3" />
+                            Active
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={companyBusy}
+                            onClick={async () => {
+                              setCompanyBusy(true);
+                              setCompanyError(null);
+                              try {
+                                await switchCloudCompany(comp.businessId);
+                              } catch (err) {
+                                setCompanyError(
+                                  err instanceof Error ? err.message : 'Unable to switch company',
+                                );
+                                setCompanyBusy(false);
+                              }
+                            }}
+                            className="shrink-0 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            {companyBusy ? 'Opening...' : 'Switch'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setCompanyBusy(true);
+                    setCompanyError(null);
+                    try {
+                      await createCloudCompany(newCompanyForm);
+                    } catch (err) {
+                      setCompanyError(
+                        err instanceof Error ? err.message : 'Unable to create company',
+                      );
+                      setCompanyBusy(false);
+                    }
+                  }}
+                  className="mt-4 space-y-3"
+                >
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Company Name *
+                    </label>
+                    <input
+                      required
+                      value={newCompanyForm.businessName}
+                      onChange={(e) =>
+                        setNewCompanyForm((p) => ({ ...p, businessName: e.target.value }))
+                      }
+                      placeholder="e.g. Apex Distributors Pvt Ltd"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Business Type
+                      </label>
+                      <select
+                        value={newCompanyForm.industryType}
+                        onChange={(e) =>
+                          setNewCompanyForm((p) => ({
+                            ...p,
+                            industryType: e.target.value as IndustryProfileCode,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                      >
+                        {INDUSTRY_PROFILES.map((code) => (
+                          <option key={code} value={code}>
+                            {INDUSTRY_PRESETS[code].shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        GSTIN (Optional)
+                      </label>
+                      <input
+                        value={newCompanyForm.gstin}
+                        onChange={(e) =>
+                          setNewCompanyForm((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))
+                        }
+                        placeholder="e.g. 10AABCU9603R1ZM"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium uppercase text-slate-900 focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        City
+                      </label>
+                      <input
+                        value={newCompanyForm.city}
+                        onChange={(e) => setNewCompanyForm((p) => ({ ...p, city: e.target.value }))}
+                        placeholder="City"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        State
+                      </label>
+                      <input
+                        value={newCompanyForm.state}
+                        onChange={(e) => setNewCompanyForm((p) => ({ ...p, state: e.target.value }))}
+                        placeholder="State"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      disabled={companyBusy}
+                      onClick={() => setCompanyModalOpen(false)}
+                      className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={companyBusy}
+                      className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50"
+                    >
+                      {companyBusy ? 'Creating Company...' : 'Create & Open Company'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {paletteOpen && (

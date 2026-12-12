@@ -52,10 +52,13 @@ export async function provisionWorkspaceInTransaction(
     gstin?: string;
     city?: string;
     state?: string;
+    phone?: string;
+    industryType?: string;
     ownerName: string;
     ownerMobile: string;
     ownerEmail?: string | null;
-    passwordHash: string;
+    passwordHash?: string;
+    existingProfileId?: string;
     planTier: LicensePlanTier;
     billingCycle: LicenseBillingCycle;
     subscriptionStatus: SubscriptionStatus;
@@ -83,10 +86,11 @@ export async function provisionWorkspaceInTransaction(
       legalName: input.legalName?.trim() || input.businessName.trim(),
       tagline: 'D.G.Yard One Business Workspace',
       gstin: input.gstin?.trim().toUpperCase() || null,
-      phone: input.ownerMobile.trim(),
+      phone: input.phone?.trim() || input.ownerMobile.trim(),
       email: input.ownerEmail?.trim().toLowerCase() || null,
       city: input.city?.trim() || null,
       state: input.state?.trim() || null,
+      industryType: input.industryType?.trim() || 'GENERAL_TRADING',
       planTier: input.planTier,
       billingCycle: input.billingCycle,
       subscriptionStatus: input.subscriptionStatus,
@@ -171,16 +175,18 @@ export async function provisionWorkspaceInTransaction(
     })),
   });
 
-  const profile = await tx.profile.create({
-    data: {
-      fullName: input.ownerName.trim(),
-      mobile: input.ownerMobile.trim(),
-      email: input.ownerEmail?.trim().toLowerCase() || null,
-      passwordHash: input.passwordHash,
-      isPlatformAdmin: false,
-      isActive: true,
-    },
-  });
+  const profile = input.existingProfileId
+    ? await tx.profile.findUniqueOrThrow({ where: { id: input.existingProfileId } })
+    : await tx.profile.create({
+        data: {
+          fullName: input.ownerName.trim(),
+          mobile: input.ownerMobile.trim(),
+          email: input.ownerEmail?.trim().toLowerCase() || null,
+          passwordHash: input.passwordHash || '',
+          isPlatformAdmin: false,
+          isActive: true,
+        },
+      });
 
   await tx.businessMember.create({
     data: {

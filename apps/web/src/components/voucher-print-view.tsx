@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Printer, Settings2 } from 'lucide-react';
+import { Mail, Printer, Settings2 } from 'lucide-react';
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
+import { buildVoucherEmailPayload, openFormalEmail } from '@/lib/email-share';
 import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
@@ -40,6 +41,7 @@ export interface PrintableVoucherData {
   extraMeta?: Array<{ label: string; value: string }>;
   partyLabel: string;
   partyName: string;
+  partyEmail?: string | null;
   partySublabel?: string | null;
   partyGstin?: string | null;
   partyAddress?: string | null;
@@ -219,6 +221,33 @@ export function VoucherPrintView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                openFormalEmail(
+                  buildVoucherEmailPayload({
+                    docHeading: voucher.docHeading,
+                    docNumber: voucher.docNumber,
+                    docDate: voucher.docDate,
+                    partyName: voucher.partyName,
+                    partyEmail: voucher.partyEmail,
+                    totalAmount: voucher.totalAmount,
+                    extraMeta: voucher.extraMeta,
+                    items: voucher.items.map((it) => ({
+                      name: it.name,
+                      quantity: it.quantity,
+                      totalAmount: it.totalAmount,
+                    })),
+                    notesText: voucher.notesText,
+                    business,
+                  }),
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Email
+            </button>
             <UsbDscSignButton
               defaultFilename={`${voucher.docNumber}-Signed`}
               reason={voucher.docHeading}

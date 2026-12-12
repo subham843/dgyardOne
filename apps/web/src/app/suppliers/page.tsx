@@ -34,7 +34,7 @@ interface SupplierRow {
 }
 
 interface SupplierLedgerResponse {
-  supplier: { id: string; name: string; mobile: string; gstin: string | null };
+  supplier: { id: string; name: string; mobile: string; email?: string | null; gstin: string | null };
   openingBalance: number;
   closingBalance: number;
   entries: Array<{
@@ -620,6 +620,7 @@ export default function SuppliersPage() {
             ledger={{
               title: 'SUPPLIER PAYABLE LEDGER',
               accountName: ledger.supplier.name,
+              accountEmail: ledger.supplier.email,
               accountMeta: [
                 ledger.supplier.mobile ? `Mobile: ${ledger.supplier.mobile}` : '',
                 ledger.supplier.gstin ? `GSTIN: ${ledger.supplier.gstin}` : '',

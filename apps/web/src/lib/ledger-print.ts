@@ -33,6 +33,7 @@ export interface TallyLedgerData {
   title: string;
   accountName: string;
   accountMeta?: string | null;
+  accountEmail?: string | null;
   periodLabel?: string | null;
   normalSide: LedgerNormalSide;
   openingBalance: number;

@@ -8,6 +8,7 @@ import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { VoucherPrintView } from '@/components/voucher-print-view';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { buildVoucherEmailPayload, openFormalEmail } from '@/lib/email-share';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
 import type { InvoiceBusinessProfile } from '@/lib/invoice-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
@@ -745,6 +746,36 @@ export default function QuotationsPage() {
                       className="font-semibold text-emerald-700 hover:underline"
                     >
                       WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openFormalEmail(
+                          buildVoucherEmailPayload({
+                            docHeading: 'Quotation / Estimate',
+                            docNumber: q.quotationNumber,
+                            docDate: q.quotationDate,
+                            validUntil: q.validUntil,
+                            partyName: q.dealer.shopName || q.dealer.name,
+                            totalAmount: q.totalAmount,
+                            currencyCode: q.currencyCode,
+                            exchangeRate: q.exchangeRate,
+                            items: q.items.map((it) => ({
+                              name: it.product.name,
+                              quantity: it.quantity,
+                              totalAmount: it.totalAmount,
+                            })),
+                            notesText: q.termsAndNotes,
+                            business: {
+                              ...prefs,
+                              name: prefs.name || user?.business.name || 'Authorized Company',
+                            },
+                          }),
+                        )
+                      }
+                      className="font-semibold text-indigo-700 hover:underline"
+                    >
+                      Email
                     </button>
                     {canCreate && q.status !== 'CONVERTED' && q.status !== 'REJECTED' && (
                       <>

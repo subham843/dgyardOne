@@ -8,6 +8,7 @@ import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { VoucherPrintView } from '@/components/voucher-print-view';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { buildVoucherEmailPayload, openFormalEmail } from '@/lib/email-share';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
 import type { InvoiceBusinessProfile } from '@/lib/invoice-print';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
@@ -647,6 +648,37 @@ export default function DeliveryChallansPage() {
                       className="font-semibold text-slate-700 hover:underline"
                     >
                       Print
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openFormalEmail(
+                          buildVoucherEmailPayload({
+                            docHeading: `Delivery Challan (${c.challanType.replace(/_/g, ' ')})`,
+                            docNumber: c.challanNumber,
+                            docDate: c.challanDate,
+                            partyName: c.dealer.shopName || c.dealer.name,
+                            totalAmount: c.totalValue,
+                            extraMeta: [
+                              { label: 'Dispatch From', value: c.godown.name },
+                              ...(c.vehicleNumber ? [{ label: 'Vehicle No', value: c.vehicleNumber }] : []),
+                              ...(c.lrNumber ? [{ label: 'LR / GR No', value: c.lrNumber }] : []),
+                            ],
+                            items: c.items.map((it) => ({
+                              name: it.product.name,
+                              quantity: it.quantity,
+                              totalAmount: it.totalAmount,
+                            })),
+                            business: {
+                              ...prefs,
+                              name: prefs.name || user?.business.name || 'Authorized Company',
+                            },
+                          }),
+                        )
+                      }
+                      className="font-semibold text-indigo-700 hover:underline"
+                    >
+                      Email
                     </button>
                     {canCreate &&
                       !c.convertedInvoiceId &&

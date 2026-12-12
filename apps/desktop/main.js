@@ -445,11 +445,21 @@ if (!gotLock) {
     });
 
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//i.test(url) && !url.startsWith(`http://127.0.0.1:${started.port}`)) {
+      if (
+        /^(https?:|mailto:)/i.test(url) &&
+        !url.startsWith(`http://127.0.0.1:${started.port}`)
+      ) {
         void shell.openExternal(url);
         return { action: 'deny' };
       }
       return { action: 'allow' };
+    });
+
+    mainWindow.webContents.on('will-navigate', (event, url) => {
+      if (/^mailto:/i.test(url)) {
+        event.preventDefault();
+        void shell.openExternal(url);
+      }
     });
 
     await mainWindow.loadURL(`http://127.0.0.1:${started.port}/`);

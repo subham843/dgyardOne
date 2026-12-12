@@ -13,9 +13,10 @@ import { PERMISSIONS } from '@dgyard/shared';
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { mobileApiFetch } from '../lib/api';
-import { getCachedDealers, getCachedProducts } from '../lib/offline-db';
+import { buildMobileVoucherEmail, openMobileFormalEmail } from '../lib/email-share';
+import { getCachedBusinessProfile, getCachedDealers, getCachedProducts } from '../lib/offline-db';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
-import type { CachedDealer, CachedProduct } from '../lib/types';
+import type { CachedDealer, CachedProduct, MobileBusinessProfile } from '../lib/types';
 
 type ChallanTab = 'list' | 'create';
 type ChallanType = 'DISPATCH' | 'JOB_WORK' | 'APPROVAL_SAMPLE' | 'RETURNABLE';
@@ -52,6 +53,7 @@ export function DeliveryChallansScreen({
   const [challans, setChallans] = useState<ChallanRow[]>([]);
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
+  const [businessProfile, setBusinessProfile] = useState<MobileBusinessProfile | null>(null);
 
   const [dealerId, setDealerId] = useState('');
   const [challanType, setChallanType] = useState<ChallanType>('DISPATCH');
@@ -67,9 +69,14 @@ export function DeliveryChallansScreen({
 
   const loadData = useCallback(async () => {
     setError(null);
-    const [dRows, pRows] = await Promise.all([getCachedDealers(), getCachedProducts()]);
+    const [dRows, pRows, biz] = await Promise.all([
+      getCachedDealers(),
+      getCachedProducts(),
+      getCachedBusinessProfile(),
+    ]);
     setDealers(dRows);
     setProducts(pRows);
+    setBusinessProfile(biz);
     if (!online) {
       setError('Delivery Challans require internet connection.');
       return;
@@ -242,6 +249,28 @@ export function DeliveryChallansScreen({
 
                 {canCreate && online && ch.status !== 'CANCELLED' && (
                   <View style={[styles.rowBetween, { marginTop: 10, gap: 8 }]}>
+                    <TouchableOpacity
+                      onPress={() =>
+                        void openMobileFormalEmail(
+                          buildMobileVoucherEmail({
+                            docHeading: `Delivery Challan (${ch.challanType.replace(/_/g, ' ')})`,
+                            docNumber: ch.challanNumber,
+                            docDate: ch.challanDate,
+                            partyName: ch.dealer.shopName || ch.dealer.name,
+                            totalAmount: estValue,
+                            items: ch.items.map((it) => ({
+                              name: it.product.name,
+                              quantity: it.quantity,
+                              totalAmount: Number(it.unitPrice) * it.quantity,
+                            })),
+                            business: businessProfile,
+                          }),
+                        )
+                      }
+                      style={[commonStyles.outlineBtn, { paddingVertical: 7, borderColor: '#BAE6FD', backgroundColor: '#F0F9FF' }]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369A1' }}>Email</Text>
+                    </TouchableOpacity>
                     {ch.status === 'OPEN' && (
                       <TouchableOpacity
                         onPress={() => void handleStatus(ch.id, 'DISPATCHED')}

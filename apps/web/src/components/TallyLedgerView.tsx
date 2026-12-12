@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Printer, Settings2, X } from 'lucide-react';
+import { Download, Mail, Printer, Settings2, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
+import { buildLedgerEmailPayload, openFormalEmail } from '@/lib/email-share';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   type InvoiceBusinessProfile,
@@ -171,6 +172,23 @@ export function TallyLedgerView({
                 Export CSV
               </button>
             )}
+            <button
+              type="button"
+              onClick={() =>
+                openFormalEmail(
+                  buildLedgerEmailPayload({
+                    ledger: filteredLedger,
+                    business,
+                    fromDate,
+                    toDate,
+                  }),
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Email Ledger
+            </button>
             <button
               type="button"
               onClick={() => printTallyLedger(filteredLedger, business, setup)}

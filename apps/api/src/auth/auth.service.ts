@@ -1,14 +1,27 @@
-import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import {
+  PERMISSIONS,
   computeSubscriptionHealth,
+  type LicenseBillingCycle,
+  type LicensePlanTier,
   type PermissionCode,
+  type SubscriptionStatus,
   type UserRoleCode,
 } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
+import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { provisionWorkspaceInTransaction } from '../licensing/workspace-provisioner';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -83,10 +96,7 @@ export class AuthService {
       throw new UnauthorizedException('No active business membership found');
     }
 
-    const tokens = await this.issueTokensAndSession({
-      profileId: profile.id,
-      memberId: membership.id,
-      businessId: membership.businessId,
+    const sessionResponse = await this.buildSessionResponse(profile, membership, {
       deviceName: input.deviceName,
       platform: input.platform,
       ipAddress: input.ipAddress,
@@ -117,6 +127,244 @@ export class AuthService {
         targetScreen: 'staff',
       });
     }
+
+    return sessionResponse;
+  }
+
+  async listCompanies(profileId: string) {
+    const memberships = await this.prisma.businessMember.findMany({
+      where: {
+        profileId,
+        isActive: true,
+        business: { isActive: true },
+      },
+      include: {
+        business: true,
+        branch: true,
+        role: true,
+      },
+      orderBy: { joinedAt: 'asc' },
+    });
+
+    return memberships.map((m) => ({
+      memberId: m.id,
+      businessId: m.business.id,
+      name: m.business.name,
+      legalName: m.business.legalName,
+      city: m.business.city,
+      state: m.business.state,
+      gstin: m.business.gstin,
+      industryType: m.business.industryType,
+      roleCode: m.role.code,
+      roleName: m.role.name,
+      branchName: m.branch?.name ?? null,
+      subscriptionStatus: m.business.subscriptionStatus,
+    }));
+  }
+
+  async switchCompany(
+    profileId: string,
+    input: {
+      businessId: string;
+      refreshToken?: string;
+      deviceName?: string;
+      platform?: string;
+      ipAddress?: string;
+    },
+  ) {
+    const membership = await this.prisma.businessMember.findFirst({
+      where: {
+        profileId,
+        businessId: input.businessId,
+        isActive: true,
+        business: { isActive: true },
+      },
+      include: {
+        profile: true,
+        business: true,
+        branch: true,
+        godown: true,
+        role: {
+          include: {
+            rolePermissions: { include: { permission: true } },
+          },
+        },
+      },
+    });
+
+    if (!membership || !membership.profile.isActive) {
+      throw new ForbiddenException('You do not have active access to this company');
+    }
+
+    if (input.refreshToken) {
+      await this.logout(profileId, input.refreshToken);
+    }
+
+    const sessionResponse = await this.buildSessionResponse(membership.profile, membership, {
+      deviceName: input.deviceName,
+      platform: input.platform,
+      ipAddress: input.ipAddress,
+    });
+
+    await this.auditService.record({
+      businessId: membership.businessId,
+      memberId: membership.id,
+      action: 'AUTH_SWITCH_COMPANY',
+      entityType: 'Business',
+      entityId: membership.businessId,
+      ipAddress: input.ipAddress,
+    });
+
+    return sessionResponse;
+  }
+
+  async createCompany(
+    user: AuthenticatedUser,
+    input: {
+      businessName: string;
+      legalName?: string;
+      gstin?: string;
+      city?: string;
+      state?: string;
+      industryType?: string;
+      phone?: string;
+      email?: string;
+      refreshToken?: string;
+      deviceName?: string;
+      platform?: string;
+      ipAddress?: string;
+    },
+  ) {
+    const canCreateCompany =
+      user.roleCode === 'OWNER' ||
+      Boolean(user.isPlatformAdmin) ||
+      user.permissions.includes(PERMISSIONS.SETTINGS_MANAGE);
+    if (!canCreateCompany) {
+      throw new ForbiddenException('Only business owners or admins can create a new company');
+    }
+
+    const cleanName = input.businessName.trim();
+    if (cleanName.length < 2) {
+      throw new BadRequestException('Company name must be at least 2 characters');
+    }
+
+    const [profile, sourceBusiness] = await Promise.all([
+      this.prisma.profile.findUnique({ where: { id: user.profileId } }),
+      this.prisma.business.findUnique({ where: { id: user.businessId } }),
+    ]);
+
+    if (!profile || !profile.isActive) {
+      throw new UnauthorizedException('User account is inactive');
+    }
+
+    const created = await this.prisma.$transaction((tx) =>
+      provisionWorkspaceInTransaction(tx, {
+        businessName: cleanName,
+        legalName: input.legalName,
+        gstin: input.gstin,
+        city: input.city,
+        state: input.state,
+        phone: input.phone || profile.mobile,
+        industryType: input.industryType || sourceBusiness?.industryType || 'GENERAL_TRADING',
+        ownerName: profile.fullName,
+        ownerMobile: profile.mobile,
+        ownerEmail: input.email?.trim().toLowerCase() || profile.email,
+        existingProfileId: profile.id,
+        planTier: (sourceBusiness?.planTier as LicensePlanTier) ?? 'CLOUD',
+        billingCycle: (sourceBusiness?.billingCycle as LicenseBillingCycle) ?? 'MONTHLY',
+        subscriptionStatus:
+          (sourceBusiness?.subscriptionStatus as SubscriptionStatus) ?? 'ACTIVE',
+        subscriptionStartsAt: sourceBusiness?.subscriptionStartsAt ?? new Date(),
+        subscriptionExpiresAt: sourceBusiness?.subscriptionExpiresAt ?? null,
+        maxUsers: sourceBusiness?.maxUsers ?? 15,
+        maxDevices: sourceBusiness?.maxDevices ?? 5,
+        enabledModules: sourceBusiness?.enabledModules ?? [],
+      }),
+    );
+
+    const membership = await this.prisma.businessMember.findFirst({
+      where: {
+        profileId: profile.id,
+        businessId: created.business.id,
+        isActive: true,
+      },
+      include: {
+        business: true,
+        branch: true,
+        godown: true,
+        role: {
+          include: {
+            rolePermissions: { include: { permission: true } },
+          },
+        },
+      },
+    });
+    if (!membership) {
+      throw new NotFoundException('New company workspace could not be opened');
+    }
+
+    if (input.refreshToken) {
+      await this.logout(profile.id, input.refreshToken);
+    }
+
+    const sessionResponse = await this.buildSessionResponse(profile, membership, {
+      deviceName: input.deviceName,
+      platform: input.platform,
+      ipAddress: input.ipAddress,
+    });
+
+    await this.auditService.record({
+      businessId: membership.businessId,
+      memberId: membership.id,
+      action: 'AUTH_CREATE_COMPANY',
+      entityType: 'Business',
+      entityId: membership.businessId,
+      newValues: { businessName: created.business.name },
+      ipAddress: input.ipAddress,
+    });
+
+    return sessionResponse;
+  }
+
+  private async buildSessionResponse(
+    profile: {
+      id: string;
+      fullName: string;
+      mobile: string;
+      email: string | null;
+      isPlatformAdmin: boolean;
+    },
+    membership: {
+      id: string;
+      businessId: string;
+      business: {
+        id: string;
+        name: string;
+        tagline: string | null;
+        planTier: LicensePlanTier;
+        billingCycle: LicenseBillingCycle;
+        subscriptionStatus: SubscriptionStatus;
+        subscriptionExpiresAt: Date | null;
+        enabledModules: string[];
+      };
+      branch: { id: string; name: string; code: string } | null;
+      godown: { id: string; name: string; code: string } | null;
+      role: {
+        code: string;
+        name: string;
+        rolePermissions: Array<{ permission: { code: string } }>;
+      };
+    },
+    context: { deviceName?: string; platform?: string; ipAddress?: string },
+  ) {
+    const tokens = await this.issueTokensAndSession({
+      profileId: profile.id,
+      memberId: membership.id,
+      businessId: membership.businessId,
+      deviceName: context.deviceName,
+      platform: context.platform,
+      ipAddress: context.ipAddress,
+    });
 
     const permissions = membership.role.rolePermissions.map(
       (rp) => rp.permission.code as PermissionCode,

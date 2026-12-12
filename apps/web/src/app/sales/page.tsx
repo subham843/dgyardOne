@@ -24,6 +24,7 @@ import { ShortcutsHelpButton } from '@/components/shortcuts-popover';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { emailInvoice } from '@/lib/email-share';
 import {
   buildFormattedWhatsAppShareUrl,
   type InvoiceBusinessProfile,
@@ -1672,6 +1673,21 @@ export default function SalesPage() {
                     >
                       WhatsApp
                     </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        emailInvoice(
+                          inv,
+                          businessProfile ?? {
+                            name: user?.business.name ?? 'D.G.Yard One',
+                            tagline: user?.business.tagline ?? null,
+                          },
+                        )
+                      }
+                      className="font-medium text-indigo-700 hover:underline"
+                    >
+                      Email
+                    </button>
                   </td>
                 </tr>
               ))}
