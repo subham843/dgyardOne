@@ -1317,7 +1317,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       type="number"
-                      step="0.1"
+                      step="any"
                       min={0}
                       max={30}
                       value={settings.defaultTdsPercent ?? 0}
@@ -1333,7 +1333,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       type="number"
-                      step="0.1"
+                      step="any"
                       min={0}
                       max={30}
                       value={settings.defaultTcsPercent ?? 0}
@@ -1371,7 +1371,7 @@ export default function SettingsPage() {
                     <label className="block font-medium text-slate-700">Composition Rate %</label>
                     <input
                       type="number"
-                      step="0.5"
+                      step="any"
                       min={0}
                       max={20}
                       value={settings.compositionRatePercent ?? 1}
@@ -1411,7 +1411,7 @@ export default function SettingsPage() {
                     <label className="block font-medium text-slate-700">Overdue Interest % (p.a.)</label>
                     <input
                       type="number"
-                      step="0.5"
+                      step="any"
                       min={0}
                       max={60}
                       value={settings.overdueInterestPercent ?? 0}
@@ -1452,7 +1452,7 @@ export default function SettingsPage() {
                     <label className="block font-medium text-slate-700">1 Point Value (₹)</label>
                     <input
                       type="number"
-                      step="0.1"
+                      step="any"
                       min={0.1}
                       max={100}
                       value={settings.loyaltyRedeemValue ?? 1}

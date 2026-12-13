@@ -566,7 +566,9 @@ export function QuickProductModal({
             <label className="block font-medium text-slate-700">GST %</label>
             <input
               type="number"
-              step="0.5"
+              min={0}
+              max={100}
+              step="any"
               data-tally-field="true"
               value={taxPercent}
               onChange={(e) => setTaxPercent(e.target.value)}

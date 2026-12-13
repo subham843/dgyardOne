@@ -506,7 +506,9 @@ export function PurchaseScanReviewModal({
                         <td className="px-2 py-2 align-top">
                           <input
                             type="number"
-                            step="0.1"
+                            min={0}
+                            max={100}
+                            step="any"
                             value={row.discountPercent}
                             onChange={(e) => updateItem(idx, { discountPercent: e.target.value })}
                             className="w-full rounded border border-slate-300 px-1.5 py-1 text-right"
@@ -515,7 +517,9 @@ export function PurchaseScanReviewModal({
                         <td className="px-2 py-2 align-top">
                           <input
                             type="number"
-                            step="0.5"
+                            min={0}
+                            max={100}
+                            step="any"
                             value={row.taxPercent}
                             onChange={(e) => updateItem(idx, { taxPercent: e.target.value })}
                             className="w-full rounded border border-slate-300 px-1.5 py-1 text-right"

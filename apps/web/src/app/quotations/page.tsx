@@ -617,7 +617,7 @@ export default function QuotationsPage() {
                           type="number"
                           min={0}
                           max={100}
-                          step="0.5"
+                          step="any"
                           value={line.discountPercent}
                           onChange={(e) => {
                             const copy = [...lines];

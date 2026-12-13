@@ -1394,7 +1394,9 @@ export default function PurchasesPage() {
                         <td className="px-2 py-1.5">
                           <input
                             type="number"
-                            step="0.5"
+                            min={0}
+                            max={100}
+                            step="any"
                             data-tally-field="true"
                             value={line.discountPercent}
                             onChange={(e) =>
@@ -1406,7 +1408,9 @@ export default function PurchasesPage() {
                         <td className="px-2 py-1.5">
                           <input
                             type="number"
-                            step="0.5"
+                            min={0}
+                            max={100}
+                            step="any"
                             data-tally-field="true"
                             value={line.taxPercent}
                             onChange={(e) => updateBillLine(idx, { taxPercent: e.target.value })}

@@ -853,7 +853,7 @@ export default function OrdersPage() {
                               type="number"
                               min={0}
                               max={100}
-                              step="0.5"
+                              step="any"
                               data-tally-field="true"
                               value={line.discountPercent}
                               onChange={(e) =>
