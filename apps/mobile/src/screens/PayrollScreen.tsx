@@ -38,6 +38,7 @@ interface PayslipItem {
   paymentMode: string | null;
   paymentRef: string | null;
   remarks: string | null;
+  isManuallyAdjusted?: boolean;
   payrollRun?: { month: number; year: number; status: string };
   staff?: {
     fullName: string;
@@ -100,6 +101,8 @@ export function PayrollScreen({
   const [notice, setNotice] = useState<string | null>(null);
 
   const [editItem, setEditItem] = useState<PayslipItem | null>(null);
+  const [daysInput, setDaysInput] = useState('0');
+  const [baseSalaryInput, setBaseSalaryInput] = useState('0');
   const [bonusInput, setBonusInput] = useState('0');
   const [otInput, setOtInput] = useState('0');
   const [dedInput, setDedInput] = useState('0');
@@ -166,6 +169,28 @@ export function PayrollScreen({
     }
   }
 
+  function handleMobileDaysChange(val: string) {
+    setDaysInput(val);
+    if (!editItem || editItem.daysInMonth <= 0) return;
+    const days = Number(val);
+    if (Number.isFinite(days) && days >= 0) {
+      const clamped = Math.min(editItem.daysInMonth, days);
+      const calcBase =
+        Math.round(editItem.baseMonthlySalary * (clamped / editItem.daysInMonth) * 100) / 100;
+      setBaseSalaryInput(String(calcBase));
+    }
+  }
+
+  function applyMobileFullSalary() {
+    if (!editItem) return;
+    setDaysInput(String(editItem.daysInMonth));
+    setBaseSalaryInput(String(editItem.baseMonthlySalary));
+    setDedInput('0');
+    if (!remarksInput.trim()) {
+      setRemarksInput('Approved full salary (extended evening hours offset late arrival)');
+    }
+  }
+
   async function handleSaveAdjust() {
     if (!editItem) return;
     setBusy(true);
@@ -174,6 +199,8 @@ export function PayrollScreen({
       await mobileApiFetch(`/payroll/payslips/${editItem.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
+          payableDays: Math.min(editItem.daysInMonth, Math.max(0, Number(daysInput || 0))),
+          earnedBaseSalary: Math.max(0, Number(baseSalaryInput || 0)),
           bonusAmount: Math.max(0, Number(bonusInput || 0)),
           overtimePay: Math.max(0, Number(otInput || 0)),
           deductionAmount: Math.max(0, Number(dedInput || 0)),
@@ -181,7 +208,7 @@ export function PayrollScreen({
         }),
       });
       setEditItem(null);
-      setNotice('Bonus / Overtime / Deduction saved.');
+      setNotice('Staff salary updated and recalculated.');
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update payslip');
@@ -333,6 +360,8 @@ export function PayrollScreen({
                         <TouchableOpacity
                           onPress={() => {
                             setEditItem(p);
+                            setDaysInput(String(p.payableDays));
+                            setBaseSalaryInput(String(p.earnedBaseSalary));
                             setBonusInput(String(p.bonusAmount));
                             setOtInput(String(p.overtimePay));
                             setDedInput(String(p.deductionAmount));
@@ -340,7 +369,7 @@ export function PayrollScreen({
                           }}
                           style={styles.smallBtn}
                         >
-                          <Text style={styles.smallBtnTxt}>Bonus/OT</Text>
+                          <Text style={styles.smallBtnTxt}>Edit Salary</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => setPayItem(p)}
@@ -395,26 +424,84 @@ export function PayrollScreen({
 
       <Modal visible={Boolean(editItem)} transparent animationType="slide">
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.name}>Adjust Bonus / OT / Deduction</Text>
-            <Text style={styles.sub}>{editItem?.staff?.fullName}</Text>
-            <Text style={styles.label}>Overtime Pay (₹)</Text>
-            <TextInput style={styles.input} keyboardType="numeric" value={otInput} onChangeText={setOtInput} />
-            <Text style={styles.label}>Bonus / Incentive (₹)</Text>
-            <TextInput style={styles.input} keyboardType="numeric" value={bonusInput} onChangeText={setBonusInput} />
-            <Text style={styles.label}>Deductions (₹)</Text>
-            <TextInput style={styles.input} keyboardType="numeric" value={dedInput} onChangeText={setDedInput} />
-            <Text style={styles.label}>Remarks</Text>
-            <TextInput style={styles.input} value={remarksInput} onChangeText={setRemarksInput} placeholder="Reason" />
-            <View style={styles.modalBtns}>
-              <TouchableOpacity onPress={() => setEditItem(null)} style={styles.cancelBtn}>
-                <Text style={styles.cancelTxt}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => void handleSaveAdjust()} style={styles.saveBtn}>
-                <Text style={styles.saveTxt}>Save</Text>
-              </TouchableOpacity>
+          <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
+            <View style={styles.modalCard}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.name}>Edit Staff Salary</Text>
+                  <Text style={styles.sub}>
+                    {editItem?.staff?.fullName} • Monthly ₹
+                    {editItem?.baseMonthlySalary.toLocaleString('en-IN')}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={applyMobileFullSalary}
+                  style={[styles.smallBtn, { backgroundColor: COLORS.emeraldSoft }]}
+                >
+                  <Text style={[styles.smallBtnTxt, { color: COLORS.emerald }]}>
+                    Full Pay
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>Payable Days (/{editItem?.daysInMonth})</Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="numeric"
+                    value={daysInput}
+                    onChangeText={handleMobileDaysChange}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>Earned Base (₹)</Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="numeric"
+                    value={baseSalaryInput}
+                    onChangeText={setBaseSalaryInput}
+                  />
+                </View>
+              </View>
+              <Text style={styles.label}>Overtime Pay (₹)</Text>
+              <TextInput style={styles.input} keyboardType="numeric" value={otInput} onChangeText={setOtInput} />
+              <Text style={styles.label}>Bonus / Incentive (₹)</Text>
+              <TextInput style={styles.input} keyboardType="numeric" value={bonusInput} onChangeText={setBonusInput} />
+              <Text style={styles.label}>Deductions (₹)</Text>
+              <TextInput style={styles.input} keyboardType="numeric" value={dedInput} onChangeText={setDedInput} />
+              <Text style={styles.label}>Remarks</Text>
+              <TextInput
+                style={styles.input}
+                value={remarksInput}
+                onChangeText={setRemarksInput}
+                placeholder="Reason (e.g. evening hours compensated)"
+              />
+              <View style={{ marginTop: 10, padding: 10, borderRadius: 8, backgroundColor: '#EFF6FF', flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#1E40AF' }}>New Net Salary</Text>
+                <Text style={{ fontSize: 14, fontWeight: '900', color: '#1E3A8A' }}>
+                  ₹
+                  {Math.max(
+                    0,
+                    Math.round(
+                      ((Number(baseSalaryInput) || 0) +
+                        (Number(otInput) || 0) +
+                        (Number(bonusInput) || 0) -
+                        (Number(dedInput) || 0)) *
+                        100,
+                    ) / 100,
+                  ).toLocaleString('en-IN')}
+                </Text>
+              </View>
+              <View style={styles.modalBtns}>
+                <TouchableOpacity onPress={() => setEditItem(null)} style={styles.cancelBtn}>
+                  <Text style={styles.cancelTxt}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => void handleSaveAdjust()} style={styles.saveBtn}>
+                  <Text style={styles.saveTxt}>Save Salary</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
 

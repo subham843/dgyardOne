@@ -29,6 +29,7 @@ interface PayslipRow {
   paymentRef: string | null;
   paidAt: string | null;
   remarks: string | null;
+  isManuallyAdjusted?: boolean;
   payrollRun?: { month: number; year: number; status: string };
   staff?: {
     memberId: string;
@@ -92,6 +93,8 @@ export default function PayrollPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [editingRow, setEditingRow] = useState<PayslipRow | null>(null);
+  const [editPayableDays, setEditPayableDays] = useState('0');
+  const [editEarnedBase, setEditEarnedBase] = useState('0');
   const [editBonus, setEditBonus] = useState('0');
   const [editOtPay, setEditOtPay] = useState('0');
   const [editDeduction, setEditDeduction] = useState('0');
@@ -149,10 +152,35 @@ export default function PayrollPage() {
 
   function openEditModal(p: PayslipRow) {
     setEditingRow(p);
+    setEditPayableDays(String(p.payableDays));
+    setEditEarnedBase(String(p.earnedBaseSalary));
     setEditBonus(String(p.bonusAmount));
     setEditOtPay(String(p.overtimePay));
     setEditDeduction(String(p.deductionAmount));
     setEditRemarks(p.remarks ?? '');
+  }
+
+  function handlePayableDaysChange(val: string) {
+    setEditPayableDays(val);
+    if (!editingRow || editingRow.daysInMonth <= 0) return;
+    const days = Number(val);
+    if (Number.isFinite(days) && days >= 0) {
+      const clamped = Math.min(editingRow.daysInMonth, days);
+      const calcBase =
+        Math.round(editingRow.baseMonthlySalary * (clamped / editingRow.daysInMonth) * 100) /
+        100;
+      setEditEarnedBase(String(calcBase));
+    }
+  }
+
+  function applyFullSalaryWaiveCuts() {
+    if (!editingRow) return;
+    setEditPayableDays(String(editingRow.daysInMonth));
+    setEditEarnedBase(String(editingRow.baseMonthlySalary));
+    setEditDeduction('0');
+    if (!editRemarks.trim()) {
+      setEditRemarks('Approved full salary (extended evening hours offset late arrival)');
+    }
   }
 
   async function saveAdjustments(e: React.FormEvent) {
@@ -163,6 +191,11 @@ export default function PayrollPage() {
       await apiFetch(`/payroll/payslips/${editingRow.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
+          payableDays: Math.min(
+            editingRow.daysInMonth,
+            Math.max(0, Number(editPayableDays || 0)),
+          ),
+          earnedBaseSalary: Math.max(0, Number(editEarnedBase || 0)),
           bonusAmount: Math.max(0, Number(editBonus || 0)),
           overtimePay: Math.max(0, Number(editOtPay || 0)),
           deductionAmount: Math.max(0, Number(editDeduction || 0)),
@@ -170,7 +203,7 @@ export default function PayrollPage() {
         }),
       });
       setEditingRow(null);
-      setNotice('Bonus / Overtime / Deduction updated and Net Salary recalculated.');
+      setNotice('Staff salary updated and Net Salary recalculated.');
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update payslip');
@@ -393,6 +426,11 @@ export default function PayrollPage() {
                         >
                           {p.paymentStatus}
                         </span>
+                        {p.isManuallyAdjusted && (
+                          <span className="ml-1 inline-flex rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                            Edited
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600">
                         {p.staff?.upiId && <div>UPI: {p.staff.upiId}</div>}
@@ -419,7 +457,7 @@ export default function PayrollPage() {
                               onClick={() => openEditModal(p)}
                               className="font-medium text-amber-700 hover:underline"
                             >
-                              Bonus / OT
+                              Edit Salary
                             </button>
                             <button
                               type="button"
@@ -499,53 +537,110 @@ export default function PayrollPage() {
             className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-3"
           >
             <h3 className="text-sm font-bold text-slate-900">
-              Adjust Bonus / Extra Time / Deductions — {editingRow.staff?.fullName}
+              Edit Staff Salary — {editingRow.staff?.fullName}
             </h3>
-            <div className="text-xs text-slate-500">
-              Earned Base Salary: ₹{editingRow.earnedBaseSalary.toLocaleString('en-IN')} ({editingRow.payableDays}/
-              {editingRow.daysInMonth} payable days)
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">
+              <div>
+                Monthly Base: <strong>₹{editingRow.baseMonthlySalary.toLocaleString('en-IN')}</strong> ·{' '}
+                {editingRow.presentDays}P · {editingRow.lateDays}L · {editingRow.halfDays}H ·{' '}
+                {editingRow.absentDays}Abs
+              </div>
+              <button
+                type="button"
+                onClick={applyFullSalaryWaiveCuts}
+                className="rounded-md bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-200"
+              >
+                Full Salary (No Cut)
+              </button>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Overtime / Extra Time Pay (₹)</label>
-              <input
-                type="number"
-                min="0"
-                step="10"
-                value={editOtPay}
-                onChange={(e) => setEditOtPay(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Payable Days (of {editingRow.daysInMonth})
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max={editingRow.daysInMonth}
+                  step="0.5"
+                  value={editPayableDays}
+                  onChange={(e) => handlePayableDaysChange(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Earned Base Salary (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={editEarnedBase}
+                  onChange={(e) => setEditEarnedBase(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Bonus / Incentive (₹)</label>
-              <input
-                type="number"
-                min="0"
-                step="50"
-                value={editBonus}
-                onChange={(e) => setEditBonus(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Advance / Deduction (₹)</label>
-              <input
-                type="number"
-                min="0"
-                step="50"
-                value={editDeduction}
-                onChange={(e) => setEditDeduction(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Overtime Pay (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={editOtPay}
+                  onChange={(e) => setEditOtPay(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Bonus (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={editBonus}
+                  onChange={(e) => setEditBonus(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Deduction (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={editDeduction}
+                  onChange={(e) => setEditDeduction(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700">Remarks</label>
               <input
                 value={editRemarks}
                 onChange={(e) => setEditRemarks(e.target.value)}
-                placeholder="e.g. Target incentive / festival bonus"
+                placeholder="e.g. Late morning compensated by extra evening hours"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
+            </div>
+            <div className="flex items-center justify-between rounded-lg bg-blue-50 px-3 py-2 text-xs">
+              <span className="font-medium text-blue-800">Updated Net Salary</span>
+              <span className="text-sm font-extrabold text-blue-900">
+                ₹
+                {Math.max(
+                  0,
+                  Math.round(
+                    ((Number(editEarnedBase) || 0) +
+                      (Number(editOtPay) || 0) +
+                      (Number(editBonus) || 0) -
+                      (Number(editDeduction) || 0)) *
+                      100,
+                  ) / 100,
+                ).toLocaleString('en-IN')}
+              </span>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button

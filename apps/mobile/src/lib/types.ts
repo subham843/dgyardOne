@@ -47,6 +47,9 @@ export interface CachedDealer {
   creditLimit: number;
   outstanding: number;
   city: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  isLocationLocked?: boolean;
 }
 
 export interface CachedProduct {

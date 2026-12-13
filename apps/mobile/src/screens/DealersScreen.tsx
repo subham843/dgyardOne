@@ -5,11 +5,13 @@ import {
   Linking,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as Location from 'expo-location';
 import { PERMISSIONS } from '@dgyard/shared';
 import {
   EmptyNotice,
@@ -78,6 +80,9 @@ export function DealersScreen({
   const [address, setAddress] = useState('');
   const [creditLimit, setCreditLimit] = useState('0');
   const [openingBalance, setOpeningBalance] = useState('0');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [isLocationLocked, setIsLocationLocked] = useState(false);
 
   const [ledgerDealer, setLedgerDealer] = useState<CachedDealer | null>(null);
   const [ledgerData, setLedgerData] = useState<DealerLedgerRes | null>(null);
@@ -105,21 +110,38 @@ export function DealersScreen({
           creditLimit: number;
           outstanding?: number;
           openingBalance?: number;
-          addresses?: Array<{ city?: string | null }>;
+          primaryAddress?: {
+            city?: string | null;
+            latitude?: number | null;
+            longitude?: number | null;
+            isLocationLocked?: boolean;
+          } | null;
+          addresses?: Array<{
+            city?: string | null;
+            latitude?: number | null;
+            longitude?: number | null;
+            isLocationLocked?: boolean;
+          }>;
         }>
       >(`/dealers${q}`);
       setDealers(
-        liveRows.map((d) => ({
-          id: d.id,
-          name: d.name,
-          shopName: d.shopName,
-          mobile: d.mobile,
-          gstin: d.gstin,
-          category: d.category,
-          creditLimit: Number(d.creditLimit ?? 0),
-          outstanding: Number(d.outstanding ?? d.openingBalance ?? 0),
-          city: d.addresses?.[0]?.city ?? null,
-        })),
+        liveRows.map((d) => {
+          const addr = d.primaryAddress ?? d.addresses?.[0] ?? null;
+          return {
+            id: d.id,
+            name: d.name,
+            shopName: d.shopName,
+            mobile: d.mobile,
+            gstin: d.gstin,
+            category: d.category,
+            creditLimit: Number(d.creditLimit ?? 0),
+            outstanding: Number(d.outstanding ?? d.openingBalance ?? 0),
+            city: addr?.city ?? null,
+            latitude: addr?.latitude != null ? Number(addr.latitude) : null,
+            longitude: addr?.longitude != null ? Number(addr.longitude) : null,
+            isLocationLocked: Boolean(addr?.isLocationLocked),
+          };
+        }),
       );
     } catch {
       // keep cached
@@ -140,6 +162,9 @@ export function DealersScreen({
     setAddress('');
     setCreditLimit('0');
     setOpeningBalance('0');
+    setLatitude('');
+    setLongitude('');
+    setIsLocationLocked(false);
   }
 
   function startEdit(d: CachedDealer) {
@@ -150,7 +175,62 @@ export function DealersScreen({
     setGstin(d.gstin ?? '');
     setCity(d.city ?? '');
     setCreditLimit(String(d.creditLimit));
+    setLatitude(d.latitude != null ? String(d.latitude) : '');
+    setLongitude(d.longitude != null ? String(d.longitude) : '');
+    setIsLocationLocked(Boolean(d.isLocationLocked));
     setTab('form');
+  }
+
+  async function captureGpsForForm() {
+    setError(null);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        setError('Location permission denied. Enable GPS to capture shop location.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      setLatitude(pos.coords.latitude.toFixed(6));
+      setLongitude(pos.coords.longitude.toFixed(6));
+      setSuccess('Current GPS coordinates captured.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to capture GPS location');
+    }
+  }
+
+  async function handleLockLocation(d: CachedDealer) {
+    if (!online) {
+      setError('Connect to internet to lock dealer shop location.');
+      return;
+    }
+    setError(null);
+    setSuccess(null);
+    setBusy(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        setError('Location permission denied. Enable GPS to lock dealer location.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      await mobileApiFetch(`/dealers/${d.id}/lock-location`, {
+        method: 'POST',
+        body: JSON.stringify({
+          latitude: Number(pos.coords.latitude.toFixed(6)),
+          longitude: Number(pos.coords.longitude.toFixed(6)),
+        }),
+      });
+      setSuccess(`Shop GPS location locked for "${d.shopName}".`);
+      await loadDealers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to lock dealer location');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleSaveDealer() {
@@ -161,6 +241,9 @@ export function DealersScreen({
       return;
     }
 
+    const latVal = latitude.trim() ? Number(latitude) : undefined;
+    const lngVal = longitude.trim() ? Number(longitude) : undefined;
+
     const payload = {
       name: name.trim(),
       shopName: shopName.trim(),
@@ -169,6 +252,9 @@ export function DealersScreen({
       city: city.trim() || undefined,
       address: address.trim() || undefined,
       creditLimit: Number(creditLimit) || 0,
+      ...(latVal !== undefined ? { latitude: latVal } : editingId ? { latitude: null } : {}),
+      ...(lngVal !== undefined ? { longitude: lngVal } : editingId ? { longitude: null } : {}),
+      isLocationLocked,
       ...(editingId ? {} : { openingBalance: Number(openingBalance) || 0 }),
     };
 
@@ -293,6 +379,18 @@ export function DealersScreen({
                       {d.city ? ` • ${d.city}` : ''}
                     </Text>
                     {d.gstin ? <Text style={styles.sub}>GSTIN: {d.gstin}</Text> : null}
+                    {d.latitude != null && d.longitude != null ? (
+                      <Text
+                        style={[
+                          styles.sub,
+                          { color: d.isLocationLocked ? COLORS.emerald : COLORS.primary },
+                        ]}
+                      >
+                        {d.isLocationLocked ? 'GPS Locked' : 'GPS Saved'} • {d.latitude.toFixed(4)}, {d.longitude.toFixed(4)}
+                      </Text>
+                    ) : (
+                      <Text style={styles.sub}>GPS: Not locked yet</Text>
+                    )}
                   </View>
                   <View style={{ alignItems: 'flex-end', gap: 4 }}>
                     <StatusPill
@@ -322,6 +420,27 @@ export function DealersScreen({
                   >
                     <Text style={[styles.actTxt, { color: COLORS.text }]}>Call</Text>
                   </TouchableOpacity>
+                  {d.latitude != null && d.longitude != null && (
+                    <TouchableOpacity
+                      onPress={() =>
+                        void Linking.openURL(
+                          `https://maps.google.com/?q=${d.latitude},${d.longitude}`,
+                        )
+                      }
+                      style={[styles.actBtn, { backgroundColor: '#EEF2FF' }]}
+                    >
+                      <Text style={[styles.actTxt, { color: '#4338CA' }]}>Map</Text>
+                    </TouchableOpacity>
+                  )}
+                  {!d.isLocationLocked && online && (
+                    <TouchableOpacity
+                      disabled={busy}
+                      onPress={() => void handleLockLocation(d)}
+                      style={[styles.actBtn, { backgroundColor: '#CCFBF1' }]}
+                    >
+                      <Text style={[styles.actTxt, { color: '#0F766E' }]}>Lock GPS</Text>
+                    </TouchableOpacity>
+                  )}
                   {canManage && online && (
                     <TouchableOpacity
                       onPress={() => startEdit(d)}
@@ -388,6 +507,40 @@ export function DealersScreen({
             <View>
               <Text style={commonStyles.label}>Street Address</Text>
               <TextInput value={address} onChangeText={setAddress} placeholder="Market street address..." style={commonStyles.input} />
+            </View>
+            <View style={{ padding: 10, borderRadius: 10, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: COLORS.border, gap: 8 }}>
+              <View style={styles.rowBetween}>
+                <Text style={commonStyles.label}>Shop GPS Coordinates</Text>
+                {!isLocationLocked && (
+                  <TouchableOpacity onPress={() => void captureGpsForForm()}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primary }}>Capture Current GPS</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              <View style={styles.rowGap}>
+                <TextInput
+                  editable={!isLocationLocked}
+                  value={latitude}
+                  onChangeText={setLatitude}
+                  keyboardType="numeric"
+                  placeholder="Latitude"
+                  style={[commonStyles.input, { flex: 1 }, isLocationLocked && { opacity: 0.6 }]}
+                />
+                <TextInput
+                  editable={!isLocationLocked}
+                  value={longitude}
+                  onChangeText={setLongitude}
+                  keyboardType="numeric"
+                  placeholder="Longitude"
+                  style={[commonStyles.input, { flex: 1 }, isLocationLocked && { opacity: 0.6 }]}
+                />
+              </View>
+              <View style={[styles.rowBetween, { alignItems: 'center' }]}>
+                <Text style={{ fontSize: 12, color: COLORS.text, fontWeight: '600' }}>
+                  {isLocationLocked ? 'Location Locked (toggle off to unlock)' : 'Lock GPS Location'}
+                </Text>
+                <Switch value={isLocationLocked} onValueChange={setIsLocationLocked} />
+              </View>
             </View>
 
             <View style={styles.rowGap}>

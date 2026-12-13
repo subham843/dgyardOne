@@ -14,25 +14,48 @@ export function getIstWeekday(date: Date, utcOffsetMinutes = 330): WeekDay {
   return WEEK_DAYS[ist.getUTCDay()];
 }
 
+function parseHHMM(hhmm: string | null | undefined, fallbackH: number, fallbackM = 0): number {
+  const parts = (hhmm || '').split(':').map(Number);
+  const h = Number.isFinite(parts[0]) ? parts[0] : fallbackH;
+  const m = Number.isFinite(parts[1]) ? parts[1] : fallbackM;
+  return h * 60 + m;
+}
+
+export function computeExpectedShiftMinutes(
+  shiftStartHHMM = '09:00',
+  shiftEndHHMM = '20:00',
+): number {
+  const startMin = parseHHMM(shiftStartHHMM, 9, 0);
+  const endMin = parseHHMM(shiftEndHHMM, 20, 0);
+  if (endMin >= startMin) return endMin - startMin;
+  return 24 * 60 - startMin + endMin;
+}
+
 export function computeWorkedAndOvertimeMinutes(
   checkInAt: Date,
   checkOutAt: Date,
   shiftEndHHMM = '20:00',
   utcOffsetMinutes = 330,
+  shiftStartHHMM?: string,
 ): { workedMinutes: number; overtimeMinutes: number } {
   const workedMinutes = Math.max(
     0,
     Math.round((checkOutAt.getTime() - checkInAt.getTime()) / 60_000),
   );
-  const parts = (shiftEndHHMM || '20:00').split(':').map(Number);
-  const eh = Number.isFinite(parts[0]) ? parts[0] : 20;
-  const em = Number.isFinite(parts[1]) ? parts[1] : 0;
-  const endMinutes = eh * 60 + em;
+  const endMinutes = parseHHMM(shiftEndHHMM, 20, 0);
 
   const outIst = new Date(checkOutAt.getTime() + utcOffsetMinutes * 60 * 1000);
   const outMinutes = outIst.getUTCHours() * 60 + outIst.getUTCMinutes();
-  const overtimeMinutes = Math.max(0, outMinutes - endMinutes);
-  return { workedMinutes, overtimeMinutes };
+  const rawOutOvertime = Math.max(0, outMinutes - endMinutes);
+  if (shiftStartHHMM) {
+    const expectedShiftMinutes = computeExpectedShiftMinutes(shiftStartHHMM, shiftEndHHMM);
+    const netOvertime =
+      expectedShiftMinutes > 0
+        ? Math.min(rawOutOvertime, Math.max(0, workedMinutes - expectedShiftMinutes))
+        : rawOutOvertime;
+    return { workedMinutes, overtimeMinutes: netOvertime };
+  }
+  return { workedMinutes, overtimeMinutes: rawOutOvertime };
 }
 
 export function hasWorkingHoursEnded(

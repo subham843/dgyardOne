@@ -33,6 +33,9 @@ const createDealerSchema = z.object({
   city: z.string().max(100).optional(),
   state: z.string().max(100).optional(),
   pinCode: z.string().max(12).optional(),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+  isLocationLocked: z.boolean().optional(),
 });
 
 const updateDealerSchema = createDealerSchema
@@ -47,8 +50,17 @@ const updateDealerSchema = createDealerSchema
     city: z.string().max(100).nullable().optional(),
     state: z.string().max(100).nullable().optional(),
     pinCode: z.string().max(12).nullable().optional(),
+    latitude: z.number().min(-90).max(90).nullable().optional(),
+    longitude: z.number().min(-180).max(180).nullable().optional(),
+    isLocationLocked: z.boolean().optional(),
     isActive: z.boolean().optional(),
   });
+
+const lockLocationSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  force: z.boolean().optional(),
+});
 
 const bulkDeleteDealersSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200),
@@ -130,6 +142,16 @@ export class DealersController {
     body: z.infer<typeof updateDealerSchema>,
   ) {
     return this.dealersService.updateDealer(user, id, body);
+  }
+
+  @Post(':id/lock-location')
+  lockDealerLocation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(lockLocationSchema))
+    body: z.infer<typeof lockLocationSchema>,
+  ) {
+    return this.dealersService.lockDealerLocation(user, id, body);
   }
 
   @Delete(':id')

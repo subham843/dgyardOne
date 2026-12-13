@@ -33,6 +33,10 @@ interface DealerRow {
     city: string | null;
     state: string | null;
     pinCode?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    isLocationLocked?: boolean;
+    locationLockedAt?: string | null;
   } | null;
   assignedSalesperson: { id: string; fullName: string } | null;
 }
@@ -125,6 +129,10 @@ export default function DealersPage() {
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
   const [pinCode, setPinCode] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [isLocationLocked, setIsLocationLocked] = useState(false);
+  const [gpsBusy, setGpsBusy] = useState(false);
   const [isActive, setIsActive] = useState(true);
 
   const resetForm = useCallback(() => {
@@ -142,6 +150,9 @@ export default function DealersPage() {
     setCity('');
     setState('');
     setPinCode('');
+    setLatitude('');
+    setLongitude('');
+    setIsLocationLocked(false);
     setIsActive(true);
   }, []);
 
@@ -186,8 +197,71 @@ export default function DealersPage() {
     setCity(d.primaryAddress?.city ?? '');
     setState(d.primaryAddress?.state ?? '');
     setPinCode(d.primaryAddress?.pinCode ?? '');
+    setLatitude(
+      d.primaryAddress?.latitude != null ? String(d.primaryAddress.latitude) : '',
+    );
+    setLongitude(
+      d.primaryAddress?.longitude != null ? String(d.primaryAddress.longitude) : '',
+    );
+    setIsLocationLocked(Boolean(d.primaryAddress?.isLocationLocked));
     setIsActive(d.isActive);
     setShowForm(true);
+  }
+
+  function captureFormGps() {
+    if (!navigator.geolocation) {
+      setError('Location access is not supported by this browser.');
+      return;
+    }
+    setError(null);
+    setGpsBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLatitude(pos.coords.latitude.toFixed(6));
+        setLongitude(pos.coords.longitude.toFixed(6));
+        setNotice('Current GPS coordinates captured.');
+        setGpsBusy(false);
+      },
+      (err) => {
+        setError(err.message || 'Unable to capture current GPS location.');
+        setGpsBusy(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }
+
+  async function handleLockDealerGps(d: DealerRow) {
+    if (!navigator.geolocation) {
+      setError('Location access is not supported by this browser. Use Edit to enter coordinates.');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusyAction(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await apiFetch(`/dealers/${d.id}/lock-location`, {
+            method: 'POST',
+            body: JSON.stringify({
+              latitude: Number(pos.coords.latitude.toFixed(6)),
+              longitude: Number(pos.coords.longitude.toFixed(6)),
+            }),
+          });
+          setNotice(`Shop GPS location locked for "${d.shopName}".`);
+          await loadDealers();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to lock dealer location');
+        } finally {
+          setBusyAction(false);
+        }
+      },
+      (err) => {
+        setError(err.message || 'Unable to capture GPS location.');
+        setBusyAction(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
   }
 
   async function handleSaveDealer(e: React.FormEvent) {
@@ -212,6 +286,9 @@ export default function DealersPage() {
             city: city.trim() || null,
             state: state.trim() || null,
             pinCode: pinCode.trim() || null,
+            latitude: latitude.trim() ? Number(latitude) : null,
+            longitude: longitude.trim() ? Number(longitude) : null,
+            isLocationLocked,
             isActive,
           }),
         });
@@ -233,6 +310,9 @@ export default function DealersPage() {
             city: city || undefined,
             state: state || undefined,
             pinCode: pinCode || undefined,
+            latitude: latitude.trim() ? Number(latitude) : undefined,
+            longitude: longitude.trim() ? Number(longitude) : undefined,
+            isLocationLocked,
           }),
         });
         setNotice(`Dealer "${shopName}" created.`);
@@ -562,6 +642,56 @@ export default function DealersPage() {
               />
             </div>
           </div>
+          <div className="sm:col-span-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="text-xs font-semibold text-slate-800">
+                Shop GPS Location &amp; Lock
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={gpsBusy || isLocationLocked}
+                  onClick={captureFormGps}
+                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                >
+                  {gpsBusy ? 'Capturing GPS...' : 'Use Current GPS'}
+                </button>
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isLocationLocked}
+                    onChange={(e) => setIsLocationLocked(e.target.checked)}
+                  />
+                  Lock Location
+                </label>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                type="number"
+                step="any"
+                disabled={Boolean(editingDealerId && isLocationLocked)}
+                value={latitude}
+                onChange={(e) => setLatitude(e.target.value)}
+                placeholder="Latitude (e.g. 25.5941)"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:bg-slate-100"
+              />
+              <input
+                type="number"
+                step="any"
+                disabled={Boolean(editingDealerId && isLocationLocked)}
+                value={longitude}
+                onChange={(e) => setLongitude(e.target.value)}
+                placeholder="Longitude (e.g. 85.1376)"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:bg-slate-100"
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              {isLocationLocked
+                ? 'Location is locked. Uncheck "Lock Location" to unlock or change coordinates.'
+                : 'Add shop coordinates or let salespeople lock it directly from their mobile visit.'}
+            </p>
+          </div>
           <div className="sm:col-span-4 flex justify-end gap-2">
             {editingDealerId && (
               <button
@@ -657,6 +787,27 @@ export default function DealersPage() {
                   <td className="px-4 py-3 text-slate-700">
                     <div>{d.mobile}</div>
                     <div className="text-xs text-slate-500">{d.primaryAddress?.city ?? '—'}</div>
+                    {d.primaryAddress?.latitude != null && d.primaryAddress?.longitude != null && (
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-semibold ${
+                            d.primaryAddress.isLocationLocked
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {d.primaryAddress.isLocationLocked ? 'GPS Locked' : 'GPS Set'}
+                        </span>
+                        <a
+                          href={`https://maps.google.com/?q=${d.primaryAddress.latitude},${d.primaryAddress.longitude}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-indigo-600 hover:underline"
+                        >
+                          Map
+                        </a>
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-slate-700">
                     {d.assignedSalesperson?.fullName ?? 'Unassigned'}
@@ -725,6 +876,16 @@ export default function DealersPage() {
                       >
                         Profile
                       </button>
+                      {!d.primaryAddress?.isLocationLocked && (
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => void handleLockDealerGps(d)}
+                          className="text-xs font-medium text-teal-700 hover:underline disabled:opacity-50"
+                        >
+                          Lock GPS
+                        </button>
+                      )}
                       {canManage && (
                         <>
                           <button

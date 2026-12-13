@@ -217,8 +217,8 @@ export class PayrollService {
       totalNetPay += breakdown.netSalary;
 
       if (prev) {
-        if (prev.paymentStatus === 'PAID') {
-          // Preserve finalized paid payout figures
+        if (prev.paymentStatus === 'PAID' || prev.isManuallyAdjusted) {
+          // Preserve finalized paid payout or manually edited salary figures
           totalNetPay += Number(prev.netSalary) - breakdown.netSalary;
           continue;
         }
@@ -293,10 +293,17 @@ export class PayrollService {
     user: AuthenticatedUser,
     payslipId: string,
     input: {
+      payableDays?: number;
+      earnedBaseSalary?: number;
+      presentDays?: number;
+      lateDays?: number;
+      halfDays?: number;
+      absentDays?: number;
       bonusAmount?: number;
       overtimePay?: number;
       deductionAmount?: number;
       remarks?: string;
+      resetManualAdjustment?: boolean;
     },
   ) {
     const existing = await this.prisma.staffPayslip.findFirst({
@@ -307,27 +314,50 @@ export class PayrollService {
       throw new BadRequestException('Cannot edit a payslip that is already marked PAID');
     }
 
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const round1 = (n: number) => Math.round(n * 10) / 10;
+
+    const payableDays =
+      input.payableDays !== undefined
+        ? Math.min(existing.daysInMonth, Math.max(0, round1(input.payableDays)))
+        : Number(existing.payableDays);
+    const earnedBase =
+      input.earnedBaseSalary !== undefined
+        ? Math.max(0, round2(input.earnedBaseSalary))
+        : input.payableDays !== undefined && existing.daysInMonth > 0
+          ? Math.max(
+              0,
+              round2(Number(existing.baseMonthlySalary) * (payableDays / existing.daysInMonth)),
+            )
+          : Number(existing.earnedBaseSalary);
     const bonusAmount =
-      input.bonusAmount !== undefined ? input.bonusAmount : Number(existing.bonusAmount);
+      input.bonusAmount !== undefined ? round2(input.bonusAmount) : Number(existing.bonusAmount);
     const overtimePay =
-      input.overtimePay !== undefined ? input.overtimePay : Number(existing.overtimePay);
+      input.overtimePay !== undefined ? round2(input.overtimePay) : Number(existing.overtimePay);
     const deductionAmount =
       input.deductionAmount !== undefined
-        ? input.deductionAmount
+        ? round2(input.deductionAmount)
         : Number(existing.deductionAmount);
-    const earnedBase = Number(existing.earnedBaseSalary);
     const netSalary = Math.max(
       0,
-      Math.round((earnedBase + overtimePay + bonusAmount - deductionAmount) * 100) / 100,
+      round2(earnedBase + overtimePay + bonusAmount - deductionAmount),
     );
 
     const updated = await this.prisma.staffPayslip.update({
       where: { id: payslipId },
       data: {
+        payableDays,
+        earnedBaseSalary: earnedBase,
+        presentDays:
+          input.presentDays !== undefined ? round1(input.presentDays) : existing.presentDays,
+        lateDays: input.lateDays !== undefined ? input.lateDays : existing.lateDays,
+        halfDays: input.halfDays !== undefined ? input.halfDays : existing.halfDays,
+        absentDays: input.absentDays !== undefined ? input.absentDays : existing.absentDays,
         bonusAmount,
         overtimePay,
         deductionAmount,
         netSalary,
+        isManuallyAdjusted: input.resetManualAdjustment ? false : true,
         remarks: input.remarks !== undefined ? input.remarks.trim() || null : existing.remarks,
       },
       include: {
@@ -337,6 +367,27 @@ export class PayrollService {
             role: { select: { code: true, name: true } },
           },
         },
+      },
+    });
+
+    await this.auditService.record({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      action: 'PAYSLIP_UPDATED',
+      entityType: 'StaffPayslip',
+      entityId: payslipId,
+      oldValues: {
+        payableDays: Number(existing.payableDays),
+        earnedBaseSalary: Number(existing.earnedBaseSalary),
+        netSalary: Number(existing.netSalary),
+      },
+      newValues: {
+        payableDays,
+        earnedBaseSalary: earnedBase,
+        overtimePay,
+        bonusAmount,
+        deductionAmount,
+        netSalary,
       },
     });
 

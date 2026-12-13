@@ -21,7 +21,16 @@ interface VisitRow {
   status: string;
   checkInAt: string;
   checkOutAt: string | null;
-  dealer: { id: string; shopName: string; mobile: string };
+  dealer: {
+    id: string;
+    shopName: string;
+    mobile: string;
+    primaryAddress?: {
+      latitude: number | null;
+      longitude: number | null;
+      isLocationLocked: boolean;
+    } | null;
+  };
   notes: Array<{ id: string; note: string }>;
 }
 
@@ -42,6 +51,7 @@ export function VisitsScreen({
   const [visits, setVisits] = useState<VisitRow[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [lockingLocation, setLockingLocation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -82,6 +92,53 @@ export function VisitsScreen({
 
   const selectedDealer = dealers.find((d) => d.id === dealerId) ?? null;
   const activeVisit = visits.find((v) => v.status === 'IN_PROGRESS') ?? null;
+  const activeVisitLocked = Boolean(
+    activeVisit?.dealer.primaryAddress?.isLocationLocked ||
+      dealers.find((d) => d.id === activeVisit?.dealer.id)?.isLocationLocked,
+  );
+
+  async function handleLockDealerLocation(targetDealerId: string, shopName: string) {
+    setError(null);
+    setSuccess(null);
+    setLockingLocation(true);
+    try {
+      const online = await isDeviceOnline();
+      if (!online) {
+        setError('Connect to internet to lock dealer shop location.');
+        return;
+      }
+      const coords = await captureCoords();
+      if (coords.latitude == null || coords.longitude == null) {
+        setError('Unable to read GPS location. Check phone location settings.');
+        return;
+      }
+      await mobileApiFetch(`/dealers/${targetDealerId}/lock-location`, {
+        method: 'POST',
+        body: JSON.stringify({
+          latitude: Number(coords.latitude.toFixed(6)),
+          longitude: Number(coords.longitude.toFixed(6)),
+        }),
+      });
+      setSuccess(`Shop GPS location locked for "${shopName}".`);
+      setDealers((prev) =>
+        prev.map((d) =>
+          d.id === targetDealerId
+            ? {
+                ...d,
+                latitude: Number(coords.latitude!.toFixed(6)),
+                longitude: Number(coords.longitude!.toFixed(6)),
+                isLocationLocked: true,
+              }
+            : d,
+        ),
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to lock dealer location');
+    } finally {
+      setLockingLocation(false);
+    }
+  }
 
   async function captureCoords(): Promise<{ latitude?: number; longitude?: number }> {
     try {
@@ -190,6 +247,35 @@ export function VisitsScreen({
           <Text style={styles.meta}>
             Checked in: {new Date(activeVisit.checkInAt).toLocaleTimeString('en-IN')}
           </Text>
+          {activeVisitLocked ? (
+            <View style={{ marginTop: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#DCFCE7', alignSelf: 'flex-start' }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#166534' }}>
+                Shop GPS Location Locked
+              </Text>
+            </View>
+          ) : (
+            <TouchableOpacity
+              onPress={() =>
+                void handleLockDealerLocation(
+                  activeVisit.dealer.id,
+                  activeVisit.dealer.shopName,
+                )
+              }
+              disabled={lockingLocation}
+              style={[
+                commonStyles.outlineBtn,
+                { marginTop: 10, borderColor: '#0F766E', backgroundColor: '#F0FDFA' },
+              ]}
+            >
+              {lockingLocation ? (
+                <ActivityIndicator color="#0F766E" />
+              ) : (
+                <Text style={[commonStyles.outlineBtnText, { color: '#0F766E' }]}>
+                  Lock Dealer Shop Location (GPS)
+                </Text>
+              )}
+            </TouchableOpacity>
+          )}
           <Text style={[commonStyles.label, { marginTop: 10 }]}>Closing Remarks</Text>
           <TextInput
             value={endNote}
@@ -221,6 +307,32 @@ export function VisitsScreen({
               {selectedDealer ? selectedDealer.shopName : 'Tap to search Dealer...'}
             </Text>
           </TouchableOpacity>
+          {selectedDealer && (
+            <View style={{ marginTop: 8 }}>
+              {selectedDealer.isLocationLocked ? (
+                <View style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#DCFCE7', alignSelf: 'flex-start' }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#166534' }}>
+                    Shop GPS Locked
+                  </Text>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={() =>
+                    void handleLockDealerLocation(selectedDealer.id, selectedDealer.shopName)
+                  }
+                  disabled={lockingLocation}
+                  style={[
+                    commonStyles.outlineBtn,
+                    { borderColor: '#0F766E', backgroundColor: '#F0FDFA' },
+                  ]}
+                >
+                  <Text style={[commonStyles.outlineBtnText, { color: '#0F766E' }]}>
+                    {lockingLocation ? 'Locking GPS...' : 'Lock Dealer Shop Location (GPS)'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           <Text style={[commonStyles.label, { marginTop: 10 }]}>Visit Note</Text>
           <TextInput

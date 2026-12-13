@@ -102,7 +102,10 @@ export function getOfflineDb(): Promise<SQLite.SQLiteDatabase> {
           category TEXT,
           credit_limit REAL NOT NULL DEFAULT 0,
           outstanding REAL NOT NULL DEFAULT 0,
-          city TEXT
+          city TEXT,
+          latitude REAL,
+          longitude REAL,
+          is_location_locked INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS cached_products (
           id TEXT PRIMARY KEY,
@@ -157,6 +160,18 @@ export function getOfflineDb(): Promise<SQLite.SQLiteDatabase> {
           value TEXT NOT NULL
         );
       `);
+      const alterStmts = [
+        'ALTER TABLE cached_dealers ADD COLUMN latitude REAL',
+        'ALTER TABLE cached_dealers ADD COLUMN longitude REAL',
+        'ALTER TABLE cached_dealers ADD COLUMN is_location_locked INTEGER NOT NULL DEFAULT 0',
+      ];
+      for (const sql of alterStmts) {
+        try {
+          await db.execAsync(sql);
+        } catch {
+          // column already exists
+        }
+      }
       return db;
     })();
   }
@@ -224,8 +239,8 @@ export async function upsertCachedDealers(
     }
     for (const d of dealers) {
       await db.runAsync(
-        `INSERT OR REPLACE INTO cached_dealers (id, name, shop_name, mobile, gstin, category, credit_limit, outstanding, city)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO cached_dealers (id, name, shop_name, mobile, gstin, category, credit_limit, outstanding, city, latitude, longitude, is_location_locked)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           d.id,
           d.name,
@@ -236,6 +251,9 @@ export async function upsertCachedDealers(
           d.creditLimit,
           d.outstanding,
           d.city,
+          d.latitude ?? null,
+          d.longitude ?? null,
+          d.isLocationLocked ? 1 : 0,
         ],
       );
     }
@@ -259,6 +277,9 @@ export async function getCachedDealers(search = ''): Promise<CachedDealer[]> {
     credit_limit: number;
     outstanding: number;
     city: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    is_location_locked: number | null;
   }>(
     `SELECT * FROM cached_dealers
      WHERE shop_name LIKE ? OR name LIKE ? OR mobile LIKE ?
@@ -275,6 +296,9 @@ export async function getCachedDealers(search = ''): Promise<CachedDealer[]> {
     creditLimit: r.credit_limit,
     outstanding: r.outstanding,
     city: r.city,
+    latitude: r.latitude ?? null,
+    longitude: r.longitude ?? null,
+    isLocationLocked: Boolean(r.is_location_locked),
   }));
 }
 

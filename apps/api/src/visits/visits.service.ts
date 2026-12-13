@@ -113,7 +113,24 @@ export class VisitsService {
         checkInAt: dateFilter,
       },
       include: {
-        dealer: { select: { id: true, shopName: true, name: true, mobile: true } },
+        dealer: {
+          select: {
+            id: true,
+            shopName: true,
+            name: true,
+            mobile: true,
+            addresses: {
+              where: { isPrimary: true },
+              take: 1,
+              select: {
+                latitude: true,
+                longitude: true,
+                isLocationLocked: true,
+                locationLockedAt: true,
+              },
+            },
+          },
+        },
         member: { include: { profile: { select: { fullName: true } } } },
         notes: { orderBy: { createdAt: 'desc' } },
       },
@@ -121,11 +138,28 @@ export class VisitsService {
       take: 200,
     });
 
-    return rows.map((v) => ({
-      ...v,
-      checkInLat: v.checkInLat ? Number(v.checkInLat) : null,
-      checkInLng: v.checkInLng ? Number(v.checkInLng) : null,
-      salespersonName: v.member.profile.fullName,
-    }));
+    return rows.map((v) => {
+      const addr = v.dealer.addresses[0] ?? null;
+      return {
+        ...v,
+        checkInLat: v.checkInLat ? Number(v.checkInLat) : null,
+        checkInLng: v.checkInLng ? Number(v.checkInLng) : null,
+        salespersonName: v.member.profile.fullName,
+        dealer: {
+          id: v.dealer.id,
+          shopName: v.dealer.shopName,
+          name: v.dealer.name,
+          mobile: v.dealer.mobile,
+          primaryAddress: addr
+            ? {
+                latitude: addr.latitude != null ? Number(addr.latitude) : null,
+                longitude: addr.longitude != null ? Number(addr.longitude) : null,
+                isLocationLocked: addr.isLocationLocked,
+                locationLockedAt: addr.locationLockedAt,
+              }
+            : null,
+        },
+      };
+    });
   }
 }

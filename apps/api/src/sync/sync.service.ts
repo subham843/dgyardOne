@@ -330,7 +330,15 @@ export class SyncService {
         openingBalance: Number(d.openingBalance),
         assignedSalespersonId: d.assignedSalespersonId,
         isActive: d.isActive,
-        primaryAddress: d.addresses[0] ?? null,
+        primaryAddress: d.addresses[0]
+          ? {
+              ...d.addresses[0],
+              latitude:
+                d.addresses[0].latitude != null ? Number(d.addresses[0].latitude) : null,
+              longitude:
+                d.addresses[0].longitude != null ? Number(d.addresses[0].longitude) : null,
+            }
+          : null,
         updatedAt: d.updatedAt,
       })),
       suppliers: suppliers.map((s) => ({

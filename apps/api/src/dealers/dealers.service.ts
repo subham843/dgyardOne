@@ -1,4 +1,11 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import { executeBulkDelete } from '../common/utils/bulk-delete';
@@ -107,7 +114,19 @@ export class DealersService {
         outstanding,
         loyaltyPoints: d.loyaltyPoints,
         isActive: d.isActive,
-        primaryAddress: d.addresses[0] ?? null,
+        primaryAddress: d.addresses[0]
+          ? {
+              ...d.addresses[0],
+              latitude:
+                d.addresses[0].latitude !== null && d.addresses[0].latitude !== undefined
+                  ? Number(d.addresses[0].latitude)
+                  : null,
+              longitude:
+                d.addresses[0].longitude !== null && d.addresses[0].longitude !== undefined
+                  ? Number(d.addresses[0].longitude)
+                  : null,
+            }
+          : null,
         assignedSalesperson: d.assignedSalesperson
           ? {
               id: d.assignedSalesperson.id,
@@ -220,7 +239,17 @@ export class DealersService {
         creditLimit: Number(dealer.creditLimit),
         openingBalance: Number(dealer.openingBalance),
         isActive: dealer.isActive,
-        addresses: dealer.addresses,
+        addresses: dealer.addresses.map((addr) => ({
+          ...addr,
+          latitude:
+            addr.latitude !== null && addr.latitude !== undefined
+              ? Number(addr.latitude)
+              : null,
+          longitude:
+            addr.longitude !== null && addr.longitude !== undefined
+              ? Number(addr.longitude)
+              : null,
+        })),
         assignedSalesperson: dealer.assignedSalesperson
           ? {
               id: dealer.assignedSalesperson.id,
@@ -282,6 +311,9 @@ export class DealersService {
       city?: string;
       state?: string;
       pinCode?: string;
+      latitude?: number | null;
+      longitude?: number | null;
+      isLocationLocked?: boolean;
     },
   ) {
     if (
@@ -291,6 +323,19 @@ export class DealersService {
     ) {
       throw new ForbiddenException('You do not have permission to set a credit limit');
     }
+
+    const hasCoords = input.latitude != null && input.longitude != null;
+    if (input.isLocationLocked && !hasCoords) {
+      throw new BadRequestException('Latitude and longitude are required to lock dealer location');
+    }
+
+    const hasPrimaryAddressData = Boolean(
+      input.address?.trim() ||
+        input.city?.trim() ||
+        input.state?.trim() ||
+        input.pinCode?.trim() ||
+        hasCoords,
+    );
 
     const dealer = await this.prisma.$transaction(async (tx) => {
       const created = await tx.dealer.create({
@@ -305,13 +350,19 @@ export class DealersService {
           creditLimit: input.creditLimit ?? 0,
           openingBalance: input.openingBalance ?? 0,
           assignedSalespersonId: input.assignedSalespersonId || null,
-          addresses: input.address
+          addresses: hasPrimaryAddressData
             ? {
                 create: {
-                  address: input.address.trim(),
+                  address: input.address?.trim() || input.city?.trim() || 'Primary Location',
                   city: input.city?.trim() || null,
                   state: input.state?.trim() || null,
                   pinCode: input.pinCode?.trim() || null,
+                  latitude: input.latitude ?? null,
+                  longitude: input.longitude ?? null,
+                  isLocationLocked: Boolean(input.isLocationLocked && hasCoords),
+                  locationLockedAt: input.isLocationLocked && hasCoords ? new Date() : null,
+                  locationLockedById:
+                    input.isLocationLocked && hasCoords ? user.memberId : null,
                   isPrimary: true,
                 },
               }
@@ -381,6 +432,9 @@ export class DealersService {
       city?: string | null;
       state?: string | null;
       pinCode?: string | null;
+      latitude?: number | null;
+      longitude?: number | null;
+      isLocationLocked?: boolean;
       isActive?: boolean;
     },
   ) {
@@ -397,9 +451,24 @@ export class DealersService {
       throw new ForbiddenException('Only authorised users can approve credit limit changes');
     }
 
-    const { address, city, state, pinCode, ...dealerFields } = input;
+    const {
+      address,
+      city,
+      state,
+      pinCode,
+      latitude,
+      longitude,
+      isLocationLocked,
+      ...dealerFields
+    } = input;
     const hasAddressUpdate =
-      address !== undefined || city !== undefined || state !== undefined || pinCode !== undefined;
+      address !== undefined ||
+      city !== undefined ||
+      state !== undefined ||
+      pinCode !== undefined ||
+      latitude !== undefined ||
+      longitude !== undefined ||
+      isLocationLocked !== undefined;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const dealer = await tx.dealer.update({
@@ -416,6 +485,34 @@ export class DealersService {
           where: { dealerId, isPrimary: true },
         });
         if (primaryAddr) {
+          const prevLat =
+            primaryAddr.latitude !== null && primaryAddr.latitude !== undefined
+              ? Number(primaryAddr.latitude)
+              : null;
+          const prevLng =
+            primaryAddr.longitude !== null && primaryAddr.longitude !== undefined
+              ? Number(primaryAddr.longitude)
+              : null;
+          const nextLat = latitude === undefined ? prevLat : latitude;
+          const nextLng = longitude === undefined ? prevLng : longitude;
+          const coordsChanged =
+            (latitude !== undefined && latitude !== prevLat) ||
+            (longitude !== undefined && longitude !== prevLng);
+
+          if (primaryAddr.isLocationLocked && isLocationLocked !== false && coordsChanged) {
+            throw new ConflictException(
+              'Dealer GPS location is locked. Unlock location first to change coordinates.',
+            );
+          }
+          if (isLocationLocked === true && (nextLat == null || nextLng == null)) {
+            throw new BadRequestException(
+              'Latitude and longitude are required to lock dealer location',
+            );
+          }
+
+          const nextLocked =
+            isLocationLocked !== undefined ? isLocationLocked : primaryAddr.isLocationLocked;
+
           await tx.dealerAddress.update({
             where: { id: primaryAddr.id },
             data: {
@@ -423,16 +520,48 @@ export class DealersService {
               city: city === undefined ? primaryAddr.city : city,
               state: state === undefined ? primaryAddr.state : state,
               pinCode: pinCode === undefined ? primaryAddr.pinCode : pinCode,
+              latitude: nextLat,
+              longitude: nextLng,
+              isLocationLocked: nextLocked,
+              locationLockedAt:
+                nextLocked && !primaryAddr.isLocationLocked
+                  ? new Date()
+                  : !nextLocked
+                    ? null
+                    : primaryAddr.locationLockedAt,
+              locationLockedById:
+                nextLocked && !primaryAddr.isLocationLocked
+                  ? user.memberId
+                  : !nextLocked
+                    ? null
+                    : primaryAddr.locationLockedById,
             },
           });
-        } else if (address || city || state || pinCode) {
+        } else if (
+          address ||
+          city ||
+          state ||
+          pinCode ||
+          (latitude != null && longitude != null)
+        ) {
+          const lockNow = Boolean(isLocationLocked && latitude != null && longitude != null);
+          if (isLocationLocked === true && !lockNow) {
+            throw new BadRequestException(
+              'Latitude and longitude are required to lock dealer location',
+            );
+          }
           await tx.dealerAddress.create({
             data: {
               dealerId,
-              address: address || city || 'Primary Address',
+              address: address || city || 'Primary Location',
               city: city || null,
               state: state || null,
               pinCode: pinCode || null,
+              latitude: latitude ?? null,
+              longitude: longitude ?? null,
+              isLocationLocked: lockNow,
+              locationLockedAt: lockNow ? new Date() : null,
+              locationLockedById: lockNow ? user.memberId : null,
               isPrimary: true,
             },
           });
@@ -453,6 +582,96 @@ export class DealersService {
     });
 
     return updated;
+  }
+
+  async lockDealerLocation(
+    user: AuthenticatedUser,
+    dealerId: string,
+    input: { latitude: number; longitude: number; force?: boolean },
+  ) {
+    const canAccess = hasAnyPermission(user.permissions, [
+      PERMISSIONS.DEALERS_MANAGE,
+      PERMISSIONS.DEALERS_VIEW,
+      PERMISSIONS.DEALERS_VIEW_ASSIGNED,
+      PERMISSIONS.VISITS_SELF,
+    ]);
+    if (!canAccess) {
+      throw new ForbiddenException('Insufficient permissions to lock dealer location');
+    }
+
+    const dealer = await this.prisma.dealer.findFirst({
+      where: { id: dealerId, businessId: user.businessId },
+      include: {
+        addresses: { where: { isPrimary: true }, take: 1 },
+        assignments: { where: { isActive: true }, select: { memberId: true } },
+      },
+    });
+    if (!dealer) throw new NotFoundException('Dealer not found');
+
+    const canManage = user.permissions.includes(PERMISSIONS.DEALERS_MANAGE);
+    if (!this.canViewAll(user) && !canManage) {
+      const assigned =
+        dealer.assignedSalespersonId === user.memberId ||
+        dealer.assignments.some((a) => a.memberId === user.memberId);
+      if (!assigned) {
+        throw new ForbiddenException('Dealer is not assigned to you');
+      }
+    }
+
+    const primaryAddr = dealer.addresses[0];
+    if (primaryAddr?.isLocationLocked && (!canManage || !input.force)) {
+      throw new ConflictException(
+        'Dealer shop location is already locked. Only a manager can update a locked location.',
+      );
+    }
+
+    const now = new Date();
+    const saved = primaryAddr
+      ? await this.prisma.dealerAddress.update({
+          where: { id: primaryAddr.id },
+          data: {
+            latitude: input.latitude,
+            longitude: input.longitude,
+            isLocationLocked: true,
+            locationLockedAt: now,
+            locationLockedById: user.memberId,
+          },
+        })
+      : await this.prisma.dealerAddress.create({
+          data: {
+            dealerId,
+            address: 'GPS Verified Shop Location',
+            latitude: input.latitude,
+            longitude: input.longitude,
+            isLocationLocked: true,
+            locationLockedAt: now,
+            locationLockedById: user.memberId,
+            isPrimary: true,
+          },
+        });
+
+    await this.auditService.record({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      action: 'DEALER_LOCATION_LOCKED',
+      entityType: 'DealerAddress',
+      entityId: saved.id,
+      newValues: {
+        dealerId,
+        shopName: dealer.shopName,
+        latitude: input.latitude,
+        longitude: input.longitude,
+      },
+    });
+
+    return {
+      dealerId,
+      shopName: dealer.shopName,
+      latitude: Number(saved.latitude),
+      longitude: Number(saved.longitude),
+      isLocationLocked: saved.isLocationLocked,
+      locationLockedAt: saved.locationLockedAt,
+    };
   }
 
   async deleteDealer(user: AuthenticatedUser, dealerId: string) {

@@ -25,10 +25,17 @@ const generateSchema = z.object({
 });
 
 const updatePayslipSchema = z.object({
+  payableDays: z.number().min(0).max(31).optional(),
+  earnedBaseSalary: z.number().min(0).optional(),
+  presentDays: z.number().min(0).max(31).optional(),
+  lateDays: z.number().int().min(0).max(31).optional(),
+  halfDays: z.number().int().min(0).max(31).optional(),
+  absentDays: z.number().int().min(0).max(31).optional(),
   bonusAmount: z.number().min(0).optional(),
   overtimePay: z.number().min(0).optional(),
   deductionAmount: z.number().min(0).optional(),
   remarks: z.string().max(300).optional(),
+  resetManualAdjustment: z.boolean().optional(),
 });
 
 const payPayslipSchema = z.object({

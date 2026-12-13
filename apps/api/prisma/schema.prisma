@@ -993,15 +993,18 @@ model Dealer {
 }
 
 model DealerAddress {
-  id        String   @id @default(uuid()) @db.Uuid
-  dealerId  String   @map("dealer_id") @db.Uuid
-  address   String
-  city      String?
-  state     String?
-  pinCode   String?  @map("pin_code")
-  latitude  Decimal? @db.Decimal(10, 7)
-  longitude Decimal? @db.Decimal(10, 7)
-  isPrimary Boolean  @default(true) @map("is_primary")
+  id                 String    @id @default(uuid()) @db.Uuid
+  dealerId           String    @map("dealer_id") @db.Uuid
+  address            String
+  city               String?
+  state              String?
+  pinCode            String?   @map("pin_code")
+  latitude           Decimal?  @db.Decimal(10, 7)
+  longitude          Decimal?  @db.Decimal(10, 7)
+  isLocationLocked   Boolean   @default(false) @map("is_location_locked")
+  locationLockedAt   DateTime? @map("location_locked_at")
+  locationLockedById String?   @map("location_locked_by_id") @db.Uuid
+  isPrimary          Boolean   @default(true) @map("is_primary")
 
   dealer Dealer @relation(fields: [dealerId], references: [id], onDelete: Cascade)
 
@@ -1786,9 +1789,10 @@ model StaffPayslip {
   paymentStatus     String    @default("UNPAID") @map("payment_status")
   paymentMode       String?   @map("payment_mode")
   paymentRef        String?   @map("payment_ref")
-  paidAt            DateTime? @map("paid_at")
-  remarks           String?
-  updatedAt         DateTime  @updatedAt @map("updated_at")
+  paidAt             DateTime? @map("paid_at")
+  remarks            String?
+  isManuallyAdjusted Boolean   @default(false) @map("is_manually_adjusted")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
   payrollRun PayrollRun     @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
   business   Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)

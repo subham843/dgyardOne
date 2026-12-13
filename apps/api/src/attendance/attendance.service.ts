@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { AttendanceStatus, PhotoType } from '@prisma/client';
 import {
+  computeExpectedShiftMinutes,
   computeWorkedAndOvertimeMinutes,
   getIstWeekday,
   hasAnyPermission,
@@ -235,14 +236,27 @@ export class AttendanceService {
       throw new BadRequestException('Already checked out for today');
     }
 
+    const effectiveShiftStart = member?.shiftStart || business?.workingHoursStart || '09:00';
     const effectiveShiftEnd = member?.shiftEnd || business?.workingHoursEnd || '20:00';
     const { workedMinutes, overtimeMinutes } = computeWorkedAndOvertimeMinutes(
       existing.checkInAt,
       now,
       effectiveShiftEnd,
+      330,
+      effectiveShiftStart,
+    );
+    const expectedShiftMinutes = computeExpectedShiftMinutes(
+      effectiveShiftStart,
+      effectiveShiftEnd,
     );
     const nextStatus: AttendanceStatus =
-      workedMinutes < 240 ? 'HALF_DAY' : existing.status;
+      workedMinutes < 240
+        ? 'HALF_DAY'
+        : existing.status === 'LATE' &&
+            expectedShiftMinutes > 0 &&
+            workedMinutes >= expectedShiftMinutes
+          ? 'PRESENT'
+          : existing.status;
 
     const updated = await this.prisma.staffAttendance.update({
       where: { id: existing.id },

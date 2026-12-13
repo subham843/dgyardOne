@@ -74,7 +74,12 @@ interface SyncPullResponse {
     category: string | null;
     creditLimit?: number;
     openingBalance?: number;
-    primaryAddress?: { city?: string | null } | null;
+    primaryAddress?: {
+      city?: string | null;
+      latitude?: number | null;
+      longitude?: number | null;
+      isLocationLocked?: boolean;
+    } | null;
   }>;
   products?: Array<{
     id: string;
@@ -166,6 +171,9 @@ export async function pullMastersToCache(forceFull = false): Promise<{
     creditLimit: Number(d.creditLimit ?? 0),
     outstanding: Number(d.openingBalance ?? 0),
     city: d.primaryAddress?.city ?? null,
+    latitude: d.primaryAddress?.latitude ?? null,
+    longitude: d.primaryAddress?.longitude ?? null,
+    isLocationLocked: Boolean(d.primaryAddress?.isLocationLocked),
   }));
 
   const products: CachedProduct[] = (pull.products || []).map((p) => ({
