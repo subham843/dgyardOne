@@ -2,7 +2,7 @@
   "expo": {
     "name": "D.G.Yard One",
     "slug": "dgyard-cosmetic-erp",
-    "version": "0.2.2",
+    "version": "0.2.3",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.dgyard.erp",
-      "versionCode": 4,
+      "versionCode": 5,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
