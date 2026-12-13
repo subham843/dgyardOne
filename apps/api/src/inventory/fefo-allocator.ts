@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 export interface FefoBatchCandidate {
   batchId: string;
   batchNumber: string;
@@ -40,7 +42,7 @@ export function allocateFefoBatches(
   allowNegativeStock = false,
 ): FefoAllocationLine[] {
   if (requiredQty <= 0) {
-    throw new Error('requiredQty must be positive');
+    throw new BadRequestException('Quantity must be greater than zero');
   }
 
   const sorted = sortBatchesFefo(candidates).filter((c) => c.availableQty > 0);
@@ -64,8 +66,8 @@ export function allocateFefoBatches(
   if (remaining > 0) {
     if (!allowNegativeStock || candidates.length === 0) {
       const totalAvailable = candidates.reduce((s, c) => s + Math.max(0, c.availableQty), 0);
-      throw new Error(
-        `Insufficient stock for FEFO allocation (required: ${requiredQty}, available: ${totalAvailable})`,
+      throw new BadRequestException(
+        `Insufficient stock (required: ${requiredQty}, available: ${totalAvailable}). Please add stock first.`,
       );
     }
     const fallback = sortBatchesFefo(candidates)[0];

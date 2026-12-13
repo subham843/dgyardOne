@@ -470,17 +470,31 @@ export class SalesService {
           include: { batch: true },
         });
 
-        const allocations = allocateFefoBatches(
-          balances.map((b) => ({
-            batchId: b.batchId,
-            batchNumber: b.batch.batchNumber,
-            availableQty: b.quantity,
-            expiryDate: b.batch.expiryDate,
-            createdAt: b.batch.createdAt,
-          })),
-          deductTotal,
-          business.allowNegativeStock,
-        );
+        const availTotal = balances.reduce((s, b) => s + Math.max(0, b.quantity), 0);
+        const prodName = productMap.get(item.productId)?.name || 'selected item';
+        let allocations;
+        try {
+          allocations = allocateFefoBatches(
+            balances.map((b) => ({
+              batchId: b.batchId,
+              batchNumber: b.batch.batchNumber,
+              availableQty: b.quantity,
+              expiryDate: b.batch.expiryDate,
+              createdAt: b.batch.createdAt,
+            })),
+            deductTotal,
+            business.allowNegativeStock,
+          );
+        } catch {
+          if (balances.length === 0) {
+            throw new BadRequestException(
+              `No stock found for "${prodName}" (need ${deductTotal}, available 0). Add opening stock or a Purchase Bill first.`,
+            );
+          }
+          throw new BadRequestException(
+            `Not enough stock for "${prodName}" (needed: ${deductTotal}, available: ${availTotal}). Add stock or enable Negative Stock in Settings.`,
+          );
+        }
 
         for (const alloc of allocations) {
           await tx.inventoryBalance.update({

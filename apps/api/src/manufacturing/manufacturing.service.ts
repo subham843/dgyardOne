@@ -118,17 +118,24 @@ export class ManufacturingService {
           where: { businessId, godownId, productId: ing.rawProductId },
           include: { batch: true },
         });
-        const allocations = allocateFefoBatches(
-          balances.map((b) => ({
-            batchId: b.batchId,
-            batchNumber: b.batch.batchNumber,
-            availableQty: b.quantity,
-            expiryDate: b.batch.expiryDate,
-            createdAt: b.batch.createdAt,
-          })),
-          needed,
-          business.allowNegativeStock,
-        );
+        let allocations;
+        try {
+          allocations = allocateFefoBatches(
+            balances.map((b) => ({
+              batchId: b.batchId,
+              batchNumber: b.batch.batchNumber,
+              availableQty: b.quantity,
+              expiryDate: b.batch.expiryDate,
+              createdAt: b.batch.createdAt,
+            })),
+            needed,
+            business.allowNegativeStock,
+          );
+        } catch (err) {
+          throw new BadRequestException(
+            err instanceof Error ? err.message : 'Insufficient raw material stock for production',
+          );
+        }
 
         for (const alloc of allocations) {
           await tx.inventoryBalance.update({

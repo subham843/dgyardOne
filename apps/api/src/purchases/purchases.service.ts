@@ -1030,26 +1030,33 @@ export class PurchasesService {
               )
             : undefined;
 
-          const allocations =
-            exactBatch && (exactBatch.quantity >= pItem.quantity || business.allowNegativeStock)
-              ? [
-                  {
-                    batchId: exactBatch.batchId,
-                    batchNumber: exactBatch.batch.batchNumber,
-                    quantity: pItem.quantity,
-                  },
-                ]
-              : allocateFefoBatches(
-                  balances.map((b) => ({
-                    batchId: b.batchId,
-                    batchNumber: b.batch.batchNumber,
-                    availableQty: b.quantity,
-                    expiryDate: b.batch.expiryDate,
-                    createdAt: b.batch.createdAt,
-                  })),
-                  pItem.quantity,
-                  business.allowNegativeStock,
-                );
+          let allocations;
+          try {
+            allocations =
+              exactBatch && (exactBatch.quantity >= pItem.quantity || business.allowNegativeStock)
+                ? [
+                    {
+                      batchId: exactBatch.batchId,
+                      batchNumber: exactBatch.batch.batchNumber,
+                      quantity: pItem.quantity,
+                    },
+                  ]
+                : allocateFefoBatches(
+                    balances.map((b) => ({
+                      batchId: b.batchId,
+                      batchNumber: b.batch.batchNumber,
+                      availableQty: b.quantity,
+                      expiryDate: b.batch.expiryDate,
+                      createdAt: b.batch.createdAt,
+                    })),
+                    pItem.quantity,
+                    business.allowNegativeStock,
+                  );
+          } catch (err) {
+            throw new BadRequestException(
+              err instanceof Error ? err.message : 'Insufficient stock to return this purchase item',
+            );
+          }
 
           for (const alloc of allocations) {
             await tx.inventoryBalance.update({
