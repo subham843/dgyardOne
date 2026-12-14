@@ -59,11 +59,17 @@ export function QuickDealerModal({
 }: {
   initial: QuickDealerInitial;
   onClose: () => void;
-  onSaved: (dealer: { id: string; shopName: string }) => void;
+  onSaved: (dealer: {
+    id: string;
+    shopName: string;
+    name: string;
+    mobile: string;
+    gstin: string | null;
+  }) => void;
 }) {
   const isEdit = Boolean(initial.id);
   const [shopName, setShopName] = useState(initial.shopName ?? '');
-  const [name, setName] = useState(initial.name ?? initial.shopName ?? '');
+  const [name, setName] = useState(initial.name ?? '');
   const [mobile, setMobile] = useState(initial.mobile ?? '');
   const [gstin, setGstin] = useState(initial.gstin ?? '');
   const [city, setCity] = useState('');
@@ -79,21 +85,33 @@ export function QuickDealerModal({
     setError(null);
     try {
       const saved = isEdit
-        ? await apiFetch<{ id: string; shopName: string }>(`/dealers/${initial.id}`, {
+        ? await apiFetch<{
+            id: string;
+            shopName: string;
+            name: string;
+            mobile: string;
+            gstin: string | null;
+          }>(`/dealers/${initial.id}`, {
             method: 'PATCH',
             body: JSON.stringify({
               shopName,
-              name,
-              mobile,
+              name: name.trim() || shopName.trim(),
+              mobile: mobile.trim() || undefined,
               gstin: gstin || null,
             }),
           })
-        : await apiFetch<{ id: string; shopName: string }>('/dealers', {
+        : await apiFetch<{
+            id: string;
+            shopName: string;
+            name: string;
+            mobile: string;
+            gstin: string | null;
+          }>('/dealers', {
             method: 'POST',
             body: JSON.stringify({
               shopName,
-              name: name || shopName,
-              mobile,
+              name: name.trim() || undefined,
+              mobile: mobile.trim() || undefined,
               gstin: gstin || undefined,
               city: city || undefined,
               openingBalance: Number(openingBalance) || 0,
@@ -117,7 +135,7 @@ export function QuickDealerModal({
       )}
       <form onSubmit={handleSubmit} onKeyDown={handleTallyEnter} className="space-y-3 text-xs">
         <div>
-          <label className="block font-medium text-slate-700">Shop Name *</label>
+          <label className="block font-medium text-slate-700">Customer / Company Name *</label>
           <input
             autoFocus
             required
@@ -129,9 +147,8 @@ export function QuickDealerModal({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block font-medium text-slate-700">Owner / Contact Name *</label>
+            <label className="block font-medium text-slate-700">Contact Person (optional)</label>
             <input
-              required
               data-tally-field="true"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -139,9 +156,9 @@ export function QuickDealerModal({
             />
           </div>
           <div>
-            <label className="block font-medium text-slate-700">Mobile (10+ digits) *</label>
+            <label className="block font-medium text-slate-700">Contact Mobile (optional)</label>
             <input
-              required
+              type="tel"
               data-tally-field="true"
               value={mobile}
               onChange={(e) => setMobile(e.target.value)}
@@ -149,6 +166,11 @@ export function QuickDealerModal({
             />
           </div>
         </div>
+        {!isEdit && (
+          <p className="text-[11px] text-slate-500">
+            For companies, enter the legal customer name here. Add the changing buyer/contact on each quotation.
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block font-medium text-slate-700">GSTIN</label>
@@ -364,6 +386,7 @@ export function QuickProductModal({
     id: string;
     name: string;
     sku: string;
+    hsnCode: string | null;
     purchasePrice: number;
     dealerPrice: number;
     sellingPrice: number;
@@ -483,6 +506,7 @@ export function QuickProductModal({
         id: saved.id,
         name: saved.name,
         sku: saved.sku,
+        hsnCode: hsnCode || null,
         purchasePrice: Number(purchasePrice) || 0,
         dealerPrice: Number(dealerPrice) || 0,
         sellingPrice: Number(sellingPrice) || 0,

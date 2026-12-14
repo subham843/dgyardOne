@@ -65,6 +65,19 @@ export interface CreateCloudCompanyInput {
   industryType?: string;
 }
 
+function isSessionUser(value: unknown): value is SessionUser {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<SessionUser>;
+  return (
+    typeof candidate.memberId === 'string' &&
+    typeof candidate.fullName === 'string' &&
+    typeof candidate.roleName === 'string' &&
+    Array.isArray(candidate.permissions) &&
+    typeof candidate.business?.id === 'string' &&
+    typeof candidate.business.name === 'string'
+  );
+}
+
 interface AuthContextValue {
   user: SessionUser | null;
   loading: boolean;
@@ -105,6 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       !accessToken ||
       accessToken === OFFLINE_SESSION_TOKEN ||
       !cached ||
+      !cached.business?.id ||
       cached.business.id.startsWith('offline-') ||
       (typeof navigator !== 'undefined' && !navigator.onLine)
     ) {
@@ -122,23 +136,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     async function bootstrap() {
-      await Promise.all([hydrateLocalDatabase(), initOfflineSyncState()]);
-      if (!active) return;
+      try {
+        await Promise.all([hydrateLocalDatabase(), initOfflineSyncState()]);
+        if (!active) return;
 
-      const cached = getStoredUser<SessionUser>();
-      const { accessToken } = getStoredTokens();
-      if (cached && accessToken) {
-        setUser(cached);
-        if (
-          accessToken !== OFFLINE_SESSION_TOKEN &&
-          typeof navigator !== 'undefined' &&
-          navigator.onLine
-        ) {
-          void pullWebLocalSnapshot(false).catch(() => {});
-          void refreshCompanies();
+        const cached = getStoredUser<SessionUser>();
+        const { accessToken } = getStoredTokens();
+        if (isSessionUser(cached) && accessToken) {
+          setUser(cached);
+          if (
+            accessToken !== OFFLINE_SESSION_TOKEN &&
+            typeof navigator !== 'undefined' &&
+            navigator.onLine
+          ) {
+            void pullWebLocalSnapshot(false).catch(() => {});
+            void refreshCompanies();
+          }
+        } else {
+          clearStoredSession();
+          setUser(null);
         }
+      } catch {
+        if (active) {
+          clearStoredSession();
+          setUser(null);
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-      setLoading(false);
     }
     void bootstrap();
     return () => {
@@ -168,6 +193,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   : 'Web',
           }),
         });
+        if (!isSessionUser(data.user)) {
+          throw new Error('Sign-in response did not contain a valid user session.');
+        }
         setStoredSession(data.accessToken, data.refreshToken, data.user);
         await saveOfflineLoginCredentials(cleanIdentifier, password, data.user);
         setUser(data.user);
@@ -185,8 +213,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             cleanIdentifier,
             password,
           );
-          const isPureLocalWorkspace = Boolean(offlineUser?.business?.id?.startsWith('offline-'));
-          if (offlineUser && (allowOfflineFallback || isPureLocalWorkspace)) {
+          const isPureLocalWorkspace = Boolean(
+            isSessionUser(offlineUser) && offlineUser.business.id.startsWith('offline-'),
+          );
+          if (isSessionUser(offlineUser) && (allowOfflineFallback || isPureLocalWorkspace)) {
             setStoredSession(OFFLINE_SESSION_TOKEN, OFFLINE_SESSION_TOKEN, offlineUser);
             await hydrateLocalDatabase();
             setUser(offlineUser);
@@ -207,6 +237,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const applyCloudCompanySession = useCallback(
     async (data: { accessToken: string; refreshToken: string; user: SessionUser }) => {
+      if (!isSessionUser(data.user)) {
+        throw new Error('Company switch response did not contain a valid user session.');
+      }
       setStoredSession(data.accessToken, data.refreshToken, data.user);
       await resetLocalBrowserCacheAndRehydrate();
       setUser(data.user);
@@ -265,6 +298,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const activateOfflineSession = useCallback(
     async (offlineUser: SessionUser, redirectTo = '/dashboard') => {
+      if (!isSessionUser(offlineUser)) {
+        throw new Error('Offline session did not contain a valid user.');
+      }
       setStoredSession(OFFLINE_SESSION_TOKEN, OFFLINE_SESSION_TOKEN, offlineUser);
       await resetLocalBrowserCacheAndRehydrate();
       setCompanies([]);
@@ -289,7 +325,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearStoredSession();
     setCompanies([]);
     setUser(null);
-    router.replace(redirectTo);
+    if (typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop) {
+      router.replace(redirectTo);
+    } else if (typeof window !== 'undefined') {
+      window.location.replace(redirectTo);
+    } else {
+      router.replace(redirectTo);
+    }
   }, [router]);
 
   const updateSessionSubscription = useCallback((subscription: SubscriptionHealth) => {

@@ -14,6 +14,8 @@ const createQuotationSchema = z.object({
   branchId: z.string().uuid().optional(),
   quotationDate: z.string().optional(),
   validUntil: z.string().optional(),
+  contactName: z.string().trim().max(150).optional(),
+  contactMobile: z.string().regex(/^[0-9]{10,15}$/, 'Enter a valid 10-15 digit contact number').optional(),
   termsAndNotes: z.string().max(600).optional(),
   currencyCode: z.string().min(3).max(6).optional(),
   exchangeRate: z.coerce.number().positive().max(10000).optional(),

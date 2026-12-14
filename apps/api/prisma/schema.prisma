@@ -1993,6 +1993,8 @@ model Quotation {
   quotationNumber  String    @map("quotation_number")
   quotationDate    DateTime  @default(now()) @map("quotation_date")
   validUntil       DateTime? @map("valid_until")
+  contactName      String?   @map("contact_name")
+  contactMobile    String?   @map("contact_mobile")
   status           String    @default("SENT")
   subtotal         Decimal   @default(0) @db.Decimal(14, 2)
   discountAmount   Decimal   @default(0) @map("discount_amount") @db.Decimal(14, 2)

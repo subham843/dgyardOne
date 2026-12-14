@@ -243,6 +243,7 @@ export default function DashboardPage() {
   }
 
   const loadSummary = useCallback(async () => {
+    if (!user) return;
     if (preset === 'custom' && (!from || !to)) return;
     setError(null);
     const params = new URLSearchParams({ preset });
@@ -268,7 +269,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [preset, from, to]);
+  }, [preset, from, to, user]);
 
   useEffect(() => {
     void loadSummary();

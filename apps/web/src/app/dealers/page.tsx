@@ -274,9 +274,9 @@ export default function DealersPage() {
         await apiFetch(`/dealers/${editingDealerId}`, {
           method: 'PATCH',
           body: JSON.stringify({
-            name,
+            name: name.trim() || shopName.trim(),
             shopName,
-            mobile,
+            mobile: mobile.trim() || undefined,
             alternateMobile: altMobile.trim() || null,
             gstin: gstin.trim() || null,
             category: category || null,
@@ -297,9 +297,9 @@ export default function DealersPage() {
         await apiFetch('/dealers', {
           method: 'POST',
           body: JSON.stringify({
-            name,
+            name: name.trim() || undefined,
             shopName,
-            mobile,
+            mobile: mobile.trim() || undefined,
             alternateMobile: altMobile || undefined,
             gstin: gstin || undefined,
             category: category || undefined,
@@ -514,7 +514,7 @@ export default function DealersPage() {
             )}
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700">Shop Name *</label>
+            <label className="block text-xs font-medium text-slate-700">Customer / Company Name *</label>
             <input
               required
               value={shopName}
@@ -523,18 +523,17 @@ export default function DealersPage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700">Dealer / Owner Name *</label>
+            <label className="block text-xs font-medium text-slate-700">Contact Person (optional)</label>
             <input
-              required
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700">Mobile *</label>
+            <label className="block text-xs font-medium text-slate-700">Contact Mobile (optional)</label>
             <input
-              required
+              type="tel"
               value={mobile}
               onChange={(e) => setMobile(e.target.value)}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
@@ -1078,9 +1077,9 @@ export default function DealersPage() {
         endpoint="/dealers/bulk-import"
         sampleFilename="dgyard-customers-template.csv"
         columns={[
-          { key: 'name', label: 'Contact Name', required: true, sample: 'Ramesh Sharma' },
+          { key: 'name', label: 'Contact Name', sample: 'Ramesh Sharma' },
           { key: 'shopName', label: 'Shop / Firm Name', required: true, sample: 'Sharma Medical Store' },
-          { key: 'mobile', label: 'Mobile', required: true, sample: '9876543210' },
+          { key: 'mobile', label: 'Mobile', sample: '9876543210' },
           { key: 'gstin', label: 'GSTIN', sample: '27AAAAA0000A1Z5' },
           { key: 'category', label: 'Category', sample: 'Retailer' },
           { key: 'creditLimit', label: 'Credit Limit', type: 'number', sample: '50000' },

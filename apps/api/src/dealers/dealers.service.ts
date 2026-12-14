@@ -298,9 +298,9 @@ export class DealersService {
   async createDealer(
     user: AuthenticatedUser,
     input: {
-      name: string;
+      name?: string;
       shopName: string;
-      mobile: string;
+      mobile?: string;
       alternateMobile?: string;
       gstin?: string;
       category?: string;
@@ -341,9 +341,9 @@ export class DealersService {
       const created = await tx.dealer.create({
         data: {
           businessId: user.businessId,
-          name: input.name.trim(),
+          name: input.name?.trim() || input.shopName.trim(),
           shopName: input.shopName.trim(),
-          mobile: input.mobile.trim(),
+          mobile: input.mobile?.trim() || '',
           alternateMobile: input.alternateMobile?.trim() || null,
           gstin: input.gstin?.trim().toUpperCase() || null,
           category: input.category?.trim() || null,
@@ -398,7 +398,7 @@ export class DealersService {
       excludeMemberId: user.memberId,
       eventType: 'DEALER_CREATED',
       title: `New Party Added • ${dealer.shopName}`,
-      body: `${user.fullName || 'Staff'} added ${dealer.shopName} (${dealer.mobile}).`,
+      body: `${user.fullName || 'Staff'} added ${dealer.shopName}${dealer.mobile ? ` (${dealer.mobile})` : ''}.`,
       targetScreen: 'orders',
     });
 
@@ -785,9 +785,9 @@ export class DealersService {
   async bulkImportDealers(
     user: AuthenticatedUser,
     items: Array<{
-      name: string;
+      name?: string;
       shopName: string;
-      mobile: string;
+      mobile?: string;
       alternateMobile?: string;
       gstin?: string;
       category?: string;
@@ -805,12 +805,14 @@ export class DealersService {
 
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i];
-      const mobile = item.mobile.trim();
+      const mobile = item.mobile?.trim() || '';
       try {
-        const dup = await this.prisma.dealer.findFirst({
-          where: { businessId: user.businessId, mobile },
-          select: { id: true },
-        });
+        const dup = mobile
+          ? await this.prisma.dealer.findFirst({
+              where: { businessId: user.businessId, mobile },
+              select: { id: true },
+            })
+          : null;
         if (dup) {
           skippedCount += 1;
           errors.push({ row: i + 1, mobile, reason: 'Dealer with this mobile already exists' });

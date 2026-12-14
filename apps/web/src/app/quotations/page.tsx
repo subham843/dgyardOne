@@ -6,6 +6,12 @@ import { PERMISSIONS, SUPPORTED_CURRENCIES, calculateLineTotals } from '@dgyard/
 import { ErpShell } from '@/components/erp-shell';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { VoucherPrintView } from '@/components/voucher-print-view';
+import {
+  QuickDealerModal,
+  QuickProductModal,
+  type QuickDealerInitial,
+  type QuickProductInitial,
+} from '@/components/quick-master-modals';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { emailVoucherPdf, whatsappVoucherPdf } from '@/lib/email-share';
@@ -46,6 +52,8 @@ interface QuotationRow {
   currencyCode?: string;
   exchangeRate?: number;
   termsAndNotes: string | null;
+  contactName?: string | null;
+  contactMobile?: string | null;
   convertedInvoiceId: string | null;
   convertedInvId?: string | null;
   dealer: Dealer;
@@ -86,6 +94,8 @@ export default function QuotationsPage() {
   const { user } = useAuth();
   const { prefs } = useBusinessPreferences();
   const canCreate = user?.permissions.includes(PERMISSIONS.SALES_CREATE) ?? false;
+  const canManageDealers = user?.permissions.includes(PERMISSIONS.DEALERS_MANAGE) ?? false;
+  const canManageProducts = user?.permissions.includes(PERMISSIONS.PRODUCTS_MANAGE) ?? false;
 
   const [tab, setTab] = useState<'list' | 'create'>('list');
   const [quotations, setQuotations] = useState<QuotationRow[]>([]);
@@ -97,8 +107,15 @@ export default function QuotationsPage() {
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [dealerModal, setDealerModal] = useState<QuickDealerInitial | null>(null);
+  const [productModal, setProductModal] = useState<{
+    rowIdx: number;
+    initial: QuickProductInitial;
+  } | null>(null);
 
   const [dealerId, setDealerId] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [contactMobile, setContactMobile] = useState('');
   const [quotationDate, setQuotationDate] = useState(todayStr());
   const [validUntil, setValidUntil] = useState('');
   const [currencyCode, setCurrencyCode] = useState('INR');
@@ -138,7 +155,12 @@ export default function QuotationsPage() {
       dealers.map((d) => ({
         value: d.id,
         label: d.shopName || d.name,
-        sublabel: `${d.name} • ${d.mobile}`,
+        sublabel: [
+          d.name !== d.shopName ? d.name : null,
+          d.mobile || null,
+        ]
+          .filter(Boolean)
+          .join(' • ') || undefined,
       })),
     [dealers],
   );
@@ -191,6 +213,8 @@ export default function QuotationsPage() {
         method: 'POST',
         body: JSON.stringify({
           dealerId,
+          contactName: contactName.trim() || undefined,
+          contactMobile: contactMobile.trim() || undefined,
           quotationDate,
           validUntil: validUntil || undefined,
           currencyCode,
@@ -207,6 +231,8 @@ export default function QuotationsPage() {
       });
       setSuccess(`Quotation ${created.quotationNumber} created.`);
       setLines([{ productId: '', quantity: 1, unitPrice: '0', discountPercent: '0', variantLabel: '' }]);
+      setContactName('');
+      setContactMobile('');
       setTab('list');
       await loadAll();
     } catch (err) {
@@ -278,6 +304,13 @@ export default function QuotationsPage() {
         validUntil: q.validUntil,
         partyLabel: 'Prepared For',
         partyName: q.dealer.shopName || q.dealer.name,
+        partySublabel: [
+          q.contactName ? `Attn: ${q.contactName}` : null,
+          q.contactMobile || q.dealer.mobile || null,
+          !q.contactName && q.dealer.name !== q.dealer.shopName ? q.dealer.name : null,
+        ]
+          .filter(Boolean)
+          .join(' • ') || undefined,
         partyGstin: q.dealer.gstin,
         items: q.items.map((it) => ({
           name: it.product.name,
@@ -293,7 +326,7 @@ export default function QuotationsPage() {
         totalAmount: q.totalAmount,
         notesText: q.termsAndNotes,
       },
-      q.dealer.mobile,
+      q.contactMobile || q.dealer.mobile,
       { ...prefs, name: prefs.name || user?.business.name || 'Authorized Company' },
     );
   }
@@ -409,8 +442,16 @@ export default function QuotationsPage() {
             ],
             partyLabel: 'Prepared For',
             partyName: printQuote.dealer.shopName || printQuote.dealer.name,
-            partyPhone: printQuote.dealer.mobile,
-            partySublabel: `${printQuote.dealer.name} • ${printQuote.dealer.mobile}`,
+            partyPhone: printQuote.contactMobile || printQuote.dealer.mobile || undefined,
+            partySublabel: [
+              printQuote.contactName ? `Attn: ${printQuote.contactName}` : null,
+              printQuote.contactMobile || printQuote.dealer.mobile || null,
+              !printQuote.contactName && printQuote.dealer.name !== printQuote.dealer.shopName
+                ? printQuote.dealer.name
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' • ') || undefined,
             partyGstin: printQuote.dealer.gstin,
             items: printQuote.items.map((it) => ({
               id: it.id,
@@ -454,6 +495,38 @@ export default function QuotationsPage() {
                 value={dealerId}
                 onChange={setDealerId}
                 placeholder="Select party..."
+                createLabel="New Customer"
+                onQuickCreate={
+                  canManageDealers
+                    ? (query) => setDealerModal({ shopName: query })
+                    : undefined
+                }
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Company/GST details stay with this customer; buyer contact can change for each quotation.
+              </p>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Attention / Buyer (optional)
+              </label>
+              <input
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="Contact person for this quotation"
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Buyer Contact No. (optional)
+              </label>
+              <input
+                type="tel"
+                value={contactMobile}
+                onChange={(e) => setContactMobile(e.target.value)}
+                placeholder="Order-specific contact number"
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
               />
             </div>
             <div>
@@ -567,6 +640,12 @@ export default function QuotationsPage() {
                             setLines(copy);
                           }}
                           placeholder="Choose product..."
+                          createLabel="New Product"
+                          onQuickCreate={
+                            canManageProducts
+                              ? (query) => setProductModal({ rowIdx: idx, initial: { name: query } })
+                              : undefined
+                          }
                         />
                       </td>
                       {prefs.enableVariantMatrix && (
@@ -720,7 +799,12 @@ export default function QuotationsPage() {
                     <div className="font-medium text-slate-900">
                       {q.dealer.shopName || q.dealer.name}
                     </div>
-                    <div className="text-xs text-slate-500">{q.dealer.mobile}</div>
+                    <div className="text-xs text-slate-500">
+                      {q.contactName ? `Attn: ${q.contactName}` : q.dealer.name !== q.dealer.shopName ? q.dealer.name : ''}
+                      {(q.contactMobile || q.dealer.mobile) && (
+                        <> • {q.contactMobile || q.dealer.mobile}</>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600">
                     <div>{new Date(q.quotationDate).toLocaleDateString('en-IN')}</div>
@@ -773,6 +857,15 @@ export default function QuotationsPage() {
                             validUntil: q.validUntil,
                             partyLabel: 'Prepared For',
                             partyName: q.dealer.shopName || q.dealer.name,
+                            partySublabel: [
+                              q.contactName ? `Attn: ${q.contactName}` : null,
+                              q.contactMobile || q.dealer.mobile || null,
+                              !q.contactName && q.dealer.name !== q.dealer.shopName
+                                ? q.dealer.name
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' • ') || undefined,
                             partyGstin: q.dealer.gstin,
                             items: q.items.map((it) => ({
                               name: it.product.name,
@@ -837,6 +930,70 @@ export default function QuotationsPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {dealerModal && (
+        <QuickDealerModal
+          initial={dealerModal}
+          onClose={() => setDealerModal(null)}
+          onSaved={(dealer) => {
+            const savedDealer: Dealer = {
+              id: dealer.id,
+              name: dealer.name,
+              shopName: dealer.shopName,
+              mobile: dealer.mobile,
+              gstin: dealer.gstin,
+            };
+            setDealers((current) => [
+              savedDealer,
+              ...current.filter((item) => item.id !== savedDealer.id),
+            ]);
+            setDealerId(savedDealer.id);
+            setDealerModal(null);
+          }}
+        />
+      )}
+      {productModal && (
+        <QuickProductModal
+          initial={productModal.initial}
+          onClose={() => setProductModal(null)}
+          onSaved={(saved) => {
+            const rowIdx = productModal.rowIdx;
+            const product: Product = {
+              id: saved.id,
+              name: saved.name,
+              sku: saved.sku,
+              hsnCode: saved.hsnCode,
+              dealerPrice: saved.dealerPrice,
+              sellingPrice: saved.sellingPrice,
+              taxPercent: saved.taxPercent,
+            };
+            const unitPrice = product.dealerPrice > 0 ? product.dealerPrice : product.sellingPrice;
+            setProducts((current) => [
+              product,
+              ...current.filter((item) => item.id !== product.id),
+            ]);
+            setLines((current) => {
+              const next = [...current];
+              if (!next[rowIdx]) return current;
+              next[rowIdx] = {
+                ...next[rowIdx],
+                productId: product.id,
+                unitPrice: String(unitPrice),
+              };
+              if (rowIdx === next.length - 1) {
+                next.push({
+                  productId: '',
+                  quantity: 1,
+                  unitPrice: '0',
+                  discountPercent: '0',
+                  variantLabel: '',
+                });
+              }
+              return next;
+            });
+            setProductModal(null);
+          }}
+        />
       )}
     </ErpShell>
   );

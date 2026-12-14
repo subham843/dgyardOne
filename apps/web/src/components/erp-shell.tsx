@@ -487,7 +487,7 @@ export function ErpShell({
     return () => {
       cancelled = true;
     };
-  }, [user?.business.id, updateSessionSubscription]);
+  }, [user?.business?.id, updateSessionSubscription]);
 
   useEffect(() => {
     if (!user) return;
@@ -548,6 +548,15 @@ export function ErpShell({
     }
   }, [loading, user, pathname, mobileOpen]);
 
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem('dgyard_sidebar_collapsed_v1');
+      if (saved) setCollapsedGroups(JSON.parse(saved));
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
+
   if (loading || !user) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
@@ -575,15 +584,6 @@ export function ErpShell({
     }
     return true;
   });
-
-  useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem('dgyard_sidebar_collapsed_v1');
-      if (saved) setCollapsedGroups(JSON.parse(saved));
-    } catch {
-      // ignore storage failures
-    }
-  }, []);
 
   const toggleGroup = (key: string) => {
     setCollapsedGroups((prev) => {

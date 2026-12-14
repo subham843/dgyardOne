@@ -70,6 +70,8 @@ export class QuotationsService {
       branchId?: string;
       quotationDate?: string;
       validUntil?: string;
+      contactName?: string;
+      contactMobile?: string;
       termsAndNotes?: string;
       currencyCode?: string;
       exchangeRate?: number;
@@ -154,6 +156,8 @@ export class QuotationsService {
           quotationNumber,
           quotationDate: input.quotationDate ? new Date(input.quotationDate) : new Date(),
           validUntil: input.validUntil ? new Date(input.validUntil) : null,
+          contactName: input.contactName?.trim() || null,
+          contactMobile: input.contactMobile?.trim() || null,
           status: 'SENT',
           subtotal: Number(subtotal.toFixed(2)),
           discountAmount: Number(discountAmount.toFixed(2)),

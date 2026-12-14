@@ -20,9 +20,9 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { DealersService } from './dealers.service';
 
 const createDealerSchema = z.object({
-  name: z.string().min(2).max(150),
+  name: z.string().min(2).max(150).optional(),
   shopName: z.string().min(2).max(160),
-  mobile: z.string().regex(/^[0-9]{10,15}$/, 'Valid 10-15 digit mobile required'),
+  mobile: z.string().regex(/^[0-9]{10,15}$/, 'Valid 10-15 digit mobile required').optional(),
   alternateMobile: z.string().max(15).optional(),
   gstin: z.string().max(20).optional(),
   category: z.string().max(60).optional(),
