@@ -6,11 +6,14 @@ import {
 } from '@nestjs/common';
 import { PaymentMode, type Prisma } from '@prisma/client';
 import {
+  applyBillDiscount,
   buildSkuSuggestion,
   calculateLineTotals,
+  isInterStateSupply,
   matchProductCandidate,
   matchSupplierCandidate,
   normalizeScannerDate,
+  splitGstAmount,
 } from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import { DocumentScannerService } from '../common/services/document-scanner.service';
@@ -333,6 +336,19 @@ export class PurchasesService {
       this.prisma.supplier.findFirst({ where: { id: input.supplierId, businessId } }),
     ]);
     if (!supplier) throw new NotFoundException('Supplier not found');
+    const serviceProducts = await this.prisma.product.findMany({
+      where: {
+        businessId,
+        id: { in: input.items.map((item) => item.productId) },
+        isService: true,
+      },
+      select: { name: true },
+    });
+    if (serviceProducts.length > 0) {
+      throw new BadRequestException(
+        `Service items cannot be received into inventory: ${serviceProducts.map((p) => p.name).join(', ')}`,
+      );
+    }
 
     const normalizedItems = input.items.map((it) => ({
       ...it,
@@ -467,6 +483,9 @@ export class PurchasesService {
         subtotal: Number(b.subtotal),
         discountAmount: Number(b.discountAmount),
         taxAmount: Number(b.taxAmount),
+        cgstAmount: Number(b.cgstAmount),
+        sgstAmount: Number(b.sgstAmount),
+        igstAmount: Number(b.igstAmount),
         totalAmount,
         paidAmount,
         returnedAmount,
@@ -498,6 +517,8 @@ export class PurchasesService {
       purchaseDate: string;
       dueDate?: string;
       isReverseCharge?: boolean;
+      isTaxInclusive?: boolean;
+      billDiscountAmount?: number;
       costCentreId?: string;
       currencyCode?: string;
       exchangeRate?: number;
@@ -521,7 +542,12 @@ export class PurchasesService {
       this.prisma.supplier.findFirst({ where: { id: input.supplierId, businessId } }),
       this.prisma.product.findMany({
         where: { id: { in: [...new Set(input.items.map((i) => i.productId))] }, businessId },
-        select: { id: true, secondaryUnitName: true, unitConversionRate: true },
+        select: {
+          id: true,
+          secondaryUnitName: true,
+          unitConversionRate: true,
+          isService: true,
+        },
       }),
     ]);
     if (!supplier) throw new NotFoundException('Supplier not found');
@@ -564,6 +590,7 @@ export class PurchasesService {
         discountPercent: it.discountPercent ?? 0,
         taxPercent: it.taxPercent ?? 0,
         isGstApplicable: !input.isReverseCharge,
+        isTaxInclusive: input.isTaxInclusive,
       });
       subtotal += calc.grossAmount;
       discountAmount += calc.discountAmount;
@@ -585,6 +612,9 @@ export class PurchasesService {
         resolvedBatch,
         resolvedMfg,
         resolvedExp,
+        isService: convProd?.isService ?? false,
+        totals: calc,
+        effectiveTaxPercent: input.isReverseCharge ? 0 : (it.taxPercent ?? 0),
         billItem: {
           productId: it.productId,
           batchNumber: resolvedBatch,
@@ -600,17 +630,51 @@ export class PurchasesService {
       };
     });
 
-    const billItems = normalizedItems.map((n) => n.billItem);
+    const billDiscountAmount = input.billDiscountAmount ?? 0;
+    let discountedTotals;
+    try {
+      discountedTotals = applyBillDiscount(
+        normalizedItems.map((item) => ({
+          totals: item.totals,
+          taxPercent: item.effectiveTaxPercent,
+        })),
+        billDiscountAmount,
+        Boolean(input.isTaxInclusive),
+      );
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Invalid bill discount');
+    }
+    const billItems = normalizedItems.map((n, index) => ({
+      ...n.billItem,
+      discountAmount: discountedTotals[index].discountAmount,
+      taxAmount: discountedTotals[index].taxAmount,
+      totalAmount: discountedTotals[index].netAmount,
+    }));
+    const stockItemsForReceipt = normalizedItems.map((item, index) => ({
+      ...item,
+      inventoryCost: Number(
+        (discountedTotals[index].taxableAmount / item.quantity).toFixed(2),
+      ),
+    }));
 
     subtotal = Number(subtotal.toFixed(2));
-    discountAmount = Number(discountAmount.toFixed(2));
-    taxAmount = Number(taxAmount.toFixed(2));
-    totalAmount = Number(totalAmount.toFixed(2));
+    discountAmount = Number((discountAmount + billDiscountAmount).toFixed(2));
+    taxAmount = Number(discountedTotals.reduce((sum, line) => sum + line.taxAmount, 0).toFixed(2));
+    totalAmount = Number(discountedTotals.reduce((sum, line) => sum + line.netAmount, 0).toFixed(2));
 
-    const shouldReceiveStock = !input.goodsReceiptId && input.receiveStockNow !== false;
+    const stockItems = stockItemsForReceipt.filter((item) => !item.isService);
+    const shouldReceiveStock =
+      !input.goodsReceiptId && input.receiveStockNow !== false && stockItems.length > 0;
     const godownId = shouldReceiveStock
       ? await this.resolveGodownId(businessId, input.godownId ?? defaultGodownId)
       : null;
+    const interState = isInterStateSupply(
+      business?.gstin,
+      business?.state,
+      supplier.gstin,
+      supplier.state,
+    );
+    const gstSplit = splitGstAmount(taxAmount, interState);
 
     const bill = await this.prisma.$transaction(async (tx) => {
       let linkedGrnId = input.goodsReceiptId ?? null;
@@ -632,13 +696,13 @@ export class PurchasesService {
             receivedDate: purchaseDate,
             remarks: `Auto GRN from Supplier Inv ${input.supplierInvoiceNumber}`,
             items: {
-              create: normalizedItems.map((it) => ({
+              create: stockItems.map((it) => ({
                 productId: it.productId,
                 batchNumber: it.resolvedBatch,
                 manufacturingDate: it.resolvedMfg,
                 expiryDate: it.resolvedExp,
                 receivedQty: it.quantity,
-                unitCost: it.purchaseRate,
+                unitCost: it.inventoryCost,
               })),
             },
           },
@@ -650,13 +714,13 @@ export class PurchasesService {
           godownId,
           referenceType: 'GOODS_RECEIPT',
           referenceId: createdGrn.id,
-          items: normalizedItems.map((it) => ({
+          items: stockItems.map((it) => ({
             productId: it.productId,
             batchNumber: it.resolvedBatch,
             manufacturingDate: it.resolvedMfg,
             expiryDate: it.resolvedExp,
             quantity: it.quantity,
-            unitCost: it.purchaseRate,
+            unitCost: it.inventoryCost,
           })),
         });
       }
@@ -682,6 +746,7 @@ export class PurchasesService {
             ? new Date(input.dueDate)
             : new Date(purchaseDate.getTime() + (business?.defaultDueDays ?? 30) * 86400_000),
           isReverseCharge: Boolean(input.isReverseCharge),
+          isTaxInclusive: Boolean(input.isTaxInclusive),
           rcmTaxAmount: input.isReverseCharge
             ? Number((((subtotal - discountAmount) * 18) / 100).toFixed(2))
             : 0,
@@ -690,6 +755,9 @@ export class PurchasesService {
           subtotal,
           discountAmount,
           taxAmount,
+          cgstAmount: gstSplit.cgstAmount,
+          sgstAmount: gstSplit.sgstAmount,
+          igstAmount: gstSplit.igstAmount,
           totalAmount,
           items: { create: billItems },
         },
@@ -1012,6 +1080,11 @@ export class PurchasesService {
 
         for (const pItem of preparedItems) {
           if (!pItem.deductStock) continue;
+          const returnedProduct = await tx.product.findFirst({
+            where: { id: pItem.productId, businessId },
+            select: { isService: true },
+          });
+          if (returnedProduct?.isService) continue;
 
           const balances = await tx.inventoryBalance.findMany({
             where: {

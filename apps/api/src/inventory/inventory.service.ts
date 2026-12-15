@@ -46,6 +46,7 @@ export class InventoryService {
         businessId,
         godownId: filters?.godownId || undefined,
         quantity: { not: 0 },
+        product: { isService: false },
         ...(q
           ? {
               OR: [
@@ -130,7 +131,7 @@ export class InventoryService {
   async getStockSummary(businessId: string, godownId?: string) {
     const [products, balances, movements] = await Promise.all([
       this.prisma.product.findMany({
-        where: { businessId, isActive: true },
+        where: { businessId, isActive: true, isService: false },
         include: {
           brand: { select: { name: true } },
           unit: { select: { shortCode: true } },
@@ -138,12 +139,20 @@ export class InventoryService {
         orderBy: { name: 'asc' },
       }),
       this.prisma.inventoryBalance.findMany({
-        where: { businessId, godownId: godownId || undefined },
+        where: {
+          businessId,
+          godownId: godownId || undefined,
+          product: { isService: false },
+        },
         include: { batch: { select: { purchaseCost: true } } },
       }),
       this.prisma.stockMovement.groupBy({
         by: ['productId', 'movementType'],
-        where: { businessId, godownId: godownId || undefined },
+        where: {
+          businessId,
+          godownId: godownId || undefined,
+          product: { isService: false },
+        },
         _sum: { quantityDelta: true },
       }),
     ]);
@@ -289,6 +298,7 @@ export class InventoryService {
         businessId,
         godownId: filters?.godownId || undefined,
         productId: filters?.productId || undefined,
+        product: { isService: false },
       },
       include: {
         godown: { select: { name: true, code: true } },
@@ -323,6 +333,9 @@ export class InventoryService {
 
     if (!godown) throw new NotFoundException('Godown not found');
     if (!product) throw new NotFoundException('Product not found');
+    if (product.isService) {
+      throw new BadRequestException('Service items do not have inventory to adjust');
+    }
 
     const isInbound = input.movementType === 'ADJUSTMENT_IN';
     const batchNumber =
@@ -463,17 +476,24 @@ export class InventoryService {
       throw new BadRequestException('Source and destination godowns must be different');
     }
 
-    const [business, fromGodown, toGodown, batch] = await Promise.all([
+    const [business, fromGodown, toGodown, batch, product] = await Promise.all([
       this.prisma.business.findUnique({ where: { id: businessId } }),
       this.prisma.godown.findFirst({ where: { id: input.fromGodownId, businessId } }),
       this.prisma.godown.findFirst({ where: { id: input.toGodownId, businessId } }),
       this.prisma.productBatch.findFirst({
         where: { id: input.batchId, businessId, productId: input.productId },
       }),
+      this.prisma.product.findFirst({
+        where: { id: input.productId, businessId },
+        select: { id: true, isService: true },
+      }),
     ]);
 
     if (!fromGodown || !toGodown) throw new NotFoundException('Godown not found');
     if (!batch) throw new NotFoundException('Batch not found for product');
+    if (product?.isService) {
+      throw new BadRequestException('Service items cannot be transferred between godowns');
+    }
 
     const transfer = await this.prisma.$transaction(async (tx) => {
       const sourceBal = await tx.inventoryBalance.findUnique({

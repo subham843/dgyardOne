@@ -82,7 +82,13 @@ export interface PrintableInvoiceItem {
   totalAmount: number;
   serialNumbers?: string | null;
   variantLabel?: string | null;
-  product: { name: string; sku: string; hsnCode: string | null };
+  product: {
+    name: string;
+    sku: string;
+    hsnCode: string | null;
+    sacCode?: string | null;
+    isService?: boolean;
+  };
 }
 
 export interface PrintableInvoice {
@@ -91,6 +97,7 @@ export interface PrintableInvoice {
   invoiceDate: string;
   dueDate?: string | null;
   isGstInvoice: boolean;
+  isTaxInclusive?: boolean;
   currencyCode?: string;
   exchangeRate?: number;
   foreignTotalAmount?: number;
@@ -105,6 +112,9 @@ export interface PrintableInvoice {
   subtotal: number;
   discountAmount: number;
   taxAmount: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
   tdsAmount?: number;
   tcsAmount?: number;
   totalAmount: number;

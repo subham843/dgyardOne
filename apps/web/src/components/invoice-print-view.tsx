@@ -16,7 +16,7 @@ import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UpiQrBadge } from '@/components/upi-qr';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
 import { emailInvoicePdf, whatsappInvoicePdf } from '@/lib/email-share';
-import { generateInvoicePdf } from '@/lib/pdf-generator';
+import { isInterStateSupply } from '@dgyard/shared';
 import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
@@ -161,8 +161,21 @@ export function InvoicePrintView({
   const totalQty = invoice.items.reduce((sum, it) => sum + it.quantity, 0);
   const totalFree = invoice.items.reduce((sum, it) => sum + (it.freeQuantity || 0), 0);
   const hasAnyFree = setup.showFreeQty && totalFree > 0;
-  const cgst = invoice.taxAmount / 2;
-  const sgst = invoice.taxAmount / 2;
+  const taxableSubtotal = invoice.items.reduce(
+    (sum, item) => sum + item.totalAmount - item.taxAmount,
+    0,
+  );
+  const interStateSupply =
+    (invoice.igstAmount ?? 0) > 0 ||
+    isInterStateSupply(
+      business.gstin,
+      business.state,
+      invoice.dealer.gstin,
+      dealerAddressObj?.state,
+    );
+  const cgst = invoice.cgstAmount ?? (interStateSupply ? 0 : invoice.taxAmount / 2);
+  const sgst = invoice.sgstAmount ?? (interStateSupply ? 0 : invoice.taxAmount - cgst);
+  const igst = invoice.igstAmount ?? (interStateSupply ? invoice.taxAmount : 0);
 
   async function handleCopyShareText() {
     const text = formatInvoiceShareMessage(invoice, business);
@@ -184,23 +197,6 @@ export function InvoicePrintView({
   }
 
   async function handleNativeShare() {
-    const pdf = generateInvoicePdf(invoice, business);
-    if (
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      typeof navigator.canShare === 'function' &&
-      navigator.canShare({ files: [pdf.file] })
-    ) {
-      try {
-        await navigator.share({
-          files: [pdf.file],
-          title: `${business.name} - Invoice ${invoice.invoiceNumber}`,
-        });
-        return;
-      } catch {
-        // Fallback below
-      }
-    }
     await whatsappInvoicePdf(invoice, business);
   }
 
@@ -492,7 +488,7 @@ export function InvoicePrintView({
                   checked={setup.showGstSplit}
                   onChange={(e) => setSetup((s) => ({ ...s, showGstSplit: e.target.checked }))}
                 />
-                <span>CGST/SGST</span>
+                <span>GST Split</span>
               </label>
               <label className="flex items-center gap-1.5">
                 <input
@@ -602,10 +598,23 @@ export function InvoicePrintView({
                 </div>
               )}
               {(invoice.isGstInvoice || invoice.taxAmount > 0) && (
-                <div className="flex justify-between">
-                  <span>GST Tax</span>
-                  <span>₹{invoice.taxAmount.toFixed(2)}</span>
-                </div>
+                interStateSupply ? (
+                  <div className="flex justify-between">
+                    <span>IGST</span>
+                    <span>₹{igst.toFixed(2)}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between">
+                      <span>CGST</span>
+                      <span>₹{cgst.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>SGST</span>
+                      <span>₹{sgst.toFixed(2)}</span>
+                    </div>
+                  </>
+                )
               )}
               <div className="mt-1 flex justify-between border-t border-slate-300 pt-1 text-xs font-bold">
                 <span>NET PAYABLE</span>
@@ -841,7 +850,7 @@ export function InvoicePrintView({
                     </td>
                     {setup.showHsn && (
                       <td className="border-b border-r border-slate-200 px-2 py-2 text-center text-slate-600">
-                        {it.product.hsnCode || '-'}
+                        {it.product.isService ? it.product.sacCode || '-' : it.product.hsnCode || '-'}
                       </td>
                     )}
                     <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
@@ -893,7 +902,7 @@ export function InvoicePrintView({
               <div className="space-y-1.5 bg-slate-50/60 p-4 text-xs sm:col-span-5">
                 <div className="flex justify-between">
                   <span className="text-slate-600">Taxable Subtotal</span>
-                  <span className="font-medium tabular-nums">₹{invoice.subtotal.toFixed(2)}</span>
+                  <span className="font-medium tabular-nums">₹{taxableSubtotal.toFixed(2)}</span>
                 </div>
                 {invoice.discountAmount > 0 && (
                   <div className="flex justify-between text-rose-700">
@@ -904,14 +913,23 @@ export function InvoicePrintView({
                 {(invoice.isGstInvoice || invoice.taxAmount > 0) &&
                   (setup.showGstSplit && invoice.isGstInvoice ? (
                     <>
-                      <div className="flex justify-between text-slate-600">
-                        <span>CGST (50%)</span>
-                        <span className="tabular-nums">₹{cgst.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between text-slate-600">
-                        <span>SGST (50%)</span>
-                        <span className="tabular-nums">₹{sgst.toFixed(2)}</span>
-                      </div>
+                      {interStateSupply ? (
+                        <div className="flex justify-between text-slate-600">
+                          <span>IGST</span>
+                          <span className="tabular-nums">₹{igst.toFixed(2)}</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex justify-between text-slate-600">
+                            <span>CGST</span>
+                            <span className="tabular-nums">₹{cgst.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between text-slate-600">
+                            <span>SGST</span>
+                            <span className="tabular-nums">₹{sgst.toFixed(2)}</span>
+                          </div>
+                        </>
+                      )}
                     </>
                   ) : (
                     <div className="flex justify-between text-slate-600">

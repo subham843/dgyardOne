@@ -1,7 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { PAYMENT_MODES, calculateLineTotals, type PaymentMode } from '@dgyard/shared';
+import {
+  applyBillDiscount,
+  PAYMENT_MODES,
+  calculateLineTotals,
+  isInterStateSupply,
+  splitGstAmount,
+  type PaymentMode,
+} from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { CameraCaptureModal } from '@/components/camera-capture-modal';
 import {
@@ -60,6 +67,7 @@ interface Supplier {
   name: string;
   mobile: string;
   gstin: string | null;
+  state?: string | null;
   outstanding: number;
 }
 
@@ -68,10 +76,12 @@ interface Product {
   name: string;
   sku: string;
   hsnCode: string | null;
+  sacCode?: string | null;
   purchasePrice: number;
   dealerPrice: number;
   sellingPrice: number;
   taxPercent: number;
+  isService?: boolean;
   secondaryUnitName?: string | null;
   unitConversionRate?: number | null;
 }
@@ -99,7 +109,12 @@ interface PurchaseBill {
   billNumber: string;
   supplierInvoiceNumber: string;
   purchaseDate: string;
+  isTaxInclusive?: boolean;
   totalAmount: number;
+  taxAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
   paidAmount: number;
   returnedAmount?: number;
   returnedByProduct?: Record<string, number>;
@@ -230,6 +245,9 @@ export default function PurchasesPage() {
   const [billInvNo, setBillInvNo] = useState('');
   const [billDate, setBillDate] = useState(todayStr());
   const [billIsRcm, setBillIsRcm] = useState(false);
+  const [billIsTaxInclusive, setBillIsTaxInclusive] = useState(false);
+  const [billDiscountType, setBillDiscountType] = useState<'PERCENT' | 'FLAT'>('PERCENT');
+  const [billDiscountValue, setBillDiscountValue] = useState('');
   const [billCostCentreId, setBillCostCentreId] = useState('');
   const [costCentres, setCostCentres] = useState<Array<{ id: string; code: string; name: string }>>([]);
   const [billLines, setBillLines] = useState<BillRowLine[]>([emptyBillLine()]);
@@ -402,8 +420,8 @@ export default function PurchasesPage() {
       products.map((p) => ({
         value: p.id,
         label: p.name,
-        sublabel: `₹${Number(p.purchasePrice ?? 0).toFixed(0)} • ${p.sku || ''}`,
-        keywords: `${p.sku || ''} ${p.hsnCode ?? ''}`,
+        sublabel: `${p.isService ? 'Service • ' : ''}₹${Number(p.purchasePrice ?? 0).toFixed(0)} • ${p.sku || ''}`,
+        keywords: `${p.sku || ''} ${p.isService ? '' : p.hsnCode ?? ''}`,
       })),
     [products],
   );
@@ -474,26 +492,58 @@ export default function PurchasesPage() {
     });
   }
 
-  const billTotals = billLines.reduce(
-    (acc, line) => {
-      if (!line.productId) return acc;
+  const billLineData = billLines.flatMap((line) => {
+      if (!line.productId) return [];
       const calc = calculateLineTotals({
         quantity: Math.max(0, Number(line.quantity) || 0),
         unitPrice: Math.max(0, Number(line.purchaseRate) || 0),
         discountPercent: Math.min(100, Math.max(0, Number(line.discountPercent) || 0)),
         taxPercent: Math.min(100, Math.max(0, Number(line.taxPercent) || 0)),
-        isGstApplicable: true,
+        isGstApplicable: !billIsRcm,
+        isTaxInclusive: billIsTaxInclusive,
       });
-      return {
-        gross: acc.gross + calc.grossAmount,
-        discount: acc.discount + calc.discountAmount,
-        tax: acc.tax + calc.taxAmount,
-        net: acc.net + calc.netAmount,
-        qty: acc.qty + (Number(line.quantity) || 0),
-      };
-    },
-    { gross: 0, discount: 0, tax: 0, net: 0, qty: 0 },
+      return [{
+        quantity: Number(line.quantity) || 0,
+        totals: calc,
+        taxPercent: billIsRcm ? 0 : (Number(line.taxPercent) || 0),
+      }];
+    });
+  const billDiscountBasis = billLineData.reduce(
+    (sum, line) => sum + (billIsTaxInclusive ? line.totals.netAmount : line.totals.taxableAmount),
+    0,
   );
+  const billDiscountInput = Math.max(0, Number(billDiscountValue) || 0);
+  const billDiscountAmount = Number(
+    Math.min(
+      billDiscountBasis,
+      billDiscountType === 'PERCENT'
+        ? (billDiscountBasis * Math.min(100, billDiscountInput)) / 100
+        : billDiscountInput,
+    ).toFixed(2),
+  );
+  const adjustedBillLines = applyBillDiscount(
+    billLineData.map(({ totals, taxPercent }) => ({ totals, taxPercent })),
+    billDiscountAmount,
+    billIsTaxInclusive,
+  );
+  const billTotals = adjustedBillLines.reduce(
+    (acc, totals, index) => ({
+      gross: acc.gross + totals.grossAmount,
+      discount: acc.discount + totals.discountAmount,
+      taxable: acc.taxable + totals.taxableAmount,
+      tax: acc.tax + totals.taxAmount,
+      net: acc.net + totals.netAmount,
+      qty: acc.qty + billLineData[index].quantity,
+    }),
+    { gross: 0, discount: 0, taxable: 0, tax: 0, net: 0, qty: 0 },
+  );
+  const purchaseInterState = isInterStateSupply(
+    prefs.gstin,
+    prefs.state,
+    suppliers.find((supplier) => supplier.id === billSupplierId)?.gstin,
+    suppliers.find((supplier) => supplier.id === billSupplierId)?.state,
+  );
+  const purchaseGstSplit = splitGstAmount(billTotals.tax, purchaseInterState);
 
   const submitPurchaseVoucher = useCallback(async () => {
     setError(null);
@@ -514,6 +564,8 @@ export default function PurchasesPage() {
           supplierInvoiceNumber: billInvNo.trim(),
           purchaseDate: billDate,
           isReverseCharge: billIsRcm,
+          isTaxInclusive: billIsTaxInclusive,
+          billDiscountAmount,
           costCentreId: billCostCentreId || undefined,
           receiveStockNow: true,
           items: validLines.map((l) => ({
@@ -534,6 +586,7 @@ export default function PurchasesPage() {
       );
       setBillInvNo('');
       setBillLines([emptyBillLine()]);
+      setBillDiscountValue('');
       if (res.queuedOffline) {
         setSuccess('Device offline: Purchase Voucher saved in Offline Sync Queue.');
       } else {
@@ -545,7 +598,18 @@ export default function PurchasesPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to post purchase voucher');
     }
-  }, [billLines, billSupplierId, billInvNo, billGodownId, billDate, prefs, loadAll]);
+  }, [
+    billLines,
+    billSupplierId,
+    billInvNo,
+    billGodownId,
+    billDate,
+    billIsRcm,
+    billIsTaxInclusive,
+    billDiscountAmount,
+    prefs,
+    loadAll,
+  ]);
 
   useEffect(() => {
     if (tab !== 'bills') return;
@@ -703,6 +767,7 @@ export default function PurchasesPage() {
         );
         setBillInvNo('');
         setBillLines([emptyBillLine()]);
+        setBillDiscountValue('');
         setSuccess(
           res.queuedOffline
             ? 'Purchase Bill queued offline — will auto-sync when online!'
@@ -1209,7 +1274,8 @@ export default function PurchasesPage() {
                       unitPrice: Math.max(0, Number(line.purchaseRate) || 0),
                       discountPercent: Math.min(100, Math.max(0, Number(line.discountPercent) || 0)),
                       taxPercent: Math.min(100, Math.max(0, Number(line.taxPercent) || 0)),
-                      isGstApplicable: true,
+                      isGstApplicable: !billIsRcm,
+                      isTaxInclusive: billIsTaxInclusive,
                     });
                     return (
                       <tr key={idx} className="hover:bg-amber-50/40">
@@ -1246,6 +1312,8 @@ export default function PurchasesPage() {
                                     name: prod.name,
                                     sku: prod.sku,
                                     hsnCode: prod.hsnCode,
+                                    sacCode: prod.sacCode,
+                                    isService: prod.isService,
                                     purchasePrice: prod.purchasePrice,
                                     dealerPrice: prod.dealerPrice,
                                     sellingPrice: prod.sellingPrice,
@@ -1482,14 +1550,46 @@ export default function PurchasesPage() {
                     )}
                   </>
                 )}
+                <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={billIsTaxInclusive}
+                    onChange={(e) => setBillIsTaxInclusive(e.target.checked)}
+                  />
+                  <span>Prices include GST</span>
+                </label>
               </div>
 
               <div className="flex flex-wrap items-center gap-5 text-xs">
                 <span>Qty: <strong>{billTotals.qty}</strong></span>
-                <span>
-                  Taxable: <strong>₹{(billTotals.gross - billTotals.discount).toFixed(2)}</strong>
+                <span className="flex items-center gap-1">
+                  Bill Discount
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    max={billDiscountType === 'PERCENT' ? 100 : undefined}
+                    value={billDiscountValue}
+                    onChange={(e) => setBillDiscountValue(e.target.value)}
+                    className="w-20 rounded border border-slate-300 bg-white px-1.5 py-1 text-right"
+                    aria-label="Overall purchase bill discount"
+                  />
+                  <select
+                    value={billDiscountType}
+                    onChange={(e) => setBillDiscountType(e.target.value as 'PERCENT' | 'FLAT')}
+                    className="rounded border border-slate-300 bg-white px-1.5 py-1"
+                    aria-label="Purchase bill discount type"
+                  >
+                    <option value="PERCENT">%</option>
+                    <option value="FLAT">₹</option>
+                  </select>
                 </span>
-                <span>GST: <strong>₹{billTotals.tax.toFixed(2)}</strong></span>
+                <span>Taxable: <strong>₹{billTotals.taxable.toFixed(2)}</strong></span>
+                <span>
+                  {purchaseInterState
+                    ? `IGST ₹${purchaseGstSplit.igstAmount.toFixed(2)}`
+                    : `CGST ₹${purchaseGstSplit.cgstAmount.toFixed(2)} • SGST ₹${purchaseGstSplit.sgstAmount.toFixed(2)}`}
+                </span>
                 <span className="text-base font-bold text-slate-900">
                   Total: ₹{billTotals.net.toFixed(2)}
                 </span>
@@ -1528,6 +1628,15 @@ export default function PurchasesPage() {
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">
                       ₹{Number(b.totalAmount ?? 0).toFixed(2)}
+                      {(Number(b.igstAmount ?? 0) > 0 ||
+                        Number(b.cgstAmount ?? 0) > 0 ||
+                        Number(b.sgstAmount ?? 0) > 0) && (
+                        <div className="text-[10px] font-medium text-slate-500">
+                          {Number(b.igstAmount ?? 0) > 0
+                            ? `IGST ₹${Number(b.igstAmount).toFixed(2)}`
+                            : `CGST ₹${Number(b.cgstAmount ?? 0).toFixed(2)} • SGST ₹${Number(b.sgstAmount ?? 0).toFixed(2)}`}
+                        </div>
+                      )}
                       {(b.returnedAmount ?? 0) > 0 && (
                         <div className="text-[11px] font-medium text-rose-700">
                           Ret: -₹{Number(b.returnedAmount ?? 0).toFixed(2)}

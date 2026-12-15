@@ -2,6 +2,7 @@ export * from './enums';
 export * from './roles';
 export * from './navigation';
 export * from './pricing';
+export * from './gst';
 export * from './smart-scanner';
 export * from './attendance';
 export * from './licensing';

@@ -53,6 +53,8 @@ interface Product {
   sku: string;
   barcode: string | null;
   hsnCode: string | null;
+  sacCode: string | null;
+  isService: boolean;
   taxPercent: number;
   purchasePrice: number;
   dealerPrice: number;
@@ -109,8 +111,11 @@ export default function ProductsPage() {
   // Product form state
   const [pName, setPName] = useState('');
   const [pSku, setPSku] = useState('');
+  const [skuEdited, setSkuEdited] = useState(false);
   const [pBarcode, setPBarcode] = useState('');
   const [pHsn, setPHsn] = useState('');
+  const [pSac, setPSac] = useState('');
+  const [pIsService, setPIsService] = useState(false);
   const [pCompanyId, setPCompanyId] = useState('');
   const [pBrandId, setPBrandId] = useState('');
   const [pCategoryId, setPCategoryId] = useState('');
@@ -210,7 +215,10 @@ export default function ProductsPage() {
   ) {
     setShowProductForm(true);
     if (ext.name) setPName(ext.name);
-    if (ext.skuSuggestion) setPSku(ext.skuSuggestion);
+    if (ext.skuSuggestion) {
+      setPSku(ext.skuSuggestion);
+      setSkuEdited(true);
+    }
     if (ext.barcode) setPBarcode(ext.barcode);
     if (ext.hsnCode) setPHsn(ext.hsnCode);
     if (ext.mrp && ext.mrp > 0) {
@@ -280,8 +288,11 @@ export default function ProductsPage() {
     setEditingProductId(null);
     setPName('');
     setPSku('');
+    setSkuEdited(false);
     setPBarcode('');
     setPHsn('');
+    setPSac('');
+    setPIsService(false);
     setPCompanyId('');
     setPBrandId('');
     setPCategoryId('');
@@ -308,8 +319,11 @@ export default function ProductsPage() {
     setEditingProductId(p.id);
     setPName(p.name);
     setPSku(p.sku);
+    setSkuEdited(true);
     setPBarcode(p.barcode ?? '');
     setPHsn(p.hsnCode ?? '');
+    setPSac(p.sacCode ?? '');
+    setPIsService(p.isService);
     setPCompanyId(p.company?.id ?? '');
     setPBrandId(p.brand?.id ?? '');
     setPCategoryId(p.category?.id ?? '');
@@ -378,6 +392,8 @@ export default function ProductsPage() {
             sku: pSku,
             barcode: pBarcode.trim() || null,
             hsnCode: pHsn.trim() || null,
+            sacCode: pSac.trim() || null,
+            isService: pIsService,
             companyId: pCompanyId || null,
             brandId: pBrandId || null,
             categoryId: pCategoryId || null,
@@ -388,7 +404,7 @@ export default function ProductsPage() {
             sellingPrice: Number(pSellingPrice),
             mrp: Number(pMrp),
             taxPercent: Number(pTax),
-            minStockLevel: Number(pMinStock),
+            minStockLevel: pIsService ? 0 : Number(pMinStock),
             secondaryUnitName: pSecondaryUnit.trim() || null,
             unitConversionRate: pSecondaryUnit.trim() ? Number(pConversionRate) || 1 : null,
             variantSize: pSize.trim() || null,
@@ -404,9 +420,11 @@ export default function ProductsPage() {
           method: 'POST',
           body: JSON.stringify({
             name: pName,
-            sku: pSku,
+            sku: skuEdited ? pSku : undefined,
             barcode: pBarcode || undefined,
             hsnCode: pHsn || undefined,
+            sacCode: pSac || undefined,
+            isService: pIsService,
             companyId: pCompanyId || undefined,
             brandId: pBrandId || undefined,
             categoryId: pCategoryId || undefined,
@@ -417,7 +435,7 @@ export default function ProductsPage() {
             sellingPrice: Number(pSellingPrice),
             mrp: Number(pMrp),
             taxPercent: Number(pTax),
-            minStockLevel: Number(pMinStock),
+            minStockLevel: pIsService ? 0 : Number(pMinStock),
             trackBatches: prefs.enableBatchNumber,
             secondaryUnitName: pSecondaryUnit.trim() || undefined,
             unitConversionRate: pSecondaryUnit.trim() ? Number(pConversionRate) || 1 : undefined,
@@ -739,7 +757,18 @@ export default function ProductsPage() {
                 <input
                   required
                   value={pName}
-                  onChange={(e) => setPName(e.target.value)}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    setPName(name);
+                    if (!editingProductId && !skuEdited) {
+                      const suggestion = name
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]+/g, '-')
+                        .replace(/^-|-$/g, '')
+                        .slice(0, 60);
+                      setPSku(suggestion.length >= 2 ? suggestion : `PRD-${suggestion || 'ITEM'}`);
+                    }
+                  }}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
               </div>
@@ -748,8 +777,11 @@ export default function ProductsPage() {
                 <input
                   required
                   value={pSku}
-                  onChange={(e) => setPSku(e.target.value)}
-                  placeholder="e.g. LKM-SER-30ML"
+                  onChange={(e) => {
+                    setSkuEdited(true);
+                    setPSku(e.target.value);
+                  }}
+                  placeholder="Auto-generated from product name; editable"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
               </div>
@@ -840,14 +872,33 @@ export default function ProductsPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">HSN Code</label>
+                <label className="block text-xs font-medium text-slate-700">
+                  {pIsService ? 'HSN Code (optional)' : 'HSN Code'}
+                </label>
                 <input
                   value={pHsn}
                   onChange={(e) => setPHsn(e.target.value)}
-                  placeholder="3304"
+                  placeholder="e.g. 3304"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">SAC Code</label>
+                <input
+                  value={pSac}
+                  onChange={(e) => setPSac(e.target.value)}
+                  placeholder="For services"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <label className="flex items-center gap-2 self-end rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={pIsService}
+                  onChange={(e) => setPIsService(e.target.checked)}
+                />
+                Service (no inventory tracking)
+              </label>
               <div>
                 <label className="block text-xs font-medium text-slate-700">GST %</label>
                 <input
@@ -858,7 +909,7 @@ export default function ProductsPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
               </div>
-              <div>
+              {!pIsService && <div>
                 <label className="block text-xs font-medium text-slate-700">Min Stock Level</label>
                 <input
                   type="number"
@@ -866,7 +917,7 @@ export default function ProductsPage() {
                   onChange={(e) => setPMinStock(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
-              </div>
+              </div>}
               <div>
                 <label className="block text-xs font-medium text-slate-700">Purchase Price ₹</label>
                 <input
@@ -1116,7 +1167,14 @@ export default function ProductsPage() {
                         </td>
                       )}
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">{p.name}</div>
+                        <div className="font-medium text-slate-900">
+                          {p.name}
+                          {p.isService && (
+                            <span className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
+                              Service
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-slate-500">
                           {p.sku} {p.barcode ? `• ${p.barcode}` : ''}
                         </div>
@@ -1126,7 +1184,7 @@ export default function ProductsPage() {
                         <div className="text-xs text-slate-500">{p.brand?.name ?? '—'}</div>
                       </td>
                       <td className="px-4 py-3 text-slate-700">
-                        {p.hsnCode ?? '—'} ({Number(p.taxPercent ?? 0)}%)
+                        {p.isService ? `SAC ${p.sacCode || '—'}` : `HSN ${p.hsnCode ?? '—'}`} ({Number(p.taxPercent ?? 0)}%)
                       </td>
                       {canSeeCost && (
                         <td className="px-4 py-3 text-right">₹{Number(p.purchasePrice ?? 0).toFixed(2)}</td>
@@ -1136,6 +1194,9 @@ export default function ProductsPage() {
                         ₹{Number(p.sellingPrice ?? 0).toFixed(2)}
                       </td>
                       <td className="px-4 py-3 text-right">
+                        {p.isService ? (
+                          <span className="text-xs text-slate-400">Not tracked</span>
+                        ) : (
                         <span
                           className={`font-semibold ${
                             Number(p.currentStock ?? 0) <= Number(p.minStockLevel ?? 0)
@@ -1145,6 +1206,7 @@ export default function ProductsPage() {
                         >
                           {p.currentStock} {p.unit?.shortCode ?? ''}
                         </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         {canManage ? (
@@ -2045,6 +2107,7 @@ export default function ProductsPage() {
           { key: 'sku', label: 'SKU', required: true, sample: 'SERUM-VITC-30' },
           { key: 'barcode', label: 'Barcode', sample: '8901234567890' },
           { key: 'hsnCode', label: 'HSN Code', sample: '330499' },
+          { key: 'sacCode', label: 'SAC Code', sample: '' },
           { key: 'taxPercent', label: 'GST %', type: 'number', sample: '18' },
           { key: 'purchasePrice', label: 'Purchase Rate', type: 'number', sample: '210' },
           { key: 'dealerPrice', label: 'Dealer Rate', type: 'number', sample: '260' },

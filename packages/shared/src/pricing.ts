@@ -4,6 +4,7 @@ export interface LineCalculationInput {
   discountPercent?: number;
   taxPercent?: number;
   isGstApplicable?: boolean;
+  isTaxInclusive?: boolean;
 }
 
 export interface LineCalculationResult {
@@ -36,9 +37,15 @@ export function calculateLineTotals(input: LineCalculationInput): LineCalculatio
 
   const grossAmount = round2(input.quantity * input.unitPrice);
   const discountAmount = round2((grossAmount * discountPct) / 100);
-  const taxableAmount = round2(grossAmount - discountAmount);
-  const taxAmount = round2((taxableAmount * taxPct) / 100);
-  const netAmount = round2(taxableAmount + taxAmount);
+  const afterDiscount = round2(grossAmount - discountAmount);
+  const taxableAmount =
+    input.isTaxInclusive && taxPct > 0
+      ? round2(afterDiscount / (1 + taxPct / 100))
+      : afterDiscount;
+  const taxAmount = input.isTaxInclusive
+    ? round2(afterDiscount - taxableAmount)
+    : round2((taxableAmount * taxPct) / 100);
+  const netAmount = input.isTaxInclusive ? afterDiscount : round2(taxableAmount + taxAmount);
 
   return {
     grossAmount,
@@ -47,4 +54,47 @@ export function calculateLineTotals(input: LineCalculationInput): LineCalculatio
     taxAmount,
     netAmount,
   };
+}
+
+export function applyBillDiscount(
+  lines: Array<{ totals: LineCalculationResult; taxPercent: number }>,
+  discountAmount: number,
+  isTaxInclusive = false,
+): LineCalculationResult[] {
+  if (!Number.isFinite(discountAmount) || discountAmount < 0) {
+    throw new Error('bill discount must be a non-negative number');
+  }
+  const discountBasis = (line: LineCalculationResult) =>
+    isTaxInclusive ? line.netAmount : line.taxableAmount;
+  const totalBasis = round2(lines.reduce((sum, line) => sum + discountBasis(line.totals), 0));
+  if (discountAmount > totalBasis) {
+    throw new Error('bill discount cannot exceed the bill amount before tax');
+  }
+  if (discountAmount === 0 || totalBasis === 0) return lines.map((line) => line.totals);
+
+  let remaining = round2(discountAmount);
+  return lines.map((line, index) => {
+    const basis = discountBasis(line.totals);
+    const allocatedDiscount =
+      index === lines.length - 1
+        ? remaining
+        : Math.min(remaining, round2((discountAmount * basis) / totalBasis));
+    remaining = round2(remaining - allocatedDiscount);
+    const afterDiscount = round2(basis - allocatedDiscount);
+    const taxPercent = line.taxPercent;
+    const taxableAmount =
+      isTaxInclusive && taxPercent > 0
+        ? round2(afterDiscount / (1 + taxPercent / 100))
+        : afterDiscount;
+    const taxAmount = isTaxInclusive
+      ? round2(afterDiscount - taxableAmount)
+      : round2((taxableAmount * taxPercent) / 100);
+    return {
+      ...line.totals,
+      discountAmount: round2(line.totals.discountAmount + allocatedDiscount),
+      taxableAmount,
+      taxAmount,
+      netAmount: isTaxInclusive ? afterDiscount : round2(taxableAmount + taxAmount),
+    };
+  });
 }

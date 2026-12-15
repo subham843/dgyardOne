@@ -2,11 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  applyBillDiscount,
   calculateLineTotals,
   DELIVERY_MODES,
   DELIVERY_STATUSES,
+  isInterStateSupply,
   PERMISSIONS,
   SUPPORTED_CURRENCIES,
+  splitGstAmount,
   type DeliveryMode,
   type DeliveryStatus,
 } from '@dgyard/shared';
@@ -34,6 +37,7 @@ interface Dealer {
   shopName: string;
   mobile: string;
   gstin: string | null;
+  primaryAddress?: { state?: string | null } | null;
   category?: string | null;
   outstanding: number;
   creditLimit?: number;
@@ -45,6 +49,8 @@ interface Product {
   name: string;
   sku: string;
   hsnCode: string | null;
+  sacCode?: string | null;
+  isService?: boolean;
   purchasePrice: number;
   dealerPrice: number;
   sellingPrice: number;
@@ -99,6 +105,9 @@ interface SalesInvoice {
   subtotal: number;
   discountAmount: number;
   taxAmount: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
   totalAmount: number;
   paidAmount: number;
   returnedAmount?: number;
@@ -129,7 +138,13 @@ interface SalesInvoice {
     discountAmount: number;
     taxAmount: number;
     totalAmount: number;
-    product: { name: string; sku: string; hsnCode: string | null };
+    product: {
+      name: string;
+      sku: string;
+      hsnCode: string | null;
+      sacCode?: string | null;
+      isService?: boolean;
+    };
   }>;
 }
 
@@ -222,6 +237,9 @@ export default function SalesPage() {
   const [dealerId, setDealerId] = useState('');
   const [godownId, setGodownId] = useState('');
   const [isGst, setIsGst] = useState(true);
+  const [isTaxInclusive, setIsTaxInclusive] = useState(false);
+  const [billDiscountType, setBillDiscountType] = useState<'PERCENT' | 'FLAT'>('PERCENT');
+  const [billDiscountValue, setBillDiscountValue] = useState('');
   const [isPartial, setIsPartial] = useState(false);
   const [invoiceDate, setInvoiceDate] = useState(todayStr());
   const [currencyCode, setCurrencyCode] = useState('INR');
@@ -406,10 +424,10 @@ export default function SalesPage() {
       products.map((p) => ({
         value: p.id,
         label: p.name,
-        sublabel: `Stk: ${Number(p.currentStock ?? 0)} • ₹${Number(
+        sublabel: `${p.isService ? 'Service' : `Stk: ${Number(p.currentStock ?? 0)}`} • ₹${Number(
           Number(p.dealerPrice ?? 0) > 0 ? p.dealerPrice : p.sellingPrice ?? 0,
         ).toFixed(0)}`,
-        keywords: `${p.sku || ''} ${p.hsnCode ?? ''}`,
+        keywords: `${p.sku || ''} ${p.isService ? p.sacCode ?? '' : p.hsnCode ?? ''}`,
       })),
     [products],
   );
@@ -543,10 +561,9 @@ export default function SalesPage() {
     }
   }
 
-  const voucherTotals = lines.reduce(
-    (acc, l) => {
+  const voucherLineData = lines.flatMap((l) => {
       const p = products.find((x) => x.id === l.productId);
-      if (!p) return acc;
+      if (!p) return [];
       const activeDealer = dealers.find((d) => d.id === dealerId);
       const fallbackRate =
         resolveTierRate(p, activeDealer?.category) ??
@@ -561,17 +578,50 @@ export default function SalesPage() {
         discountPercent: l.discountPercent,
         taxPercent: p.taxPercent,
         isGstApplicable: isGst && !isReverseCharge,
+        isTaxInclusive,
       });
-      return {
-        qty: acc.qty + l.quantity + l.freeQuantity,
-        gross: acc.gross + calc.grossAmount,
-        discount: acc.discount + calc.discountAmount,
-        tax: acc.tax + calc.taxAmount,
-        net: acc.net + calc.netAmount,
-      };
-    },
-    { qty: 0, gross: 0, discount: 0, tax: 0, net: 0 },
+      return [{
+        quantity: l.quantity + l.freeQuantity,
+        totals: calc,
+        taxPercent: isGst && !isReverseCharge ? p.taxPercent : 0,
+      }];
+    });
+  const billDiscountBasis = voucherLineData.reduce(
+    (sum, line) => sum + (isTaxInclusive ? line.totals.netAmount : line.totals.taxableAmount),
+    0,
   );
+  const billDiscountInput = Math.max(0, Number(billDiscountValue) || 0);
+  const billDiscountAmount = Number(
+    Math.min(
+      billDiscountBasis,
+      billDiscountType === 'PERCENT'
+        ? (billDiscountBasis * Math.min(100, billDiscountInput)) / 100
+        : billDiscountInput,
+    ).toFixed(2),
+  );
+  const adjustedVoucherLines = applyBillDiscount(
+    voucherLineData.map(({ totals, taxPercent }) => ({ totals, taxPercent })),
+    billDiscountAmount,
+    isTaxInclusive,
+  );
+  const voucherTotals = adjustedVoucherLines.reduce(
+    (acc, totals, index) => ({
+      qty: acc.qty + voucherLineData[index].quantity,
+      gross: acc.gross + totals.grossAmount,
+      discount: acc.discount + totals.discountAmount,
+      taxable: acc.taxable + totals.taxableAmount,
+      tax: acc.tax + totals.taxAmount,
+      net: acc.net + totals.netAmount,
+    }),
+    { qty: 0, gross: 0, discount: 0, taxable: 0, tax: 0, net: 0 },
+  );
+  const interStateSupply = isInterStateSupply(
+    businessProfile?.gstin,
+    businessProfile?.state,
+    dealers.find((dealer) => dealer.id === dealerId)?.gstin,
+    dealers.find((dealer) => dealer.id === dealerId)?.primaryAddress?.state,
+  );
+  const voucherGstSplit = splitGstAmount(voucherTotals.tax, interStateSupply);
 
   const submitSalesVoucher = useCallback(async () => {
     setError(null);
@@ -609,6 +659,7 @@ export default function SalesPage() {
         id: string;
         invoiceNumber: string;
         totalAmount: number;
+        stockWarning?: string;
       }>(
         '/sales/invoices',
         'POST',
@@ -618,6 +669,8 @@ export default function SalesPage() {
           salesOrderId: selectedOrderId || undefined,
           isPartialDispatch: selectedOrderId ? isPartial : false,
           isGstInvoice: isGst,
+          isTaxInclusive,
+          billDiscountAmount,
           invoiceDate,
           currencyCode,
           exchangeRate: Number(exchangeRate) > 0 ? Number(exchangeRate) : 1,
@@ -660,6 +713,7 @@ export default function SalesPage() {
       setCollectAmount('');
       setTdsAmount('');
       setTcsAmount('');
+      setBillDiscountValue('');
       setCouponCode('');
       setAppliedCoupon(null);
       setRedeemLoyaltyPoints('');
@@ -671,8 +725,8 @@ export default function SalesPage() {
         setTab('invoices');
         setSuccess(
           paidVal > 0
-            ? `Invoice ${res.data.invoiceNumber} created & ₹${paidVal.toFixed(0)} (${collectMode}) received.`
-            : `Invoice ${res.data.invoiceNumber} created, stock updated & ready for dispatch.`,
+            ? `Invoice ${res.data.invoiceNumber} created & ₹${paidVal.toFixed(0)} (${collectMode}) received.${res.data.stockWarning ? ` ⚠ ${res.data.stockWarning}` : ''}`
+            : `Invoice ${res.data.invoiceNumber} created, stock updated & ready for dispatch.${res.data.stockWarning ? ` ⚠ ${res.data.stockWarning}` : ''}`,
         );
         if (res.data?.id) {
           setDelivMode('STAFF_DELIVERY');
@@ -701,6 +755,8 @@ export default function SalesPage() {
     selectedOrderId,
     isPartial,
     isGst,
+    isTaxInclusive,
+    billDiscountAmount,
     invoiceDate,
     collectNow,
     collectMode,
@@ -1065,6 +1121,14 @@ export default function SalesPage() {
                 <input type="checkbox" checked={isGst} onChange={(e) => setIsGst(e.target.checked)} />
                 <span>GST Tax Invoice</span>
               </label>
+              <label className="flex items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={isTaxInclusive}
+                  onChange={(e) => setIsTaxInclusive(e.target.checked)}
+                />
+                <span>Prices include GST</span>
+              </label>
               <button
                 type="button"
                 onClick={() => setShowMoreOptions((p) => !p)}
@@ -1187,7 +1251,8 @@ export default function SalesPage() {
                         unitPrice: rate,
                         discountPercent: line.discountPercent,
                         taxPercent: p.taxPercent,
-                        isGstApplicable: isGst,
+                        isGstApplicable: isGst && !isReverseCharge,
+                        isTaxInclusive,
                       })
                     : null;
                   return (
@@ -1230,6 +1295,8 @@ export default function SalesPage() {
                                   name: prod.name,
                                   sku: prod.sku,
                                   hsnCode: prod.hsnCode,
+                                  sacCode: prod.sacCode,
+                                  isService: prod.isService,
                                   purchasePrice: prod.purchasePrice,
                                   dealerPrice: prod.dealerPrice,
                                   sellingPrice: prod.sellingPrice,
@@ -1536,10 +1603,34 @@ export default function SalesPage() {
                 </>
               )}
               <span>Qty: <strong>{voucherTotals.qty}</strong></span>
-              <span>
-                Taxable: <strong>₹{(voucherTotals.gross - voucherTotals.discount).toFixed(2)}</strong>
+              <span className="flex items-center gap-1">
+                Bill Discount
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  max={billDiscountType === 'PERCENT' ? 100 : undefined}
+                  value={billDiscountValue}
+                  onChange={(e) => setBillDiscountValue(e.target.value)}
+                  className="w-20 rounded border border-slate-300 bg-white px-1.5 py-1 text-right"
+                  aria-label="Overall bill discount"
+                />
+                <select
+                  value={billDiscountType}
+                  onChange={(e) => setBillDiscountType(e.target.value as 'PERCENT' | 'FLAT')}
+                  className="rounded border border-slate-300 bg-white px-1.5 py-1"
+                  aria-label="Bill discount type"
+                >
+                  <option value="PERCENT">%</option>
+                  <option value="FLAT">₹</option>
+                </select>
               </span>
-              <span>GST: <strong>₹{voucherTotals.tax.toFixed(2)}</strong></span>
+              <span>Taxable: <strong>₹{voucherTotals.taxable.toFixed(2)}</strong></span>
+              <span>
+                {interStateSupply
+                  ? `IGST ₹${voucherGstSplit.igstAmount.toFixed(2)}`
+                  : `CGST ₹${voucherGstSplit.cgstAmount.toFixed(2)} • SGST ₹${voucherGstSplit.sgstAmount.toFixed(2)}`}
+              </span>
               {(() => {
                 const couponDisc = appliedCoupon?.discountAmount ?? 0;
                 const loyaltyDisc = (Number(redeemLoyaltyPoints) || 0) * loyaltyRedeemValue;

@@ -388,6 +388,7 @@ export class MastersService {
                 { sku: { contains: q, mode: 'insensitive' } },
                 { barcode: { contains: q, mode: 'insensitive' } },
                 { hsnCode: { contains: q, mode: 'insensitive' } },
+                { sacCode: { contains: q, mode: 'insensitive' } },
                 { brand: { name: { contains: q, mode: 'insensitive' } } },
                 { company: { name: { contains: q, mode: 'insensitive' } } },
               ],
@@ -405,7 +406,6 @@ export class MastersService {
           orderBy: { tierName: 'asc' },
         },
         inventoryBalances: {
-          where: { quantity: { gt: 0 } },
           select: { quantity: true },
         },
       },
@@ -413,7 +413,9 @@ export class MastersService {
     });
 
     return products.map((p) => {
-      const currentStock = p.inventoryBalances.reduce((sum, b) => sum + b.quantity, 0);
+      const currentStock = p.isService
+        ? 0
+        : p.inventoryBalances.reduce((sum, b) => sum + b.quantity, 0);
       return {
         ...p,
         purchasePrice: Number(p.purchasePrice),
@@ -434,9 +436,11 @@ export class MastersService {
     memberId: string,
     input: {
       name: string;
-      sku: string;
+      sku?: string;
       barcode?: string;
       hsnCode?: string;
+      sacCode?: string;
+      isService?: boolean;
       companyId?: string;
       brandId?: string;
       categoryId?: string;
@@ -458,22 +462,41 @@ export class MastersService {
       saltComposition?: string | null;
     },
   ) {
-    const sku = input.sku.trim().toUpperCase();
     const cleanName = input.name.trim();
-    const [existingSku, existingName] = await Promise.all([
-      this.prisma.product.findUnique({
-        where: { businessId_sku: { businessId, sku } },
-      }),
-      this.prisma.product.findFirst({
-        where: {
-          businessId,
-          name: { equals: cleanName, mode: 'insensitive' },
-        },
-        select: { id: true, name: true },
-      }),
-    ]);
-    if (existingSku) throw new ConflictException('Product SKU already exists');
+    const requestedSku = input.sku?.trim().toUpperCase();
+    const suggestedSku = cleanName
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 60);
+    const skuBase =
+      requestedSku || (suggestedSku.length >= 2 ? suggestedSku : `PRD-${suggestedSku || 'ITEM'}`);
+    const existingName = await this.prisma.product.findFirst({
+      where: {
+        businessId,
+        name: { equals: cleanName, mode: 'insensitive' },
+      },
+      select: { id: true, name: true },
+    });
+    const existingSku = await this.prisma.product.findUnique({
+      where: { businessId_sku: { businessId, sku: skuBase } },
+    });
     if (existingName) throw new ConflictException(`Product "${existingName.name}" already exists`);
+
+    let sku = skuBase;
+    if (!requestedSku && existingSku) {
+      let suffix = 2;
+      while (
+        await this.prisma.product.findUnique({
+          where: { businessId_sku: { businessId, sku: `${skuBase.slice(0, 56)}-${suffix}` } },
+        })
+      ) {
+        suffix += 1;
+      }
+      sku = `${skuBase.slice(0, 56)}-${suffix}`;
+    } else if (existingSku) {
+      throw new ConflictException('Product SKU already exists');
+    }
 
     const product = await this.prisma.product.create({
       data: {
@@ -482,6 +505,8 @@ export class MastersService {
         sku,
         barcode: input.barcode?.trim() || null,
         hsnCode: input.hsnCode?.trim() || null,
+        sacCode: input.sacCode?.trim() || null,
+        isService: input.isService ?? false,
         companyId: input.companyId || null,
         brandId: input.brandId || null,
         categoryId: input.categoryId || null,
@@ -531,6 +556,8 @@ export class MastersService {
       sku?: string;
       barcode?: string | null;
       hsnCode?: string | null;
+      sacCode?: string | null;
+      isService?: boolean;
       companyId?: string | null;
       brandId?: string | null;
       categoryId?: string | null;
@@ -760,6 +787,7 @@ export class MastersService {
       sku: string;
       barcode?: string;
       hsnCode?: string;
+      sacCode?: string;
       taxPercent?: number;
       purchasePrice?: number;
       dealerPrice?: number;
@@ -779,6 +807,7 @@ export class MastersService {
           sku: item.sku,
           barcode: item.barcode,
           hsnCode: item.hsnCode,
+          sacCode: item.sacCode,
           taxPercent: item.taxPercent ?? 18,
           purchasePrice: item.purchasePrice ?? item.sellingPrice,
           dealerPrice: item.dealerPrice ?? item.sellingPrice,

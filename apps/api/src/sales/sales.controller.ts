@@ -15,6 +15,8 @@ const createInvoiceSchema = z.object({
   salesOrderId: z.string().uuid().optional(),
   isPartialDispatch: z.boolean().optional(),
   isGstInvoice: z.boolean().optional(),
+  isTaxInclusive: z.boolean().optional(),
+  billDiscountAmount: z.number().min(0).optional(),
   invoiceDate: z.string().optional(),
   dueDate: z.string().optional(),
   currencyCode: z.string().min(3).max(6).optional(),

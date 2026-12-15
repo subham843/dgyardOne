@@ -8,7 +8,13 @@ import {
 } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { OrderStatus, type Prisma } from '@prisma/client';
-import { calculateLineTotals, PERMISSIONS } from '@dgyard/shared';
+import {
+  applyBillDiscount,
+  calculateLineTotals,
+  isInterStateSupply,
+  PERMISSIONS,
+  splitGstAmount,
+} from '@dgyard/shared';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { SequenceService } from '../common/services/sequence.service';
@@ -71,7 +77,16 @@ export class SalesService {
         salesOrder: { select: { id: true, orderNumber: true } },
         items: {
           include: {
-            product: { select: { id: true, name: true, sku: true, hsnCode: true } },
+            product: {
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+                hsnCode: true,
+                sacCode: true,
+                isService: true,
+              },
+            },
           },
         },
         salesReturns: {
@@ -114,6 +129,9 @@ export class SalesService {
         subtotal: Number(inv.subtotal),
         discountAmount: Number(inv.discountAmount),
         taxAmount: Number(inv.taxAmount),
+        cgstAmount: Number(inv.cgstAmount),
+        sgstAmount: Number(inv.sgstAmount),
+        igstAmount: Number(inv.igstAmount),
         totalAmount,
         paidAmount,
         returnedAmount,
@@ -139,6 +157,8 @@ export class SalesService {
       salesOrderId?: string;
       isPartialDispatch?: boolean;
       isGstInvoice?: boolean;
+      isTaxInclusive?: boolean;
+      billDiscountAmount?: number;
       invoiceDate?: string;
       dueDate?: string;
       currencyCode?: string;
@@ -166,6 +186,7 @@ export class SalesService {
       this.prisma.business.findUnique({ where: { id: user.businessId } }),
       this.prisma.dealer.findFirst({
         where: { id: input.dealerId, businessId: user.businessId, isActive: true },
+        include: { addresses: { where: { isPrimary: true }, take: 1 } },
       }),
     ]);
     if (!business) throw new NotFoundException('Business not found');
@@ -200,7 +221,7 @@ export class SalesService {
     let totalAmount = 0;
     let hasDiscount = false;
 
-    const invoiceItems = input.items.map((it) => {
+    const preparedItems = input.items.map((it) => {
       const prod = productMap.get(it.productId);
       if (!prod) throw new NotFoundException(`Active product ${it.productId} not found`);
 
@@ -225,6 +246,7 @@ export class SalesService {
         discountPercent: discPct,
         taxPercent: Number(prod.taxPercent),
         isGstApplicable: isGst && !input.isReverseCharge,
+        isTaxInclusive: input.isTaxInclusive,
       });
 
       subtotal += calc.grossAmount;
@@ -241,25 +263,57 @@ export class SalesService {
       const variantLabel = [it.variantLabel?.trim(), uomNote].filter(Boolean).join(' • ') || null;
 
       return {
-        productId: prod.id,
-        quantity: baseQty,
-        freeQuantity: it.freeQuantity ?? 0,
-        unitPrice: storedUnitPrice,
-        discountAmount: calc.discountAmount,
-        taxAmount: calc.taxAmount,
-        totalAmount: calc.netAmount,
-        serialNumbers: it.serialNumbers?.trim() || null,
-        variantLabel,
+        item: {
+          productId: prod.id,
+          quantity: baseQty,
+          freeQuantity: it.freeQuantity ?? 0,
+          unitPrice: storedUnitPrice,
+          discountAmount: calc.discountAmount,
+          taxAmount: calc.taxAmount,
+          totalAmount: calc.netAmount,
+          serialNumbers: it.serialNumbers?.trim() || null,
+          variantLabel,
+        },
+        totals: calc,
+        taxPercent: isGst && !input.isReverseCharge ? Number(prod.taxPercent) : 0,
+        isService: prod.isService,
+        name: prod.name,
       };
     });
 
+    const billDiscountAmount = input.billDiscountAmount ?? 0;
+    if (billDiscountAmount > 0) hasDiscount = true;
     if (hasDiscount && !user.permissions.includes(PERMISSIONS.DISCOUNT_APPROVE)) {
       throw new ForbiddenException('Discounted billing requires discount approval permission');
     }
 
+    let discountedTotals;
+    try {
+      discountedTotals = applyBillDiscount(
+        preparedItems.map(({ totals, taxPercent }) => ({ totals, taxPercent })),
+        billDiscountAmount,
+        Boolean(input.isTaxInclusive),
+      );
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Invalid bill discount');
+    }
+    const invoiceItems = preparedItems.map(({ item }, index) => ({
+      ...item,
+      discountAmount: discountedTotals[index].discountAmount,
+      taxAmount: discountedTotals[index].taxAmount,
+      totalAmount: discountedTotals[index].netAmount,
+    }));
     subtotal = Number(subtotal.toFixed(2));
-    discountAmount = Number(discountAmount.toFixed(2));
-    taxAmount = Number(taxAmount.toFixed(2));
+    discountAmount = Number((discountAmount + billDiscountAmount).toFixed(2));
+    taxAmount = Number(discountedTotals.reduce((sum, line) => sum + line.taxAmount, 0).toFixed(2));
+    totalAmount = Number(discountedTotals.reduce((sum, line) => sum + line.netAmount, 0).toFixed(2));
+    const interState = isInterStateSupply(
+      business.gstin,
+      business.state,
+      dealer.gstin,
+      dealer.addresses[0]?.state,
+    );
+    const gstSplit = splitGstAmount(taxAmount, interState);
     const tdsAmount = Number((input.tdsAmount ?? 0).toFixed(2));
     const tcsAmount = Number((input.tcsAmount ?? 0).toFixed(2));
 
@@ -373,6 +427,7 @@ export class SalesService {
         ? Math.floor((totalAmount / 100) * business.loyaltyPointsPer100)
         : 0;
 
+    const negativeStockWarnings: string[] = [];
     const invoice = await this.prisma.$transaction(async (tx) => {
       const invoiceNumber = await this.sequenceService.nextNumber(
         tx,
@@ -397,6 +452,7 @@ export class SalesService {
           invoiceDate,
           dueDate,
           isGstInvoice: isGst,
+          isTaxInclusive: Boolean(input.isTaxInclusive),
           currencyCode,
           exchangeRate,
           foreignTotalAmount,
@@ -410,6 +466,9 @@ export class SalesService {
           subtotal,
           discountAmount: Number((discountAmount + couponDiscount + loyaltyDiscount).toFixed(2)),
           taxAmount,
+          cgstAmount: gstSplit.cgstAmount,
+          sgstAmount: gstSplit.sgstAmount,
+          igstAmount: gstSplit.igstAmount,
           tdsAmount,
           tcsAmount,
           totalAmount,
@@ -460,8 +519,9 @@ export class SalesService {
 
       // Deduct stock via FEFO across batches in chosen godown
       for (const item of invoiceItems) {
+        if (productMap.get(item.productId)?.isService) continue;
         const deductTotal = item.quantity + item.freeQuantity;
-        const balances = await tx.inventoryBalance.findMany({
+        let balances = await tx.inventoryBalance.findMany({
           where: {
             businessId: user.businessId,
             godownId,
@@ -472,6 +532,39 @@ export class SalesService {
 
         const availTotal = balances.reduce((s, b) => s + Math.max(0, b.quantity), 0);
         const prodName = productMap.get(item.productId)?.name || 'selected item';
+        if (availTotal < deductTotal && !negativeStockWarnings.includes(prodName)) {
+          negativeStockWarnings.push(prodName);
+        }
+        if (balances.length === 0) {
+          const batch = await tx.productBatch.upsert({
+            where: {
+              businessId_productId_batchNumber: {
+                businessId: user.businessId,
+                productId: item.productId,
+                batchNumber: 'NEGATIVE',
+              },
+            },
+            update: {},
+            create: {
+              businessId: user.businessId,
+              productId: item.productId,
+              batchNumber: 'NEGATIVE',
+            },
+          });
+          await tx.inventoryBalance.create({
+            data: {
+              businessId: user.businessId,
+              godownId,
+              productId: item.productId,
+              batchId: batch.id,
+              quantity: 0,
+            },
+          });
+          balances = await tx.inventoryBalance.findMany({
+            where: { businessId: user.businessId, godownId, productId: item.productId },
+            include: { batch: true },
+          });
+        }
         let allocations;
         try {
           allocations = allocateFefoBatches(
@@ -483,16 +576,11 @@ export class SalesService {
               createdAt: b.batch.createdAt,
             })),
             deductTotal,
-            business.allowNegativeStock,
+            true,
           );
         } catch {
-          if (balances.length === 0) {
-            throw new BadRequestException(
-              `No stock found for "${prodName}" (need ${deductTotal}, available 0). Add opening stock or a Purchase Bill first.`,
-            );
-          }
           throw new BadRequestException(
-            `Not enough stock for "${prodName}" (needed: ${deductTotal}, available: ${availTotal}). Add stock or enable Negative Stock in Settings.`,
+            `Unable to allocate stock for "${prodName}" (needed: ${deductTotal}, available: ${availTotal}).`,
           );
         }
 
@@ -551,7 +639,7 @@ export class SalesService {
         invoiceNumber: createdInvoice.invoiceNumber,
         invoiceDate,
         dealerShop: dealer.shopName,
-        netSales: Number((subtotal - discountAmount).toFixed(2)),
+        netSales: Number((totalAmount - taxAmount).toFixed(2)),
         taxAmount,
         totalAmount,
       });
@@ -582,7 +670,12 @@ export class SalesService {
       targetScreen: 'sales',
     });
 
-    return invoice;
+    return negativeStockWarnings.length
+      ? {
+          ...invoice,
+          stockWarning: `Negative stock recorded for: ${negativeStockWarnings.join(', ')}`,
+        }
+      : invoice;
   }
 
   private async postInvoiceJournal(
@@ -943,6 +1036,11 @@ export class SalesService {
             : [];
 
       for (const rItem of restockEntries) {
+        const restockProduct = await tx.product.findFirst({
+          where: { id: rItem.productId, businessId: user.businessId },
+          select: { isService: true },
+        });
+        if (restockProduct?.isService) continue;
         const batch = await tx.productBatch.upsert({
           where: {
             businessId_productId_batchNumber: {
@@ -1366,9 +1464,18 @@ export class SalesService {
       },
     });
     if (!invoice) throw new NotFoundException('Sales invoice not found');
+    const missingSac = invoice.items.find(
+      (item) => item.product.isService && !item.product.sacCode?.trim(),
+    );
+    if (missingSac) {
+      throw new BadRequestException(
+        `Enter a SAC code for service "${missingSac.product.name}" before generating its e-invoice`,
+      );
+    }
 
     const sellerGstin = invoice.business.gstin?.trim().toUpperCase() || '';
     const buyerGstin = invoice.dealer.gstin?.trim().toUpperCase() || '';
+    const isInterState = Number(invoice.igstAmount) > 0;
     const nicPayload = {
       Version: '1.1',
       TranDtls: { TaxSch: 'GST', SupTyp: buyerGstin ? 'B2B' : 'B2C', RegRev: invoice.isReverseCharge ? 'Y' : 'N' },
@@ -1397,11 +1504,15 @@ export class SalesService {
       ItemList: invoice.items.map((it, idx) => {
         const taxable = Number((Number(it.totalAmount) - Number(it.taxAmount)).toFixed(2));
         const gstRt = Number(it.product.taxPercent);
+        const cgst = isInterState ? 0 : Number((Number(it.taxAmount) / 2).toFixed(2));
+        const sgst = isInterState ? 0 : Number((Number(it.taxAmount) - cgst).toFixed(2));
         return {
           SlNo: String(idx + 1),
           PrdDesc: it.product.name,
-          IsServc: 'N',
-          HsnCd: it.product.hsnCode || '3304',
+          IsServc: it.product.isService ? 'Y' : 'N',
+          HsnCd: it.product.isService
+            ? it.product.sacCode
+            : it.product.hsnCode || '3304',
           Qty: it.quantity,
           Unit: 'PCS',
           UnitPrice: Number(it.unitPrice),
@@ -1409,15 +1520,21 @@ export class SalesService {
           Discount: Number(it.discountAmount),
           AssAmt: taxable,
           GstRt: gstRt,
-          CgstAmt: Number((Number(it.taxAmount) / 2).toFixed(2)),
-          SgstAmt: Number((Number(it.taxAmount) / 2).toFixed(2)),
+          CgstAmt: cgst,
+          SgstAmt: sgst,
+          IgstAmt: isInterState ? Number(it.taxAmount) : 0,
           TotItemVal: Number(it.totalAmount),
         };
       }),
       ValDtls: {
-        AssVal: Number((Number(invoice.subtotal) - Number(invoice.discountAmount)).toFixed(2)),
-        CgstVal: Number((Number(invoice.taxAmount) / 2).toFixed(2)),
-        SgstVal: Number((Number(invoice.taxAmount) / 2).toFixed(2)),
+        AssVal: Number(
+          invoice.items
+            .reduce((sum, item) => sum + Number(item.totalAmount) - Number(item.taxAmount), 0)
+            .toFixed(2),
+        ),
+        CgstVal: Number(invoice.cgstAmount),
+        SgstVal: Number(invoice.sgstAmount),
+        IgstVal: Number(invoice.igstAmount),
         TotInvVal: Number(invoice.totalAmount),
       },
     };

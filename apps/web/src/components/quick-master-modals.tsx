@@ -362,12 +362,23 @@ export function QuickSupplierModal({
 // ============================================================================
 // QUICK PRODUCT CREATE / EDIT
 // ============================================================================
+function suggestProductSku(name: string): string {
+  const slug = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60);
+  return slug.length >= 2 ? slug : `PRD-${slug || 'ITEM'}`;
+}
+
 export interface QuickProductInitial {
   id?: string;
   name?: string;
   sku?: string;
   barcode?: string | null;
   hsnCode?: string | null;
+  sacCode?: string | null;
+  isService?: boolean;
   purchasePrice?: number;
   dealerPrice?: number;
   sellingPrice?: number;
@@ -387,6 +398,8 @@ export function QuickProductModal({
     name: string;
     sku: string;
     hsnCode: string | null;
+    sacCode: string | null;
+    isService: boolean;
     purchasePrice: number;
     dealerPrice: number;
     sellingPrice: number;
@@ -395,16 +408,12 @@ export function QuickProductModal({
 }) {
   const isEdit = Boolean(initial.id);
   const [name, setName] = useState(initial.name ?? '');
-  const [sku, setSku] = useState(
-    initial.sku ??
-      (initial.name
-        ? `${initial.name.slice(0, 6).replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${Math.floor(
-            100 + Math.random() * 900,
-          )}`
-        : ''),
-  );
+  const [sku, setSku] = useState(initial.sku ?? suggestProductSku(initial.name ?? ''));
+  const [skuEdited, setSkuEdited] = useState(Boolean(initial.sku));
   const [barcode, setBarcode] = useState(initial.barcode ?? '');
-  const [hsnCode, setHsnCode] = useState(initial.hsnCode ?? '3304');
+  const [hsnCode, setHsnCode] = useState(initial.hsnCode ?? (initial.isService ? '' : '3304'));
+  const [sacCode, setSacCode] = useState(initial.sacCode ?? '');
+  const [isService, setIsService] = useState(initial.isService ?? false);
   const [purchasePrice, setPurchasePrice] = useState(String(initial.purchasePrice ?? 0));
   const [dealerPrice, setDealerPrice] = useState(String(initial.dealerPrice ?? 0));
   const [sellingPrice, setSellingPrice] = useState(String(initial.sellingPrice ?? 0));
@@ -418,8 +427,14 @@ export function QuickProductModal({
 
   async function applyScanResult(res: Awaited<ReturnType<typeof scanProductFile>>) {
     const ext = res.extracted;
-    if (ext.name) setName(ext.name);
-    if (!isEdit && ext.skuSuggestion) setSku(ext.skuSuggestion);
+    if (ext.name) {
+      setName(ext.name);
+      if (!isEdit && !skuEdited && !ext.skuSuggestion) setSku(suggestProductSku(ext.name));
+    }
+    if (!isEdit && ext.skuSuggestion) {
+      setSku(ext.skuSuggestion);
+      setSkuEdited(true);
+    }
     if (ext.barcode) setBarcode(ext.barcode);
     if (ext.hsnCode) setHsnCode(ext.hsnCode);
     if (ext.mrp && ext.mrp > 0) {
@@ -479,8 +494,11 @@ export function QuickProductModal({
             method: 'PATCH',
             body: JSON.stringify({
               name,
+              sku,
               barcode: barcode || null,
               hsnCode: hsnCode || null,
+              sacCode: sacCode || null,
+              isService,
               purchasePrice: Number(purchasePrice) || 0,
               dealerPrice: Number(dealerPrice) || 0,
               sellingPrice: Number(sellingPrice) || 0,
@@ -492,9 +510,11 @@ export function QuickProductModal({
             method: 'POST',
             body: JSON.stringify({
               name,
-              sku,
+              sku: skuEdited ? sku : undefined,
               barcode: barcode || undefined,
               hsnCode: hsnCode || undefined,
+              sacCode: sacCode || undefined,
+              isService,
               purchasePrice: Number(purchasePrice) || 0,
               dealerPrice: Number(dealerPrice) || 0,
               sellingPrice: Number(sellingPrice) || 0,
@@ -507,6 +527,8 @@ export function QuickProductModal({
         name: saved.name,
         sku: saved.sku,
         hsnCode: hsnCode || null,
+        sacCode: sacCode || null,
+        isService,
         purchasePrice: Number(purchasePrice) || 0,
         dealerPrice: Number(dealerPrice) || 0,
         sellingPrice: Number(sellingPrice) || 0,
@@ -552,7 +574,11 @@ export function QuickProductModal({
             required
             data-tally-field="true"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              const nextName = e.target.value;
+              setName(nextName);
+              if (!isEdit && !skuEdited) setSku(suggestProductSku(nextName));
+            }}
             className="mt-1 w-full rounded border border-slate-300 px-3 py-1.5 text-sm"
           />
         </div>
@@ -561,11 +587,13 @@ export function QuickProductModal({
             <label className="block font-medium text-slate-700">SKU *</label>
             <input
               required
-              disabled={isEdit}
               data-tally-field="true"
               value={sku}
-              onChange={(e) => setSku(e.target.value)}
-              className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm disabled:bg-slate-100"
+              onChange={(e) => {
+                setSkuEdited(true);
+                setSku(e.target.value);
+              }}
+              className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
             />
           </div>
           <div>
@@ -586,6 +614,24 @@ export function QuickProductModal({
               className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
             />
           </div>
+          <div>
+            <label className="block font-medium text-slate-700">SAC Code</label>
+            <input
+              data-tally-field="true"
+              value={sacCode}
+              onChange={(e) => setSacCode(e.target.value)}
+              className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
+              placeholder="For services"
+            />
+          </div>
+          <label className="flex items-center gap-2 self-end rounded border border-slate-200 px-2.5 py-2 font-medium text-slate-700 sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={isService}
+              onChange={(e) => setIsService(e.target.checked)}
+            />
+            Service (no stock)
+          </label>
           <div>
             <label className="block font-medium text-slate-700">GST %</label>
             <input

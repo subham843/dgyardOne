@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { calculateLineTotals } from '@dgyard/shared';
+import { applyBillDiscount, calculateLineTotals } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { UpiQrBadge } from '@/components/upi-qr';
 import { apiFetch, apiFetchWithOfflineQueue, readInstantCache } from '@/lib/api-client';
@@ -28,6 +28,8 @@ interface Product {
   sku: string;
   barcode: string | null;
   hsnCode: string | null;
+  sacCode?: string | null;
+  isService?: boolean;
   sellingPrice: number;
   dealerPrice: number;
   mrp: number;
@@ -55,9 +57,14 @@ interface CompletedReceipt {
   paymentMode: string;
   subtotal: number;
   discount: number;
+  couponDiscount?: number;
   tax: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
   total: number;
   paid: number;
+  stockWarning?: string;
   items: Array<{ name: string; qty: number; rate: number; amount: number; variant?: string }>;
 }
 
@@ -73,6 +80,9 @@ export default function PosCounterPage() {
   const [dealerId, setDealerId] = useState('');
   const [godownId, setGodownId] = useState('');
   const [isGstInvoice, setIsGstInvoice] = useState(true);
+  const [isTaxInclusive, setIsTaxInclusive] = useState(false);
+  const [billDiscountType, setBillDiscountType] = useState<'PERCENT' | 'FLAT'>('PERCENT');
+  const [billDiscountValue, setBillDiscountValue] = useState('');
   const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'NEFT_RTGS'>('CASH');
   const [cashTendered, setCashTendered] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -162,8 +172,7 @@ export default function PosCounterPage() {
   }
 
   const cartSummary = useMemo(() => {
-    return cart.reduce(
-      (acc, line) => {
+    const pricedLines = cart.map((line) => {
         const packFactor =
           prefs.enableMultiUom &&
           line.usePack &&
@@ -180,18 +189,56 @@ export default function PosCounterPage() {
           discountPercent: line.discountPercent,
           taxPercent: line.product.taxPercent,
           isGstApplicable: isGstInvoice,
+          isTaxInclusive,
         });
         return {
-          itemsCount: acc.itemsCount + effectiveQty,
-          subtotal: acc.subtotal + calc.grossAmount,
-          discount: acc.discount + calc.discountAmount,
-          tax: acc.tax + calc.taxAmount,
-          total: acc.total + calc.netAmount,
+          effectiveQty,
+          totals: calc,
+          taxPercent: isGstInvoice ? line.product.taxPercent : 0,
         };
-      },
-      { itemsCount: 0, subtotal: 0, discount: 0, tax: 0, total: 0 },
+      });
+    const discountBasis = pricedLines.reduce(
+      (sum, line) =>
+        sum + (isTaxInclusive ? line.totals.netAmount : line.totals.taxableAmount),
+      0,
     );
-  }, [cart, isGstInvoice, prefs.enableMultiUom]);
+    const discountValue = Math.max(0, Number(billDiscountValue) || 0);
+    const billDiscountAmount = Number(
+      Math.min(
+        discountBasis,
+        billDiscountType === 'PERCENT'
+          ? (discountBasis * Math.min(100, discountValue)) / 100
+          : discountValue,
+      ).toFixed(2),
+    );
+    const adjustedLines = applyBillDiscount(
+      pricedLines.map(({ totals, taxPercent }) => ({ totals, taxPercent })),
+      billDiscountAmount,
+      isTaxInclusive,
+    );
+    return adjustedLines.reduce(
+      (acc, totals, index) => ({
+        itemsCount: acc.itemsCount + pricedLines[index].effectiveQty,
+        subtotal: acc.subtotal + totals.grossAmount,
+        discount: acc.discount + totals.discountAmount,
+        taxable: acc.taxable + totals.taxableAmount,
+        tax: acc.tax + totals.taxAmount,
+        total: acc.total + totals.netAmount,
+        billDiscountAmount,
+        lines: [...acc.lines, totals],
+      }),
+      {
+        itemsCount: 0,
+        subtotal: 0,
+        discount: 0,
+        taxable: 0,
+        tax: 0,
+        total: 0,
+        billDiscountAmount: 0,
+        lines: [] as ReturnType<typeof calculateLineTotals>[],
+      },
+    );
+  }, [cart, isGstInvoice, isTaxInclusive, prefs.enableMultiUom, billDiscountType, billDiscountValue]);
 
   async function handleCheckout() {
     setError(null);
@@ -235,6 +282,11 @@ export default function PosCounterPage() {
         id: string;
         invoiceNumber: string;
         totalAmount: number;
+        stockWarning?: string;
+        couponDiscount?: number;
+        cgstAmount?: number;
+        sgstAmount?: number;
+        igstAmount?: number;
       }>(
         '/sales/invoices',
         'POST',
@@ -242,6 +294,8 @@ export default function PosCounterPage() {
           dealerId: targetDealerId,
           godownId: godownId || undefined,
           isGstInvoice,
+          isTaxInclusive,
+          billDiscountAmount: cartSummary.billDiscountAmount,
           invoiceDate: new Date().toISOString().slice(0, 10),
           couponCode: appliedCoupon?.code || undefined,
           redeemLoyaltyPoints: Number(redeemPoints) > 0 ? Math.floor(Number(redeemPoints)) : undefined,
@@ -278,10 +332,15 @@ export default function PosCounterPage() {
         paymentMode,
         subtotal: cartSummary.subtotal,
         discount: cartSummary.discount,
+        couponDiscount: res.queuedOffline ? undefined : res.data?.couponDiscount,
         tax: cartSummary.tax,
+        cgstAmount: res.queuedOffline ? undefined : res.data?.cgstAmount,
+        sgstAmount: res.queuedOffline ? undefined : res.data?.sgstAmount,
+        igstAmount: res.queuedOffline ? undefined : res.data?.igstAmount,
         total: finalTotal,
         paid: finalTotal,
-        items: cart.map((l) => {
+        stockWarning: res.queuedOffline ? undefined : res.data?.stockWarning,
+        items: cart.map((l, index) => {
           const packFactor =
             prefs.enableMultiUom && l.usePack && (l.product.unitConversionRate ?? 1) > 1
               ? l.product.unitConversionRate ?? 1
@@ -292,7 +351,7 @@ export default function PosCounterPage() {
             name: l.product.name,
             qty: q,
             rate,
-            amount: q * rate * (1 - l.discountPercent / 100),
+            amount: cartSummary.lines[index]?.netAmount ?? q * rate,
             variant: l.variantLabel || undefined,
           };
         }),
@@ -302,6 +361,7 @@ export default function PosCounterPage() {
       setCouponInput('');
       setAppliedCoupon(null);
       setRedeemPoints('');
+      setBillDiscountValue('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'POS checkout failed');
     } finally {
@@ -309,7 +369,12 @@ export default function PosCounterPage() {
     }
   }
 
-  const changeDue = Math.max(0, (Number(cashTendered) || 0) - cartSummary.total);
+  const changeDue = Math.max(
+    0,
+    (Number(cashTendered) || 0) -
+      cartSummary.total +
+      (appliedCoupon?.discountAmount ?? 0),
+  );
 
   return (
     <ErpShell
@@ -360,6 +425,11 @@ export default function PosCounterPage() {
             <div className="border-b border-dashed border-slate-400 py-1.5 text-[10px]">
               Customer: {receipt.customerName} • Paid via {receipt.paymentMode}
             </div>
+            {receipt.stockWarning && (
+              <div className="border-b border-dashed border-amber-500 py-1.5 text-[10px] font-bold text-amber-800">
+                ⚠ {receipt.stockWarning}
+              </div>
+            )}
             <div className="space-y-1 border-b border-dashed border-slate-400 py-1.5">
               {receipt.items.map((it, idx) => (
                 <div key={idx}>
@@ -381,9 +451,42 @@ export default function PosCounterPage() {
                 <span>₹{receipt.subtotal.toFixed(2)}</span>
               </div>
               {receipt.tax > 0 && (
+                receipt.igstAmount ? (
+                  <div className="flex justify-between">
+                    <span>IGST</span>
+                    <span>₹{receipt.igstAmount.toFixed(2)}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between">
+                      <span>CGST</span>
+                      <span>₹{(receipt.cgstAmount ?? receipt.tax / 2).toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>SGST</span>
+                      <span>
+                        {(receipt.sgstAmount ?? receipt.tax - receipt.tax / 2).toFixed(2)}
+                      </span>
+                    </div>
+                  </>
+                )
+              )}
+              {receipt.discount > 0 && (
                 <div className="flex justify-between">
-                  <span>GST</span>
-                  <span>₹{receipt.tax.toFixed(2)}</span>
+                  <span>Discount</span>
+                  <span>-₹{receipt.discount.toFixed(2)}</span>
+                </div>
+              )}
+              {receipt.couponDiscount && receipt.couponDiscount > 0 && (
+                <div className="flex justify-between">
+                  <span>Coupon</span>
+                  <span>-₹{receipt.couponDiscount.toFixed(2)}</span>
+                </div>
+              )}
+              {(receipt.couponDiscount ?? 0) > 0 && (
+                <div className="flex justify-between">
+                  <span>Coupon</span>
+                  <span>-₹{(receipt.couponDiscount ?? 0).toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-slate-300 pt-1 text-xs font-bold">
@@ -447,7 +550,7 @@ export default function PosCounterPage() {
                   <div>
                     <div className="text-xs font-bold text-slate-900 line-clamp-2">{p.name}</div>
                     <div className="mt-0.5 text-[10px] text-slate-500">
-                      {p.sku} • Stock: {p.currentStock}
+                      {p.sku} • {p.isService ? 'Service' : `Stock: ${p.currentStock}`}
                     </div>
                   </div>
                   <div className="mt-2 flex items-center justify-between">
@@ -486,6 +589,14 @@ export default function PosCounterPage() {
                   onChange={(e) => setIsGstInvoice(e.target.checked)}
                 />
                 GST
+              </label>
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={isTaxInclusive}
+                  onChange={(e) => setIsTaxInclusive(e.target.checked)}
+                />
+                Prices include GST
               </label>
             </div>
 
@@ -627,6 +738,30 @@ export default function PosCounterPage() {
               <div className="flex justify-between text-slate-600">
                 <span>GST Tax</span>
                 <span>₹{cartSummary.tax.toFixed(2)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-slate-600">
+                <label htmlFor="pos-bill-discount">Bill Discount</label>
+                <div className="flex gap-1">
+                  <input
+                    id="pos-bill-discount"
+                    type="number"
+                    min={0}
+                    max={billDiscountType === 'PERCENT' ? 100 : undefined}
+                    step="0.01"
+                    value={billDiscountValue}
+                    onChange={(e) => setBillDiscountValue(e.target.value)}
+                    className="w-20 rounded border border-slate-300 px-2 py-1 text-right"
+                  />
+                  <select
+                    value={billDiscountType}
+                    onChange={(e) => setBillDiscountType(e.target.value as 'PERCENT' | 'FLAT')}
+                    aria-label="Bill discount type"
+                    className="rounded border border-slate-300 bg-white px-1.5"
+                  >
+                    <option value="PERCENT">%</option>
+                    <option value="FLAT">₹</option>
+                  </select>
+                </div>
               </div>
               {appliedCoupon && (
                 <div className="flex justify-between font-semibold text-emerald-700">

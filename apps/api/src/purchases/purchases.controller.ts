@@ -55,6 +55,8 @@ const createBillSchema = z.object({
   purchaseDate: z.string().min(8),
   dueDate: z.string().optional(),
   isReverseCharge: z.boolean().optional(),
+  isTaxInclusive: z.boolean().optional(),
+  billDiscountAmount: z.number().min(0).optional(),
   costCentreId: z.string().uuid().optional(),
   currencyCode: z.string().min(3).max(6).optional(),
   exchangeRate: z.number().positive().max(100000).optional(),
