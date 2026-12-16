@@ -244,6 +244,27 @@ export function InvoicePrintView({
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
+          .dgyard-bill-sheet table {
+            width: 100% !important;
+            table-layout: fixed !important;
+            break-inside: auto !important;
+            page-break-inside: auto !important;
+          }
+          .dgyard-bill-sheet thead {
+            display: table-header-group !important;
+          }
+          .dgyard-bill-sheet tbody {
+            break-inside: auto !important;
+          }
+          .dgyard-bill-sheet tbody tr {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .dgyard-bill-sheet th,
+          .dgyard-bill-sheet td {
+            overflow-wrap: anywhere !important;
+            word-break: normal !important;
+          }
         }
       `}</style>
 

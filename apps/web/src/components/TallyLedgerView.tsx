@@ -181,6 +181,7 @@ export function TallyLedgerView({
                   business,
                   fromDate,
                   toDate,
+                  setup,
                 })
               }
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
@@ -196,6 +197,7 @@ export function TallyLedgerView({
                   business,
                   fromDate,
                   toDate,
+                  setup,
                 })
               }
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { PERMISSIONS, SUPPORTED_CURRENCIES, calculateLineTotals } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
-import { VoucherPrintView } from '@/components/voucher-print-view';
+import { VoucherPrintView, type PrintableVoucherData } from '@/components/voucher-print-view';
 import {
   QuickDealerModal,
   QuickProductModal,
@@ -93,6 +93,27 @@ const STATUS_BADGE: Record<string, string> = {
 export default function QuotationsPage() {
   const { user } = useAuth();
   const { prefs } = useBusinessPreferences();
+  const businessProfile: InvoiceBusinessProfile = {
+    name: prefs.name || user?.business.name || 'Authorized Company',
+    legalName: prefs.legalName,
+    tagline: prefs.tagline,
+    gstin: prefs.gstin,
+    phone: prefs.phone,
+    email: prefs.email,
+    address: prefs.address,
+    city: prefs.city,
+    state: prefs.state,
+    pinCode: prefs.pinCode,
+    logoDataUrl: prefs.logoDataUrl,
+    invoicePageSize: prefs.invoicePageSize,
+    invoiceFooterNote: prefs.invoiceFooterNote,
+    signatureDataUrl: prefs.signatureDataUrl,
+    stampDataUrl: prefs.stampDataUrl,
+    digitalSignatureEnabled: prefs.digitalSignatureEnabled,
+    signatoryName: prefs.signatoryName,
+    signatoryDesignation: prefs.signatoryDesignation,
+    defaultPrintFormat: prefs.defaultPrintFormat,
+  };
   const canCreate = user?.permissions.includes(PERMISSIONS.SALES_CREATE) ?? false;
   const canManageDealers = user?.permissions.includes(PERMISSIONS.DEALERS_MANAGE) ?? false;
   const canManageProducts = user?.permissions.includes(PERMISSIONS.PRODUCTS_MANAGE) ?? false;
@@ -295,40 +316,58 @@ export default function QuotationsPage() {
     }
   }
 
-  function shareQuoteWhatsApp(q: QuotationRow) {
-    void whatsappVoucherPdf(
-      {
-        docHeading: 'Quotation / Estimate',
-        docNumber: q.quotationNumber,
-        docDate: q.quotationDate,
-        validUntil: q.validUntil,
-        partyLabel: 'Prepared For',
-        partyName: q.dealer.shopName || q.dealer.name,
-        partySublabel: [
-          q.contactName ? `Attn: ${q.contactName}` : null,
-          q.contactMobile || q.dealer.mobile || null,
-          !q.contactName && q.dealer.name !== q.dealer.shopName ? q.dealer.name : null,
-        ]
+  function getQuoteVoucher(q: QuotationRow): PrintableVoucherData {
+    return {
+      docCategory: 'QUOTATION',
+      docHeading: 'QUOTATION / ESTIMATE',
+      docNumber: q.quotationNumber,
+      docDate: q.quotationDate,
+      extraMeta: [
+        ...(q.validUntil
+          ? [{ label: 'Valid Until', value: new Date(q.validUntil).toLocaleDateString('en-IN') }]
+          : []),
+        ...(q.currencyCode && q.currencyCode !== 'INR'
+          ? [{
+              label: 'Foreign Estimate',
+              value: `${q.currencyCode} ${(q.totalAmount / (q.exchangeRate || 1)).toFixed(2)} (@ ₹${Number(q.exchangeRate || 1).toFixed(2)})`,
+            }]
+          : []),
+      ],
+      partyLabel: 'Prepared For',
+      partyName: q.dealer.shopName || q.dealer.name,
+      partyPhone: q.contactMobile || q.dealer.mobile || undefined,
+      partySublabel: [
+        q.contactName ? `Attn: ${q.contactName}` : null,
+        q.contactMobile || q.dealer.mobile || null,
+        !q.contactName && q.dealer.name !== q.dealer.shopName ? q.dealer.name : null,
+      ]
+        .filter(Boolean)
+        .join(' • ') || undefined,
+      partyGstin: q.dealer.gstin,
+      items: q.items.map((it) => ({
+        id: it.id,
+        name: it.product.name,
+        sublabel: [`SKU: ${it.product.sku}`, it.variantLabel || null]
           .filter(Boolean)
-          .join(' • ') || undefined,
-        partyGstin: q.dealer.gstin,
-        items: q.items.map((it) => ({
-          name: it.product.name,
-          hsnCode: it.product.hsnCode,
-          quantity: it.quantity,
-          unitPrice: it.unitPrice,
-          discountPercent: it.discountPercent,
-          taxPercent: it.taxPercent,
-          totalAmount: it.totalAmount,
-        })),
-        subtotal: q.subtotal,
-        taxAmount: q.taxAmount,
-        totalAmount: q.totalAmount,
-        notesText: q.termsAndNotes,
-      },
-      q.contactMobile || q.dealer.mobile,
-      { ...prefs, name: prefs.name || user?.business.name || 'Authorized Company' },
-    );
+          .join(' • '),
+        hsnCode: it.product.hsnCode,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        discountPercent: it.discountPercent,
+        taxPercent: it.taxPercent,
+        totalAmount: it.totalAmount,
+      })),
+      subtotal: q.subtotal,
+      taxAmount: q.taxAmount,
+      totalAmount: q.totalAmount,
+      notesLabel: 'Terms & Validity Notes',
+      notesText: q.termsAndNotes || prefs.invoiceFooterNote || undefined,
+    };
+  }
+
+  function shareQuoteWhatsApp(q: QuotationRow) {
+    const voucher = getQuoteVoucher(q);
+    void whatsappVoucherPdf(voucher, voucher.partyPhone, businessProfile);
   }
 
   return (
@@ -396,84 +435,8 @@ export default function QuotationsPage() {
 
       {printQuote && (
         <VoucherPrintView
-          business={{
-            name: prefs.name || 'Authorized Company',
-            legalName: prefs.legalName,
-            tagline: prefs.tagline,
-            gstin: prefs.gstin,
-            phone: prefs.phone,
-            email: prefs.email,
-            address: prefs.address,
-            city: prefs.city,
-            state: prefs.state,
-            pinCode: prefs.pinCode,
-            logoDataUrl: prefs.logoDataUrl,
-            invoicePageSize: prefs.invoicePageSize,
-            invoiceFooterNote: prefs.invoiceFooterNote,
-            signatureDataUrl: prefs.signatureDataUrl,
-            stampDataUrl: prefs.stampDataUrl,
-            digitalSignatureEnabled: prefs.digitalSignatureEnabled,
-            signatoryName: prefs.signatoryName,
-            signatoryDesignation: prefs.signatoryDesignation,
-            defaultPrintFormat: prefs.defaultPrintFormat,
-          } satisfies InvoiceBusinessProfile}
-          voucher={{
-            docCategory: 'QUOTATION',
-            docHeading: 'QUOTATION / ESTIMATE',
-            docNumber: printQuote.quotationNumber,
-            docDate: printQuote.quotationDate,
-            extraMeta: [
-              ...(printQuote.validUntil
-                ? [
-                    {
-                      label: 'Valid Until',
-                      value: new Date(printQuote.validUntil).toLocaleDateString('en-IN'),
-                    },
-                  ]
-                : []),
-              ...(printQuote.currencyCode && printQuote.currencyCode !== 'INR'
-                ? [
-                    {
-                      label: 'Foreign Estimate',
-                      value: `${printQuote.currencyCode} ${(printQuote.totalAmount / (printQuote.exchangeRate || 1)).toFixed(2)} (@ ₹${Number(printQuote.exchangeRate || 1).toFixed(2)})`,
-                    },
-                  ]
-                : []),
-            ],
-            partyLabel: 'Prepared For',
-            partyName: printQuote.dealer.shopName || printQuote.dealer.name,
-            partyPhone: printQuote.contactMobile || printQuote.dealer.mobile || undefined,
-            partySublabel: [
-              printQuote.contactName ? `Attn: ${printQuote.contactName}` : null,
-              printQuote.contactMobile || printQuote.dealer.mobile || null,
-              !printQuote.contactName && printQuote.dealer.name !== printQuote.dealer.shopName
-                ? printQuote.dealer.name
-                : null,
-            ]
-              .filter(Boolean)
-              .join(' • ') || undefined,
-            partyGstin: printQuote.dealer.gstin,
-            items: printQuote.items.map((it) => ({
-              id: it.id,
-              name: it.product.name,
-              sublabel: [
-                `SKU: ${it.product.sku}`,
-                it.variantLabel || null,
-              ]
-                .filter(Boolean)
-                .join(' • '),
-              quantity: it.quantity,
-              unitPrice: it.unitPrice,
-              discountPercent: it.discountPercent,
-              taxPercent: it.taxPercent,
-              totalAmount: it.totalAmount,
-            })),
-            subtotal: printQuote.subtotal,
-            taxAmount: printQuote.taxAmount,
-            totalAmount: printQuote.totalAmount,
-            notesLabel: 'Terms & Validity Notes',
-            notesText: printQuote.termsAndNotes || prefs.invoiceFooterNote || undefined,
-          }}
+          business={businessProfile}
+          voucher={getQuoteVoucher(printQuote)}
           onClose={() => setPrintQuote(null)}
         />
       )}
@@ -848,45 +811,7 @@ export default function QuotationsPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        void emailVoucherPdf(
-                          {
-                            docHeading: 'Quotation / Estimate',
-                            docNumber: q.quotationNumber,
-                            docDate: q.quotationDate,
-                            validUntil: q.validUntil,
-                            partyLabel: 'Prepared For',
-                            partyName: q.dealer.shopName || q.dealer.name,
-                            partySublabel: [
-                              q.contactName ? `Attn: ${q.contactName}` : null,
-                              q.contactMobile || q.dealer.mobile || null,
-                              !q.contactName && q.dealer.name !== q.dealer.shopName
-                                ? q.dealer.name
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' • ') || undefined,
-                            partyGstin: q.dealer.gstin,
-                            items: q.items.map((it) => ({
-                              name: it.product.name,
-                              hsnCode: it.product.hsnCode,
-                              quantity: it.quantity,
-                              unitPrice: it.unitPrice,
-                              discountPercent: it.discountPercent,
-                              taxPercent: it.taxPercent,
-                              totalAmount: it.totalAmount,
-                            })),
-                            subtotal: q.subtotal,
-                            taxAmount: q.taxAmount,
-                            totalAmount: q.totalAmount,
-                            notesText: q.termsAndNotes,
-                          },
-                          {
-                            ...prefs,
-                            name: prefs.name || user?.business.name || 'Authorized Company',
-                          },
-                        )
-                      }
+                      onClick={() => void emailVoucherPdf(getQuoteVoucher(q), businessProfile)}
                       className="font-semibold text-indigo-700 hover:underline"
                     >
                       Email PDF

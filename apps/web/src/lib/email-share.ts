@@ -1,18 +1,18 @@
 import { apiFetch } from './api-client';
 import type { InvoiceBusinessProfile, PrintableInvoice } from './invoice-print';
 import {
+  type LedgerPageSetup,
   type TallyLedgerData,
   computeTallyTotals,
   formatTallyAmount,
   formatTallyDate,
 } from './ledger-print';
+import type { GeneratedPdfResult, PrintableVoucherPdfInput } from './pdf-generator';
 import {
-  type GeneratedPdfResult,
-  type PrintableVoucherPdfInput,
-  generateInvoicePdf,
-  generateLedgerPdf,
-  generateVoucherPdf,
-} from './pdf-generator';
+  generateInvoicePrintPdf,
+  generateLedgerPrintPdf,
+  generateVoucherPrintPdf,
+} from './print-pdf';
 
 export function formatCompanyEmailSignature(business?: InvoiceBusinessProfile | null): string {
   const company = business?.legalName?.trim() || business?.name?.trim() || 'Our Company';
@@ -68,6 +68,18 @@ function showPdfShareToast(message: string): void {
   window.setTimeout(() => {
     el.remove();
   }, 6500);
+}
+
+async function preparePrintPdf(
+  generate: () => Promise<GeneratedPdfResult>,
+): Promise<GeneratedPdfResult | null> {
+  try {
+    return await generate();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Unknown PDF rendering error.';
+    showPdfShareToast(`Could not create the print-format PDF. ${detail}`);
+    return null;
+  }
 }
 
 function downloadGeneratedPdf(pdf: GeneratedPdfResult): void {
@@ -253,7 +265,8 @@ export async function emailInvoicePdf(
   inv: PrintableInvoice & { dealer: { email?: string | null } },
   business?: InvoiceBusinessProfile | null,
 ): Promise<void> {
-  const pdf = generateInvoicePdf(inv, business);
+  const pdf = await preparePrintPdf(() => generateInvoicePrintPdf(inv, business));
+  if (!pdf) return;
   const { subject, body } = buildShortVoucherEmailText({
     docHeading: inv.isGstInvoice ? 'Tax Invoice' : 'Bill of Supply',
     docNumber: inv.invoiceNumber,
@@ -276,7 +289,8 @@ export async function whatsappInvoicePdf(
   inv: PrintableInvoice,
   business?: InvoiceBusinessProfile | null,
 ): Promise<void> {
-  const pdf = generateInvoicePdf(inv, business);
+  const pdf = await preparePrintPdf(() => generateInvoicePrintPdf(inv, business));
+  if (!pdf) return;
   await sharePdfViaWhatsApp({
     pdf,
     phone: inv.dealer.mobile,
@@ -288,7 +302,8 @@ export async function emailVoucherPdf(
   voucher: PrintableVoucherPdfInput & { partyEmail?: string | null },
   business?: InvoiceBusinessProfile | null,
 ): Promise<void> {
-  const pdf = generateVoucherPdf(voucher, business);
+  const pdf = await preparePrintPdf(() => generateVoucherPrintPdf(voucher, business));
+  if (!pdf) return;
   const { subject, body } = buildShortVoucherEmailText({
     docHeading: voucher.docHeading,
     docNumber: voucher.docNumber,
@@ -311,7 +326,8 @@ export async function whatsappVoucherPdf(
   phone?: string | null,
   business?: InvoiceBusinessProfile | null,
 ): Promise<void> {
-  const pdf = generateVoucherPdf(voucher, business);
+  const pdf = await preparePrintPdf(() => generateVoucherPrintPdf(voucher, business));
+  if (!pdf) return;
   await sharePdfViaWhatsApp({
     pdf,
     phone,
@@ -324,9 +340,13 @@ export async function emailLedgerPdf(params: {
   business?: InvoiceBusinessProfile | null;
   fromDate?: string;
   toDate?: string;
+  setup?: LedgerPageSetup;
 }): Promise<void> {
-  const { ledger, business, fromDate, toDate } = params;
-  const pdf = generateLedgerPdf(ledger, business, fromDate, toDate);
+  const { ledger, business, fromDate, toDate, setup } = params;
+  const pdf = await preparePrintPdf(() =>
+    generateLedgerPrintPdf(ledger, business, fromDate, toDate, setup),
+  );
+  if (!pdf) return;
   const companyName = business?.name?.trim() || 'Authorized Company';
   const totals = computeTallyTotals(ledger);
   const periodText =
@@ -354,8 +374,18 @@ export async function whatsappLedgerPdf(params: {
   business?: InvoiceBusinessProfile | null;
   fromDate?: string;
   toDate?: string;
+  setup?: LedgerPageSetup;
 }): Promise<void> {
-  const pdf = generateLedgerPdf(params.ledger, params.business, params.fromDate, params.toDate);
+  const pdf = await preparePrintPdf(() =>
+    generateLedgerPrintPdf(
+      params.ledger,
+      params.business,
+      params.fromDate,
+      params.toDate,
+      params.setup,
+    ),
+  );
+  if (!pdf) return;
   await sharePdfViaWhatsApp({
     pdf,
     phone: params.phone,

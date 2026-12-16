@@ -224,29 +224,7 @@ export function VoucherPrintView({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                void whatsappVoucherPdf(
-                  {
-                    docHeading: voucher.docHeading,
-                    docNumber: voucher.docNumber,
-                    docDate: voucher.docDate,
-                    extraMeta: voucher.extraMeta,
-                    partyLabel: voucher.partyLabel,
-                    partyName: voucher.partyName,
-                    partySublabel: voucher.partySublabel,
-                    partyGstin: voucher.partyGstin,
-                    partyAddress: voucher.partyAddress,
-                    items: voucher.items,
-                    subtotal: voucher.subtotal,
-                    taxAmount: voucher.taxAmount,
-                    totalAmount: voucher.totalAmount,
-                    notesText: voucher.notesText,
-                    hidePriceInChallan: voucher.hidePriceInChallan,
-                  },
-                  voucher.partyPhone,
-                  business,
-                )
-              }
+              onClick={() => void whatsappVoucherPdf(voucher, voucher.partyPhone, business)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
             >
               <MessageCircle className="h-3.5 w-3.5" />
@@ -254,29 +232,7 @@ export function VoucherPrintView({
             </button>
             <button
               type="button"
-              onClick={() =>
-                void emailVoucherPdf(
-                  {
-                    docHeading: voucher.docHeading,
-                    docNumber: voucher.docNumber,
-                    docDate: voucher.docDate,
-                    extraMeta: voucher.extraMeta,
-                    partyLabel: voucher.partyLabel,
-                    partyName: voucher.partyName,
-                    partyEmail: voucher.partyEmail,
-                    partySublabel: voucher.partySublabel,
-                    partyGstin: voucher.partyGstin,
-                    partyAddress: voucher.partyAddress,
-                    items: voucher.items,
-                    subtotal: voucher.subtotal,
-                    taxAmount: voucher.taxAmount,
-                    totalAmount: voucher.totalAmount,
-                    notesText: voucher.notesText,
-                    hidePriceInChallan: voucher.hidePriceInChallan,
-                  },
-                  business,
-                )
-              }
+              onClick={() => void emailVoucherPdf(voucher, business)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
             >
               <Mail className="h-3.5 w-3.5" />

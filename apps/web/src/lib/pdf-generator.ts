@@ -20,6 +20,7 @@ export interface GeneratedPdfResult {
 }
 
 export interface PrintableVoucherPdfInput {
+  docCategory?: 'QUOTATION' | 'CHALLAN' | 'SALES_RETURN' | 'PURCHASE_RETURN';
   docHeading: string;
   docNumber: string;
   docDate: string;
@@ -27,10 +28,13 @@ export interface PrintableVoucherPdfInput {
   extraMeta?: Array<{ label: string; value: string }>;
   partyLabel?: string;
   partyName: string;
+  partyEmail?: string | null;
+  partyPhone?: string | null;
   partySublabel?: string | null;
   partyGstin?: string | null;
   partyAddress?: string | null;
   items: Array<{
+    id?: string;
     name: string;
     sublabel?: string | null;
     hsnCode?: string | null;
@@ -44,7 +48,9 @@ export interface PrintableVoucherPdfInput {
   subtotal?: number;
   taxAmount?: number;
   totalAmount: number;
+  notesLabel?: string;
   notesText?: string | null;
+  showReceiverSignature?: boolean;
   hidePriceInChallan?: boolean;
 }
 
@@ -256,11 +262,17 @@ export function generateInvoicePdf(
   autoTable(doc, {
     startY: y,
     margin: { left: 14, right: 14 },
+    showHead: 'everyPage',
+    showFoot: 'everyPage',
+    pageBreak: 'auto',
+    rowPageBreak: 'avoid',
     headStyles: { fillColor: [67, 56, 202], textColor: 255, fontSize: 8, fontStyle: 'bold' },
     bodyStyles: { fontSize: 8, textColor: [30, 41, 59] },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: {
       0: { halign: 'center', cellWidth: 10 },
-      2: { cellWidth: 20 },
+      1: { cellWidth: 55, overflow: 'linebreak' },
+      2: { cellWidth: 20, overflow: 'linebreak' },
       3: { halign: 'right', cellWidth: 16 },
       4: { halign: 'right', cellWidth: 24 },
       5: { halign: 'right', cellWidth: 20 },
@@ -281,15 +293,21 @@ export function generateInvoicePdf(
   });
 
   const finalY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 30) + 6;
+  const pageH = doc.internal.pageSize.getHeight();
+  let totalsStartY = finalY;
+  if (totalsStartY > pageH - 62) {
+    doc.addPage();
+    totalsStartY = 20;
+  }
 
   // Totals block
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Amount in Words: ${amountToIndianWords(invoice.totalAmount)}`, 14, finalY);
+  doc.text(`Amount in Words: ${amountToIndianWords(invoice.totalAmount)}`, 14, totalsStartY);
 
   const totalsX = pageW - 14;
-  let ty = finalY;
+  let ty = totalsStartY;
   doc.text(`Subtotal: ${fmtRs(invoice.subtotal)}`, totalsX, ty, { align: 'right' });
   ty += 4.5;
   if (invoice.discountAmount > 0) {
@@ -315,7 +333,7 @@ export function generateInvoicePdf(
     { align: 'right' },
   );
 
-  drawFooterSignatory(doc, Math.max(finalY + 18, ty + 10), business, business?.invoiceFooterNote);
+  drawFooterSignatory(doc, Math.max(totalsStartY + 18, ty + 10), business, business?.invoiceFooterNote);
   return finalizePdf(doc, `Invoice-${invoice.invoiceNumber}`);
 }
 

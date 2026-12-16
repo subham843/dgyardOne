@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
-import { VoucherPrintView } from '@/components/voucher-print-view';
+import { VoucherPrintView, type PrintableVoucherData } from '@/components/voucher-print-view';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { emailVoucherPdf, whatsappVoucherPdf } from '@/lib/email-share';
@@ -77,6 +77,27 @@ const todayStr = () => new Date().toISOString().slice(0, 10);
 export default function DeliveryChallansPage() {
   const { user } = useAuth();
   const { prefs } = useBusinessPreferences();
+  const businessProfile: InvoiceBusinessProfile = {
+    name: prefs.name || user?.business.name || 'Authorized Company',
+    legalName: prefs.legalName,
+    tagline: prefs.tagline,
+    gstin: prefs.gstin,
+    phone: prefs.phone,
+    email: prefs.email,
+    address: prefs.address,
+    city: prefs.city,
+    state: prefs.state,
+    pinCode: prefs.pinCode,
+    logoDataUrl: prefs.logoDataUrl,
+    invoicePageSize: prefs.invoicePageSize,
+    invoiceFooterNote: prefs.invoiceFooterNote,
+    signatureDataUrl: prefs.signatureDataUrl,
+    stampDataUrl: prefs.stampDataUrl,
+    digitalSignatureEnabled: prefs.digitalSignatureEnabled,
+    signatoryName: prefs.signatoryName,
+    signatoryDesignation: prefs.signatoryDesignation,
+    defaultPrintFormat: prefs.defaultPrintFormat,
+  };
   const canCreate = user?.permissions.includes(PERMISSIONS.SALES_CREATE) ?? false;
 
   const [tab, setTab] = useState<'list' | 'create'>('list');
@@ -104,6 +125,51 @@ export default function DeliveryChallansPage() {
   const [lines, setLines] = useState<ChallanLine[]>([
     { productId: '', quantity: 1, unitPrice: '0', batchNumber: '', serialNumbers: '', variantLabel: '' },
   ]);
+
+  function getChallanVoucher(challan: ChallanRow): PrintableVoucherData {
+    return {
+      docCategory: 'CHALLAN',
+      docHeading: `DELIVERY CHALLAN (${challan.challanType.replace(/_/g, ' ')})`,
+      docNumber: challan.challanNumber,
+      docDate: challan.challanDate,
+      extraMeta: [
+        { label: 'Dispatch From', value: challan.godown.name },
+        ...(challan.transporterName
+          ? [{ label: 'Transporter', value: challan.transporterName }]
+          : []),
+        ...(challan.vehicleNumber ? [{ label: 'Vehicle #', value: challan.vehicleNumber }] : []),
+        ...(challan.lrNumber ? [{ label: 'LR / GR #', value: challan.lrNumber }] : []),
+        ...(challan.ewayBillNumber ? [{ label: 'E-Way Bill', value: challan.ewayBillNumber }] : []),
+      ],
+      partyLabel: 'Consignee / Party',
+      partyName: challan.dealer.shopName || challan.dealer.name,
+      partyPhone: challan.dealer.mobile,
+      partySublabel: `${challan.dealer.name} • ${challan.dealer.mobile}`,
+      partyGstin: challan.dealer.gstin,
+      items: challan.items.map((item) => ({
+        id: item.id,
+        name: item.product.name,
+        sublabel: [
+          `SKU: ${item.product.sku}`,
+          item.batchNumber ? `Batch: ${item.batchNumber}` : null,
+          item.variantLabel || null,
+          item.serialNumbers ? `S/N: ${item.serialNumbers}` : null,
+        ]
+          .filter(Boolean)
+          .join(' • '),
+        hsnCode: item.product.hsnCode,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        totalAmount: item.totalAmount,
+      })),
+      totalAmount: challan.items.reduce((sum, item) => sum + Number(item.totalAmount ?? 0), 0),
+      notesLabel: 'Challan Declaration',
+      notesText:
+        prefs.invoiceFooterNote ||
+        'Goods dispatched on approval / transit under Delivery Challan.',
+      showReceiverSignature: true,
+    };
+  }
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -277,72 +343,8 @@ export default function DeliveryChallansPage() {
 
       {printChallan && (
         <VoucherPrintView
-          business={{
-            name: prefs.name || 'Authorized Company',
-            legalName: prefs.legalName,
-            tagline: prefs.tagline,
-            gstin: prefs.gstin,
-            phone: prefs.phone,
-            email: prefs.email,
-            address: prefs.address,
-            city: prefs.city,
-            state: prefs.state,
-            pinCode: prefs.pinCode,
-            logoDataUrl: prefs.logoDataUrl,
-            invoicePageSize: prefs.invoicePageSize,
-            invoiceFooterNote: prefs.invoiceFooterNote,
-            signatureDataUrl: prefs.signatureDataUrl,
-            stampDataUrl: prefs.stampDataUrl,
-            digitalSignatureEnabled: prefs.digitalSignatureEnabled,
-            signatoryName: prefs.signatoryName,
-            signatoryDesignation: prefs.signatoryDesignation,
-            defaultPrintFormat: prefs.defaultPrintFormat,
-          } satisfies InvoiceBusinessProfile}
-          voucher={{
-            docCategory: 'CHALLAN',
-            docHeading: `DELIVERY CHALLAN (${printChallan.challanType.replace(/_/g, ' ')})`,
-            docNumber: printChallan.challanNumber,
-            docDate: printChallan.challanDate,
-            extraMeta: [
-              { label: 'Dispatch From', value: printChallan.godown.name },
-              ...(printChallan.transporterName
-                ? [{ label: 'Transporter', value: printChallan.transporterName }]
-                : []),
-              ...(printChallan.vehicleNumber
-                ? [{ label: 'Vehicle #', value: printChallan.vehicleNumber }]
-                : []),
-              ...(printChallan.lrNumber ? [{ label: 'LR / GR #', value: printChallan.lrNumber }] : []),
-              ...(printChallan.ewayBillNumber
-                ? [{ label: 'E-Way Bill', value: printChallan.ewayBillNumber }]
-                : []),
-            ],
-            partyLabel: 'Consignee / Party',
-            partyName: printChallan.dealer.shopName || printChallan.dealer.name,
-            partyPhone: printChallan.dealer.mobile,
-            partySublabel: `${printChallan.dealer.name} • ${printChallan.dealer.mobile}`,
-            partyGstin: printChallan.dealer.gstin,
-            items: printChallan.items.map((it) => ({
-              id: it.id,
-              name: it.product.name,
-              sublabel: [
-                `SKU: ${it.product.sku}`,
-                it.batchNumber ? `Batch: ${it.batchNumber}` : null,
-                it.variantLabel || null,
-                it.serialNumbers ? `S/N: ${it.serialNumbers}` : null,
-              ]
-                .filter(Boolean)
-                .join(' • '),
-              quantity: it.quantity,
-              unitPrice: it.unitPrice,
-              totalAmount: it.totalAmount,
-            })),
-            totalAmount: printChallan.items.reduce((s, it) => s + Number(it.totalAmount ?? 0), 0),
-            notesLabel: 'Challan Declaration',
-            notesText:
-              prefs.invoiceFooterNote ||
-              'Goods dispatched on approval / transit under Delivery Challan.',
-            showReceiverSignature: true,
-          }}
+          business={businessProfile}
+          voucher={getChallanVoucher(printChallan)}
           onClose={() => setPrintChallan(null)}
         />
       )}
@@ -652,69 +654,17 @@ export default function DeliveryChallansPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        void whatsappVoucherPdf(
-                          {
-                            docHeading: `Delivery Challan (${c.challanType.replace(/_/g, ' ')})`,
-                            docNumber: c.challanNumber,
-                            docDate: c.challanDate,
-                            partyLabel: 'Consignee / Party',
-                            partyName: c.dealer.shopName || c.dealer.name,
-                            partyGstin: c.dealer.gstin,
-                            extraMeta: [
-                              { label: 'Dispatch From', value: c.godown.name },
-                              ...(c.vehicleNumber ? [{ label: 'Vehicle No', value: c.vehicleNumber }] : []),
-                              ...(c.lrNumber ? [{ label: 'LR / GR No', value: c.lrNumber }] : []),
-                            ],
-                            items: c.items.map((it) => ({
-                              name: it.product.name,
-                              quantity: it.quantity,
-                              unitPrice: it.unitPrice,
-                              totalAmount: it.totalAmount,
-                            })),
-                            totalAmount: c.totalValue,
-                          },
-                          c.dealer.mobile,
-                          {
-                            ...prefs,
-                            name: prefs.name || user?.business.name || 'Authorized Company',
-                          },
-                        )
-                      }
+                      onClick={() => {
+                        const voucher = getChallanVoucher(c);
+                        void whatsappVoucherPdf(voucher, voucher.partyPhone, businessProfile);
+                      }}
                       className="font-semibold text-emerald-700 hover:underline"
                     >
                       WhatsApp PDF
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        void emailVoucherPdf(
-                          {
-                            docHeading: `Delivery Challan (${c.challanType.replace(/_/g, ' ')})`,
-                            docNumber: c.challanNumber,
-                            docDate: c.challanDate,
-                            partyLabel: 'Consignee / Party',
-                            partyName: c.dealer.shopName || c.dealer.name,
-                            partyGstin: c.dealer.gstin,
-                            extraMeta: [
-                              { label: 'Dispatch From', value: c.godown.name },
-                              ...(c.vehicleNumber ? [{ label: 'Vehicle No', value: c.vehicleNumber }] : []),
-                              ...(c.lrNumber ? [{ label: 'LR / GR No', value: c.lrNumber }] : []),
-                            ],
-                            items: c.items.map((it) => ({
-                              name: it.product.name,
-                              quantity: it.quantity,
-                              unitPrice: it.unitPrice,
-                              totalAmount: it.totalAmount,
-                            })),
-                            totalAmount: c.totalValue,
-                          },
-                          {
-                            ...prefs,
-                            name: prefs.name || user?.business.name || 'Authorized Company',
-                          },
-                        )
-                      }
+                      onClick={() => void emailVoucherPdf(getChallanVoucher(c), businessProfile)}
                       className="font-semibold text-indigo-700 hover:underline"
                     >
                       Email PDF
