@@ -412,7 +412,7 @@ export default function StaffPage() {
               onChange={(e) => setRoleCode(e.target.value as UserRoleCode)}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
-              {USER_ROLES.map((code) => (
+              {USER_ROLES.filter((code) => code !== 'OWNER').map((code) => (
                 <option key={code} value={code}>
                   {ROLE_METADATA[code].label}
                 </option>
@@ -626,7 +626,9 @@ export default function StaffPage() {
                 </td>
               </tr>
             ) : (
-              staff.map((m) => {
+              staff
+                .filter((m) => m.role.code !== 'OWNER')
+                .map((m) => {
                 const canDeleteRow = m.role.code !== 'OWNER' && m.id !== user?.memberId;
                 return (
                   <tr key={m.id} className="hover:bg-slate-50">

@@ -366,9 +366,13 @@ export class AuthService {
       ipAddress: context.ipAddress,
     });
 
-    const permissions = membership.role.rolePermissions.map(
+    const rawPermissions = membership.role.rolePermissions.map(
       (rp) => rp.permission.code as PermissionCode,
     );
+    const permissions =
+      membership.role.code !== 'OWNER' && !rawPermissions.includes(PERMISSIONS.ATTENDANCE_SELF)
+        ? [...rawPermissions, PERMISSIONS.ATTENDANCE_SELF]
+        : rawPermissions;
 
     const envPlatformAdmins = (process.env.PLATFORM_ADMIN_MOBILES || '')
       .split(',')

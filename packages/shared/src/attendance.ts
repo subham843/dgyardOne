@@ -74,10 +74,10 @@ export function hasWorkingHoursEnded(
 }
 
 export function isStaffAttendanceEligible(
-  user: { roleCode: string; permissions: readonly PermissionCode[] } | null | undefined,
+  user: { roleCode: string; permissions?: readonly PermissionCode[] } | null | undefined,
 ): boolean {
   if (!user) return false;
-  return user.roleCode !== 'OWNER' && user.permissions.includes(PERMISSIONS.ATTENDANCE_SELF);
+  return user.roleCode !== 'OWNER';
 }
 
 export interface StaffAttendancePhase {

@@ -350,7 +350,11 @@ export class ReportsService {
     const range = this.dateRange(from, to);
     const [members, attendance, visits, orders, payments] = await Promise.all([
       this.prisma.businessMember.findMany({
-        where: { businessId, isActive: true },
+        where: {
+          businessId,
+          isActive: true,
+          role: { code: { not: 'OWNER' } },
+        },
         include: {
           profile: { select: { fullName: true, mobile: true } },
           role: { select: { code: true, name: true } },

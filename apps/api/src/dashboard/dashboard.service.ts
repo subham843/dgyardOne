@@ -118,12 +118,13 @@ export class DashboardService {
         },
       }),
       this.prisma.businessMember.count({
-        where: { businessId, isActive: true },
+        where: { businessId, isActive: true, role: { code: { not: 'OWNER' } } },
       }),
       this.prisma.staffAttendance.findMany({
         where: {
           businessId,
           attendanceDate: { gte: todayRange.from, lte: todayRange.to },
+          member: { role: { code: { not: 'OWNER' } } },
         },
         select: { status: true },
       }),
@@ -133,6 +134,7 @@ export class DashboardService {
           attendanceDate: { gte: todayRange.from, lte: todayRange.to },
           checkInAt: { not: null },
           checkOutAt: null,
+          member: { role: { code: { not: 'OWNER' } } },
         },
       }),
       this.prisma.inventoryBalance.findMany({

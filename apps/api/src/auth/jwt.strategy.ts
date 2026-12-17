@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import {
+  PERMISSIONS,
   computeSubscriptionHealth,
   type PermissionCode,
   type UserRoleCode,
@@ -83,9 +84,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Account is inactive or access revoked');
     }
 
-    const permissions = member.role.rolePermissions.map(
+    const rawPermissions = member.role.rolePermissions.map(
       (rp) => rp.permission.code as PermissionCode,
     );
+    const permissions =
+      member.role.code !== 'OWNER' && !rawPermissions.includes(PERMISSIONS.ATTENDANCE_SELF)
+        ? [...rawPermissions, PERMISSIONS.ATTENDANCE_SELF]
+        : rawPermissions;
 
     const envPlatformAdmins = (process.env.PLATFORM_ADMIN_MOBILES || '')
       .split(',')

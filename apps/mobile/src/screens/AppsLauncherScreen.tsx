@@ -164,7 +164,9 @@ export function AppsLauncherScreen({
       badge: 'ATN',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
-      visible: hasAnyPermission(perms, [PERMISSIONS.ATTENDANCE_SELF, PERMISSIONS.ATTENDANCE_VIEW_ALL]),
+      visible:
+        user.roleCode !== 'OWNER' ||
+        hasAnyPermission(perms, [PERMISSIONS.ATTENDANCE_SELF, PERMISSIONS.ATTENDANCE_VIEW_ALL]),
     },
     {
       key: 'payroll',

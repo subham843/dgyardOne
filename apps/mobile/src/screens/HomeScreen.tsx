@@ -241,7 +241,7 @@ export function HomeScreen({
       sub: attendancePhase?.checkedIn ? 'Duty Marked • View / Check Out' : 'Attendance & GPS Punch',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
-      allow: hasAnyPermission(perms, [PERMISSIONS.ATTENDANCE_SELF, PERMISSIONS.ATTENDANCE_VIEW_ALL]),
+      allow: user.roleCode !== 'OWNER',
     },
     {
       key: 'inventory',

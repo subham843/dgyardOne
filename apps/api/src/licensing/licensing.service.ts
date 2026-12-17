@@ -181,7 +181,7 @@ export class LicensingService {
 
     const [activeUsersCount, activeLicenses, devices, publicKeyPem] = await Promise.all([
       this.prisma.businessMember.count({
-        where: { businessId, isActive: true },
+        where: { businessId, isActive: true, role: { code: { not: 'OWNER' } } },
       }),
       this.prisma.licenseKey.findMany({
         where: { businessId, status: { in: ['ACTIVE', 'ISSUED'] } },

@@ -20,7 +20,10 @@ export class StaffService {
 
   async listStaff(businessId: string) {
     const members = await this.prisma.businessMember.findMany({
-      where: { businessId },
+      where: {
+        businessId,
+        role: { code: { not: 'OWNER' } },
+      },
       include: {
         profile: {
           select: {

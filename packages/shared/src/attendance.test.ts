@@ -21,6 +21,7 @@ test('getIstDateString and hasWorkingHoursEnded calculate IST boundaries accurat
 test('resolveStaffAttendancePhase enforces Check-In on login and Check-Out after working hours for staff only', () => {
   const owner = { roleCode: 'OWNER', permissions: [PERMISSIONS.ATTENDANCE_SELF] };
   const salesRep = { roleCode: 'SALES_REP', permissions: [PERMISSIONS.ATTENDANCE_SELF] };
+  const accountant = { roleCode: 'ACCOUNTANT', permissions: [] };
   const afterShift = new Date('2026-12-01T15:00:00.000Z'); // 20:30 IST
   const duringShift = new Date('2026-12-01T06:00:00.000Z'); // 11:30 IST
 
@@ -28,6 +29,12 @@ test('resolveStaffAttendancePhase enforces Check-In on login and Check-Out after
   assert.equal(
     resolveStaffAttendancePhase({ user: owner, now: duringShift }).promptType,
     'NONE',
+  );
+
+  // Any non-OWNER department/staff triggers CHECK_IN regardless of department permissions
+  assert.equal(
+    resolveStaffAttendancePhase({ user: accountant, now: duringShift }).promptType,
+    'CHECK_IN',
   );
 
   // Staff not checked in yet -> CHECK_IN popup

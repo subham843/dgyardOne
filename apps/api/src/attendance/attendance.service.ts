@@ -330,7 +330,7 @@ export class AttendanceService {
         where: {
           businessId: user.businessId,
           isActive: true,
-          ...(canViewAll ? {} : { id: user.memberId }),
+          ...(canViewAll ? { role: { code: { not: 'OWNER' } } } : { id: user.memberId }),
         },
         include: {
           profile: { select: { fullName: true, mobile: true } },
@@ -342,7 +342,7 @@ export class AttendanceService {
         where: {
           businessId: user.businessId,
           attendanceDate: targetDate,
-          ...(canViewAll ? {} : { memberId: user.memberId }),
+          ...(canViewAll ? { member: { role: { code: { not: 'OWNER' } } } } : { memberId: user.memberId }),
         },
         include: {
           member: {
@@ -366,7 +366,7 @@ export class AttendanceService {
       this.prisma.staffLocationLog.findMany({
         where: {
           businessId: user.businessId,
-          ...(canViewAll ? {} : { memberId: user.memberId }),
+          ...(canViewAll ? { member: { role: { code: { not: 'OWNER' } } } } : { memberId: user.memberId }),
           recordedAt: {
             gte: targetDayStartIstUtc,
             lt: targetDayEndIstUtc,

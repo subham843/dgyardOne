@@ -352,10 +352,12 @@ export function StaffTrackingScreen({
               <Text style={commonStyles.primaryBtnText}>+ Add Staff with Shift & Salary</Text>
             </TouchableOpacity>
           )}
-          {staff.length === 0 ? (
-            <EmptyNotice title="No staff directory loaded" />
+          {staff.filter((m) => m.role.code !== 'OWNER').length === 0 ? (
+            <EmptyNotice title="No staff records found" />
           ) : (
-            staff.map((m) => (
+            staff
+              .filter((m) => m.role.code !== 'OWNER')
+              .map((m) => (
               <View key={m.id} style={commonStyles.card}>
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
@@ -499,7 +501,7 @@ export function StaffTrackingScreen({
             )}
             <Text style={styles.label}>Role</Text>
             <View style={styles.chipWrap}>
-              {USER_ROLES.slice(0, 6).map((code) => (
+              {USER_ROLES.filter((code) => code !== 'OWNER').map((code) => (
                 <TouchableOpacity
                   key={code}
                   onPress={() => setRoleCode(code)}
