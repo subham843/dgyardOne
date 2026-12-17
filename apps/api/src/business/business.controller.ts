@@ -54,6 +54,7 @@ const updateBusinessSchema = z.object({
   loyaltyRedeemValue: z.number().min(0.1).max(100).optional(),
   signatureDataUrl: z.string().max(750000).nullable().optional(),
   stampDataUrl: z.string().max(750000).nullable().optional(),
+  paymentQrDataUrl: z.string().max(750000).nullable().optional(),
   digitalSignatureEnabled: z.boolean().optional(),
   signatoryName: z.string().max(120).nullable().optional(),
   signatoryDesignation: z.string().max(120).nullable().optional(),

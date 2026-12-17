@@ -668,13 +668,14 @@ export function InvoicePrintView({
                     </div>
                   </div>
                 )}
-                {business.upiId && invoice.balanceAmount > 0 && (
+                {(business.paymentQrDataUrl || business.upiId) && invoice.balanceAmount > 0 && (
               <div className="flex justify-center border-b border-dashed border-slate-400 py-2">
                 <UpiQrBadge
                   upiId={business.upiId}
                   payeeName={business.upiPayeeName || business.name || 'Authorized Company'}
                   amount={invoice.balanceAmount}
                   reference={invoice.invoiceNumber}
+                  customQrDataUrl={business.paymentQrDataUrl}
                   size={84}
                 />
               </div>
@@ -1049,13 +1050,14 @@ export function InvoicePrintView({
                     </div>
                   </div>
                 )}
-                {business.upiId && invoice.balanceAmount > 0 && (
+                {(business.paymentQrDataUrl || business.upiId) && invoice.balanceAmount > 0 && (
                   <div className="shrink-0">
                     <UpiQrBadge
                       upiId={business.upiId}
                       payeeName={business.upiPayeeName || business.name || 'Authorized Company'}
                       amount={invoice.balanceAmount}
                       reference={invoice.invoiceNumber}
+                      customQrDataUrl={business.paymentQrDataUrl}
                       size={88}
                     />
                   </div>

@@ -31,6 +31,7 @@ import {
   saveStoredSession,
 } from '../lib/api';
 import {
+  ensureMobileTenantScope,
   saveOfflineAuthVerifier,
   verifyOfflineAuthVerifier,
 } from '../lib/offline-db';
@@ -114,6 +115,7 @@ export function LoginScreen({
         }),
       });
       await saveStoredSession(data.accessToken, data.refreshToken, data.user);
+      await ensureMobileTenantScope(`${data.user.business.id}:${data.user.memberId}`);
       await saveOfflineAuthVerifier(identifier.trim(), password, data.user);
       try {
         await pullMastersToCache(false);

@@ -55,7 +55,9 @@ import {
   unregisterDevicePushToken,
 } from './src/lib/push-notifications';
 import {
+  clearTenantOfflineData,
   enqueueOfflineAction,
+  ensureMobileTenantScope,
   getCachedBusinessProfile,
   getLocalAttendanceMark,
   getPendingQueueCount,
@@ -404,6 +406,7 @@ export default function App() {
       try {
         const session = await getStoredSession();
         if (session.accessToken && session.user) {
+          await ensureMobileTenantScope(`${session.user.business.id}:${session.user.memberId}`);
           setUser(session.user);
           setIsOfflineToken(session.accessToken === OFFLINE_MOBILE_TOKEN);
           await refreshAttendanceGate(session.user, true);
@@ -606,6 +609,7 @@ export default function App() {
       // Offline sign-out always succeeds locally
     }
     await clearStoredSession();
+    await clearTenantOfflineData();
     historyRef.current = [];
     pushRegistrationDoneRef.current = false;
     checkInDismissedRef.current = false;
@@ -652,10 +656,12 @@ export default function App() {
               historyRef.current = [];
               checkInDismissedRef.current = false;
               checkOutShownRef.current = false;
-              setUser(u);
-              setActiveModule('home');
-              void refreshSyncMeta();
-              void refreshAttendanceGate(u, true);
+              void ensureMobileTenantScope(`${u.business.id}:${u.memberId}`).then(() => {
+                setUser(u);
+                setActiveModule('home');
+                void refreshSyncMeta();
+                void refreshAttendanceGate(u, true);
+              });
             }}
           />
         </View>

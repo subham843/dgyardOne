@@ -15,6 +15,40 @@ const STORE_GET_CACHE = 'get_cache';
 const STORE_AUTH = 'auth_cache';
 
 const SNAPSHOT_KV_KEY = 'sync_snapshot_v1';
+const USER_SESSION_LS_KEY = 'dgyard_user_session';
+
+export function getActiveTenantScope(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(USER_SESSION_LS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { memberId?: string; business?: { id?: string } };
+    if (parsed?.business?.id && parsed?.memberId) {
+      return `${parsed.business.id}:${parsed.memberId}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getScopedSnapshotKvKey(scope: string | null): string {
+  return scope ? `${SNAPSHOT_KV_KEY}:${scope}` : SNAPSHOT_KV_KEY;
+}
+
+function getScopedCacheKey(path: string, scope: string): string {
+  return `${scope}::${path}`;
+}
+
+function snapshotMatchesScope(snap: SyncPullSnapshot | null, scope: string | null): boolean {
+  if (!snap || !scope) return false;
+  const [bizId, memberId] = scope.split(':');
+  const snapBizId = (snap.business as { id?: string } | undefined)?.id;
+  if (snapBizId && snapBizId !== bizId) return false;
+  const snapMemberId = (snap.user as { memberId?: string } | undefined)?.memberId;
+  if (snapMemberId && snapMemberId !== memberId) return false;
+  return Boolean(snapBizId || snapMemberId);
+}
 
 export interface SyncPullSnapshot {
   serverTime: string;
@@ -251,28 +285,37 @@ export async function hydrateLocalDatabase(): Promise<void> {
 
   hydrationPromise = (async () => {
     try {
+      const scope = getActiveTenantScope();
       const desktopDb = window.dgyardDesktop?.db;
       if (desktopDb) {
         const state = await desktopDb.getState();
-        if (state.snapshot) {
+        if (state.snapshot && snapshotMatchesScope(state.snapshot as unknown as SyncPullSnapshot, scope)) {
           memorySnapshot = state.snapshot as unknown as SyncPullSnapshot;
         }
-        if (state.getCache) {
+        if (state.getCache && scope) {
+          const scopePrefix = `${scope}::`;
           for (const [k, v] of Object.entries(state.getCache)) {
-            memoryGetCache.set(k, v);
+            if (k.startsWith(scopePrefix)) {
+              memoryGetCache.set(k, v);
+            }
           }
         }
       }
 
-      if (!memorySnapshot) {
-        const idbSnapshot = await idbGet<SyncPullSnapshot>(STORE_KV, SNAPSHOT_KV_KEY);
-        if (idbSnapshot) memorySnapshot = idbSnapshot;
+      if (!memorySnapshot && scope) {
+        const idbSnapshot = await idbGet<SyncPullSnapshot>(STORE_KV, getScopedSnapshotKvKey(scope));
+        if (idbSnapshot && snapshotMatchesScope(idbSnapshot, scope)) {
+          memorySnapshot = idbSnapshot;
+        }
       }
 
-      const idbEntries = await idbGetAllEntries(STORE_GET_CACHE);
-      for (const [k, v] of idbEntries) {
-        if (!memoryGetCache.has(k)) {
-          memoryGetCache.set(k, v);
+      if (scope) {
+        const scopePrefix = `${scope}::`;
+        const idbEntries = await idbGetAllEntries(STORE_GET_CACHE);
+        for (const [k, v] of idbEntries) {
+          if (k.startsWith(scopePrefix) && !memoryGetCache.has(k)) {
+            memoryGetCache.set(k, v);
+          }
         }
       }
       hydratedFromDesktopOrIdb = true;
@@ -284,7 +327,7 @@ export async function hydrateLocalDatabase(): Promise<void> {
   return hydrationPromise;
 }
 
-export async function resetLocalBrowserCacheAndRehydrate(): Promise<void> {
+export async function resetLocalBrowserCacheAndRehydrate(preserveOfflineAuth = true): Promise<void> {
   memoryGetCache.clear();
   memorySnapshot = null;
   hydratedFromDesktopOrIdb = false;
@@ -292,7 +335,7 @@ export async function resetLocalBrowserCacheAndRehydrate(): Promise<void> {
   await Promise.all([
     idbClearStore(STORE_KV),
     idbClearStore(STORE_GET_CACHE),
-    idbClearStore(STORE_AUTH),
+    ...(preserveOfflineAuth ? [] : [idbClearStore(STORE_AUTH)]),
   ]);
   await hydrateLocalDatabase();
 }
@@ -353,24 +396,31 @@ export async function verifyOfflineLoginCredentials<TUser>(
 }
 
 export function getPersistentCachedGet<T>(path: string): T | null {
-  if (memoryGetCache.has(path)) {
-    return memoryGetCache.get(path) as T;
+  const scope = getActiveTenantScope();
+  if (!scope) return null;
+  const scopedKey = getScopedCacheKey(path, scope);
+  if (memoryGetCache.has(scopedKey)) {
+    return memoryGetCache.get(scopedKey) as T;
   }
   return null;
 }
 
 export async function setPersistentCachedGet(path: string, data: unknown): Promise<void> {
-  memoryGetCache.set(path, data);
-  await idbSet(STORE_GET_CACHE, path, data);
+  const scope = getActiveTenantScope();
+  if (!scope) return;
+  const scopedKey = getScopedCacheKey(path, scope);
+  memoryGetCache.set(scopedKey, data);
+  await idbSet(STORE_GET_CACHE, scopedKey, data);
   try {
-    await window.dgyardDesktop?.db?.setCacheEntry(path, data);
+    await window.dgyardDesktop?.db?.setCacheEntry(scopedKey, data);
   } catch {
     // Non-fatal
   }
 }
 
 export function getLocalSnapshot(): SyncPullSnapshot | null {
-  return memorySnapshot;
+  const scope = getActiveTenantScope();
+  return snapshotMatchesScope(memorySnapshot, scope) ? memorySnapshot : null;
 }
 
 function upsertArrayById<T extends { id: string }>(
@@ -393,8 +443,10 @@ export async function mergeSyncPullSnapshot(
   incoming: SyncPullSnapshot,
 ): Promise<SyncPullSnapshot> {
   await hydrateLocalDatabase();
-  const replace = incoming.isFullSync || !memorySnapshot;
-  const prev = memorySnapshot;
+  const scope = getActiveTenantScope();
+  const prevMatches = snapshotMatchesScope(memorySnapshot, scope);
+  const replace = incoming.isFullSync || !memorySnapshot || !prevMatches;
+  const prev = prevMatches ? memorySnapshot : null;
 
   const merged: SyncPullSnapshot = {
     serverTime: incoming.serverTime,
@@ -419,7 +471,7 @@ export async function mergeSyncPullSnapshot(
   };
 
   memorySnapshot = merged;
-  await idbSet(STORE_KV, SNAPSHOT_KV_KEY, merged);
+  await idbSet(STORE_KV, getScopedSnapshotKvKey(scope), merged);
   try {
     await window.dgyardDesktop?.db?.saveSnapshot(merged);
   } catch {
@@ -468,7 +520,7 @@ export function queryLocalSnapshotGet<T>(path: string): T | null {
   const cached = getPersistentCachedGet<T>(path);
   if (cached !== null) return cached;
 
-  const snap = memorySnapshot;
+  const snap = getLocalSnapshot();
   if (!snap) return null;
 
   const [basePath, queryStr] = path.split('?');

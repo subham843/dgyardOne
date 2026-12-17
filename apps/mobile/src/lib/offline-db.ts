@@ -164,6 +164,7 @@ export function getOfflineDb(): Promise<SQLite.SQLiteDatabase> {
         'ALTER TABLE cached_dealers ADD COLUMN latitude REAL',
         'ALTER TABLE cached_dealers ADD COLUMN longitude REAL',
         'ALTER TABLE cached_dealers ADD COLUMN is_location_locked INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE sync_queue ADD COLUMN scope_key TEXT',
       ];
       for (const sql of alterStmts) {
         try {
@@ -499,31 +500,71 @@ export function generateClientRequestId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export async function getActiveMobileTenantScope(): Promise<string | null> {
+  const db = await getOfflineDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    `SELECT value FROM sync_meta WHERE key = 'activeSessionScope'`,
+  );
+  return row?.value || null;
+}
+
+export async function clearTenantOfflineData(): Promise<void> {
+  const db = await getOfflineDb();
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(`
+      DELETE FROM cached_dealers;
+      DELETE FROM cached_products;
+      DELETE FROM cached_orders;
+      DELETE FROM cached_invoices;
+      DELETE FROM sync_meta WHERE key IN ('businessProfile', 'lastSyncAt', 'activeSessionScope');
+    `);
+  });
+}
+
+export async function ensureMobileTenantScope(nextScope: string): Promise<void> {
+  if (!nextScope) return;
+  const db = await getOfflineDb();
+  const prev = await getActiveMobileTenantScope();
+  if (prev && prev !== nextScope) {
+    await clearTenantOfflineData();
+  }
+  await db.runAsync(
+    `INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('activeSessionScope', ?)`,
+    [nextScope],
+  );
+}
+
 export async function enqueueOfflineAction(
   actionType: SyncActionType,
   payload: Record<string, unknown>,
   clientRequestId = generateClientRequestId(actionType.toLowerCase()),
 ): Promise<string> {
   const db = await getOfflineDb();
+  const scopeKey = await getActiveMobileTenantScope();
   await db.runAsync(
-    `INSERT OR IGNORE INTO sync_queue (client_request_id, action_type, payload_json, status, created_at)
-     VALUES (?, ?, ?, 'PENDING', ?)`,
-    [clientRequestId, actionType, JSON.stringify(payload), new Date().toISOString()],
+    `INSERT OR IGNORE INTO sync_queue (client_request_id, action_type, payload_json, status, created_at, scope_key)
+     VALUES (?, ?, ?, 'PENDING', ?, ?)`,
+    [clientRequestId, actionType, JSON.stringify(payload), new Date().toISOString(), scopeKey],
   );
   return clientRequestId;
 }
 
 export async function listSyncQueue(): Promise<SyncQueueRow[]> {
   const db = await getOfflineDb();
-  const rows = await db.getAllAsync<{
-    id: number;
-    client_request_id: string;
-    action_type: SyncActionType;
-    payload_json: string;
-    status: 'PENDING' | 'FAILED' | 'SYNCED';
-    error_message: string | null;
-    created_at: string;
-  }>(`SELECT * FROM sync_queue WHERE status != 'SYNCED' ORDER BY id ASC`);
+  const scopeKey = await getActiveMobileTenantScope();
+  const rows = scopeKey
+    ? await db.getAllAsync<{
+        id: number;
+        client_request_id: string;
+        action_type: SyncActionType;
+        payload_json: string;
+        status: 'PENDING' | 'FAILED' | 'SYNCED';
+        error_message: string | null;
+        created_at: string;
+      }>(`SELECT * FROM sync_queue WHERE status != 'SYNCED' AND scope_key = ? ORDER BY id ASC`, [
+        scopeKey,
+      ])
+    : [];
   return rows.map((r) => ({
     id: r.id,
     clientRequestId: r.client_request_id,
@@ -537,8 +578,11 @@ export async function listSyncQueue(): Promise<SyncQueueRow[]> {
 
 export async function getPendingQueueCount(): Promise<number> {
   const db = await getOfflineDb();
+  const scopeKey = await getActiveMobileTenantScope();
+  if (!scopeKey) return 0;
   const row = await db.getFirstAsync<{ cnt: number }>(
-    `SELECT COUNT(*) as cnt FROM sync_queue WHERE status IN ('PENDING', 'FAILED')`,
+    `SELECT COUNT(*) as cnt FROM sync_queue WHERE status IN ('PENDING', 'FAILED') AND scope_key = ?`,
+    [scopeKey],
   );
   return row?.cnt ?? 0;
 }
@@ -562,8 +606,11 @@ export async function deleteQueueItem(id: number): Promise<void> {
 
 export async function resetFailedQueueItems(): Promise<void> {
   const db = await getOfflineDb();
+  const scopeKey = await getActiveMobileTenantScope();
+  if (!scopeKey) return;
   await db.runAsync(
-    `UPDATE sync_queue SET status = 'PENDING', error_message = NULL WHERE status = 'FAILED'`,
+    `UPDATE sync_queue SET status = 'PENDING', error_message = NULL WHERE status = 'FAILED' AND scope_key = ?`,
+    [scopeKey],
   );
 }
 

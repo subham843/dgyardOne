@@ -1,4 +1,5 @@
 import {
+  getActiveTenantScope,
   getDesktopSyncQueueMirror,
   getLocalSnapshot,
   getPersistentCachedGet,
@@ -16,6 +17,34 @@ const AUTO_SYNC_KEY = 'dgyard_web_auto_sync';
 const LAST_SYNC_KEY = 'dgyard_web_last_sync';
 const CACHE_PREFIX = 'dgyard_web_get_cache:';
 const API_URL_OVERRIDE_KEY = 'dgyard_web_api_url';
+
+function scopedQueueKey(): string | null {
+  const scope = getActiveTenantScope();
+  return scope ? `${QUEUE_KEY}:${scope}` : null;
+}
+
+function scopedLastSyncKey(): string | null {
+  const scope = getActiveTenantScope();
+  return scope ? `${LAST_SYNC_KEY}:${scope}` : null;
+}
+
+export function clearWebApiCaches(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith(CACHE_PREFIX) || k === QUEUE_KEY || k === LAST_SYNC_KEY)) {
+        keysToDelete.push(k);
+      }
+    }
+    for (const k of keysToDelete) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage access errors
+  }
+}
 
 export interface WebSyncQueueItem {
   id: string;
@@ -99,11 +128,13 @@ export function setWebApiBaseUrl(url: string): void {
 
 export function getCachedApiGet<T>(path: string): T | null {
   if (typeof window === 'undefined') return null;
+  const scope = getActiveTenantScope();
+  if (!scope) return null;
 
   const fromLocalDb = queryLocalSnapshotGet<T>(path) ?? getPersistentCachedGet<T>(path);
   if (fromLocalDb !== null) return fromLocalDb;
 
-  const raw = localStorage.getItem(`${CACHE_PREFIX}${path}`);
+  const raw = localStorage.getItem(`${CACHE_PREFIX}${scope}:${path}`);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as T;
@@ -114,9 +145,11 @@ export function getCachedApiGet<T>(path: string): T | null {
 
 export function setCachedApiGet(path: string, data: unknown): void {
   if (typeof window === 'undefined') return;
+  const scope = getActiveTenantScope();
+  if (!scope) return;
   void setPersistentCachedGet(path, data);
   try {
-    localStorage.setItem(`${CACHE_PREFIX}${path}`, JSON.stringify(data));
+    localStorage.setItem(`${CACHE_PREFIX}${scope}:${path}`, JSON.stringify(data));
   } catch {
     // Ignore localStorage quota overflow on large datasets
   }
@@ -124,7 +157,9 @@ export function setCachedApiGet(path: string, data: unknown): void {
 
 export function getWebSyncQueue(): WebSyncQueueItem[] {
   if (typeof window === 'undefined') return [];
-  const raw = localStorage.getItem(QUEUE_KEY);
+  const key = scopedQueueKey();
+  if (!key) return [];
+  const raw = localStorage.getItem(key);
   if (!raw) return [];
   try {
     return JSON.parse(raw) as WebSyncQueueItem[];
@@ -135,7 +170,9 @@ export function getWebSyncQueue(): WebSyncQueueItem[] {
 
 function saveWebSyncQueue(items: WebSyncQueueItem[]): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+  const key = scopedQueueKey();
+  if (!key) return;
+  localStorage.setItem(key, JSON.stringify(items));
   void saveDesktopSyncQueueMirror(items);
   emitSyncChange();
 }
@@ -145,17 +182,19 @@ export async function initOfflineSyncState(): Promise<void> {
   await hydrateLocalDatabase();
 
   const existingLocal = getWebSyncQueue();
-  if (existingLocal.length === 0) {
+  const qKey = scopedQueueKey();
+  if (qKey && existingLocal.length === 0) {
     const desktopQueue = await getDesktopSyncQueueMirror<WebSyncQueueItem>();
     if (desktopQueue && desktopQueue.length > 0) {
-      localStorage.setItem(QUEUE_KEY, JSON.stringify(desktopQueue));
+      localStorage.setItem(qKey, JSON.stringify(desktopQueue));
     }
   }
 
   try {
     const desktopState = await window.dgyardDesktop?.db?.getState();
-    if (desktopState?.meta?.lastSyncAt && !localStorage.getItem(LAST_SYNC_KEY)) {
-      localStorage.setItem(LAST_SYNC_KEY, desktopState.meta.lastSyncAt);
+    const lsKey = scopedLastSyncKey();
+    if (lsKey && desktopState?.meta?.lastSyncAt && !localStorage.getItem(lsKey)) {
+      localStorage.setItem(lsKey, desktopState.meta.lastSyncAt);
     }
     if (
       desktopState?.meta?.autoSync !== undefined &&
@@ -184,12 +223,14 @@ export function setAutoSyncEnabled(enabled: boolean): void {
 
 export function getLastSyncAt(): string | null {
   if (typeof window === 'undefined') return null;
-  return localStorage.getItem(LAST_SYNC_KEY);
+  const key = scopedLastSyncKey();
+  return key ? localStorage.getItem(key) : null;
 }
 
 export function setLastSyncAt(iso: string): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(LAST_SYNC_KEY, iso);
+  const key = scopedLastSyncKey();
+  if (key) localStorage.setItem(key, iso);
   void saveDesktopSyncMetaMirror({ lastSyncAt: iso });
   emitSyncChange();
 }

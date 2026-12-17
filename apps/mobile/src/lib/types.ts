@@ -27,6 +27,7 @@ export interface MobileBusinessProfile {
   state?: string | null;
   pinCode?: string | null;
   logoDataUrl?: string | null;
+  paymentQrDataUrl?: string | null;
   invoicePageSize?: string | null;
   invoiceFooterNote?: string | null;
   enableBatchNumber?: boolean;

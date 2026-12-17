@@ -86,6 +86,7 @@ export class BusinessService {
   private async getPrintBranding(businessId: string): Promise<{
     signatureDataUrl: string | null;
     stampDataUrl: string | null;
+    paymentQrDataUrl: string | null;
     digitalSignatureEnabled: boolean;
     signatoryName: string | null;
     signatoryDesignation: string | null;
@@ -101,6 +102,7 @@ export class BusinessService {
     return {
       signatureDataUrl: typeof val.signatureDataUrl === 'string' ? val.signatureDataUrl : null,
       stampDataUrl: typeof val.stampDataUrl === 'string' ? val.stampDataUrl : null,
+      paymentQrDataUrl: typeof val.paymentQrDataUrl === 'string' ? val.paymentQrDataUrl : null,
       digitalSignatureEnabled: Boolean(val.digitalSignatureEnabled),
       signatoryName: typeof val.signatoryName === 'string' ? val.signatoryName : null,
       signatoryDesignation:
@@ -173,6 +175,7 @@ export class BusinessService {
       loyaltyRedeemValue?: number;
       signatureDataUrl?: string | null;
       stampDataUrl?: string | null;
+      paymentQrDataUrl?: string | null;
       digitalSignatureEnabled?: boolean;
       signatoryName?: string | null;
       signatoryDesignation?: string | null;
@@ -186,6 +189,7 @@ export class BusinessService {
       applyIndustryPreset,
       signatureDataUrl,
       stampDataUrl,
+      paymentQrDataUrl,
       digitalSignatureEnabled,
       signatoryName,
       signatoryDesignation,
@@ -213,6 +217,7 @@ export class BusinessService {
     const hasBrandingPatch =
       signatureDataUrl !== undefined ||
       stampDataUrl !== undefined ||
+      paymentQrDataUrl !== undefined ||
       digitalSignatureEnabled !== undefined ||
       signatoryName !== undefined ||
       signatoryDesignation !== undefined ||
@@ -225,6 +230,8 @@ export class BusinessService {
           signatureDataUrl === undefined ? prevBranding.signatureDataUrl : signatureDataUrl || null,
         stampDataUrl:
           stampDataUrl === undefined ? prevBranding.stampDataUrl : stampDataUrl || null,
+        paymentQrDataUrl:
+          paymentQrDataUrl === undefined ? prevBranding.paymentQrDataUrl : paymentQrDataUrl || null,
         digitalSignatureEnabled:
           digitalSignatureEnabled === undefined
             ? prevBranding.digitalSignatureEnabled

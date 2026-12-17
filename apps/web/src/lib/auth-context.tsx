@@ -19,7 +19,7 @@ import {
   saveOfflineLoginCredentials,
   verifyOfflineLoginCredentials,
 } from './local-db';
-import { initOfflineSyncState } from './offline-sync';
+import { clearWebApiCaches, initOfflineSyncState } from './offline-sync';
 
 export interface SessionUser {
   profileId: string;
@@ -196,7 +196,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isSessionUser(data.user)) {
           throw new Error('Sign-in response did not contain a valid user session.');
         }
+        clearWebApiCaches();
         setStoredSession(data.accessToken, data.refreshToken, data.user);
+        await resetLocalBrowserCacheAndRehydrate(true);
         await saveOfflineLoginCredentials(cleanIdentifier, password, data.user);
         setUser(data.user);
         void pullWebLocalSnapshot(false).catch(() => {});
@@ -240,8 +242,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!isSessionUser(data.user)) {
         throw new Error('Company switch response did not contain a valid user session.');
       }
+      clearWebApiCaches();
       setStoredSession(data.accessToken, data.refreshToken, data.user);
-      await resetLocalBrowserCacheAndRehydrate();
+      await resetLocalBrowserCacheAndRehydrate(true);
       setUser(data.user);
       void pullWebLocalSnapshot(false).catch(() => {});
       void refreshCompanies();
@@ -323,6 +326,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore network errors on logout
     }
     clearStoredSession();
+    clearWebApiCaches();
+    await resetLocalBrowserCacheAndRehydrate(true);
     setCompanies([]);
     const normalizedTarget = redirectTo.endsWith('/') ? redirectTo : `${redirectTo}/`;
     if (typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop) {

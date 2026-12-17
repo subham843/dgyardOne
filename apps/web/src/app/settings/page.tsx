@@ -69,6 +69,7 @@ interface BusinessSettings {
   loyaltyRedeemValue?: number;
   signatureDataUrl?: string | null;
   stampDataUrl?: string | null;
+  paymentQrDataUrl?: string | null;
   digitalSignatureEnabled?: boolean;
   signatoryName?: string | null;
   signatoryDesignation?: string | null;
@@ -252,7 +253,7 @@ export default function SettingsPage() {
 
   async function handleBrandingAssetChange(
     e: React.ChangeEvent<HTMLInputElement>,
-    field: 'logoDataUrl' | 'signatureDataUrl' | 'stampDataUrl',
+    field: 'logoDataUrl' | 'signatureDataUrl' | 'stampDataUrl' | 'paymentQrDataUrl',
     maxW: number,
     maxH: number,
   ) {
@@ -319,6 +320,7 @@ export default function SettingsPage() {
           loyaltyRedeemValue: Number(settings.loyaltyRedeemValue ?? 1),
           signatureDataUrl: settings.signatureDataUrl ?? null,
           stampDataUrl: settings.stampDataUrl ?? null,
+          paymentQrDataUrl: settings.paymentQrDataUrl ?? null,
           digitalSignatureEnabled: Boolean(settings.digitalSignatureEnabled),
           signatoryName: settings.signatoryName?.trim() || null,
           signatoryDesignation: settings.signatoryDesignation?.trim() || null,
@@ -1342,6 +1344,52 @@ export default function SettingsPage() {
                       }
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                     />
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-200/80 bg-white/80 p-3">
+                  <div className="flex items-center gap-3">
+                    {settings.paymentQrDataUrl ? (
+                      <img
+                        src={settings.paymentQrDataUrl}
+                        alt="Bank Payment QR"
+                        className="h-16 w-16 rounded-lg border border-slate-300 bg-white p-1 object-contain"
+                      />
+                    ) : (
+                      <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-[10px] font-medium text-slate-400">
+                        No QR
+                      </div>
+                    )}
+                    <div>
+                      <div className="text-xs font-semibold text-slate-800">
+                        Company Bank / UPI Payment QR Code
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Upload your bank account QR image (PNG, JPG, WebP). Automatically prints on Tax Invoices when a balance is due.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="cursor-pointer rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+                      {settings.paymentQrDataUrl ? 'Change Bank QR' : 'Upload Bank QR'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) =>
+                          void handleBrandingAssetChange(e, 'paymentQrDataUrl', 400, 400)
+                        }
+                        className="hidden"
+                      />
+                    </label>
+                    {settings.paymentQrDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setSettings({ ...settings, paymentQrDataUrl: null })}
+                        className="text-xs font-semibold text-rose-600 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

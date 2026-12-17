@@ -47,6 +47,7 @@ export interface InvoiceBusinessProfile {
   invoiceFooterNote?: string | null;
   upiId?: string | null;
   upiPayeeName?: string | null;
+  paymentQrDataUrl?: string | null;
   signatureDataUrl?: string | null;
   stampDataUrl?: string | null;
   digitalSignatureEnabled?: boolean;

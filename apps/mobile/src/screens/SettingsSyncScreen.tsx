@@ -115,11 +115,11 @@ export function SettingsSyncScreen({
     void loadAll();
   }, [loadAll, syncSettings.lastSyncAt]);
 
-  async function handlePickLogo() {
+  async function handlePickAsset(field: 'logoDataUrl' | 'paymentQrDataUrl', label: string) {
     setErr(null);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      setErr('Gallery permission is required to pick your company logo.');
+      setErr(`Gallery permission is required to pick your ${label}.`);
       return;
     }
     const picked = await ImagePicker.launchImageLibraryAsync({
@@ -140,8 +140,8 @@ export function SettingsSyncScreen({
         },
       );
       if (resized.base64) {
-        setProfile((p) => ({ ...p, logoDataUrl: `data:image/png;base64,${resized.base64}` }));
-        setMsg('Logo loaded! Tap "Save Company Settings" to store & sync across all devices.');
+        setProfile((p) => ({ ...p, [field]: `data:image/png;base64,${resized.base64}` }));
+        setMsg(`${label} loaded! Tap "Save Company Settings" to store & sync across all devices.`);
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Unable to process image');
@@ -172,6 +172,7 @@ export function SettingsSyncScreen({
           state: profile.state || null,
           pinCode: profile.pinCode || null,
           logoDataUrl: profile.logoDataUrl ?? null,
+          paymentQrDataUrl: profile.paymentQrDataUrl ?? null,
           invoicePageSize: pageSizeValue,
           invoiceFooterNote: profile.invoiceFooterNote || null,
           enableBatchNumber: profile.enableBatchNumber,
@@ -415,7 +416,10 @@ export function SettingsSyncScreen({
               </View>
               <View style={{ flex: 1, gap: 8 }}>
                 {canManage && (
-                  <TouchableOpacity onPress={() => void handlePickLogo()} style={styles.uploadBtn}>
+                  <TouchableOpacity
+                    onPress={() => void handlePickAsset('logoDataUrl', 'Company Logo')}
+                    style={styles.uploadBtn}
+                  >
                     <Text style={styles.uploadTxt}>
                       {profile.logoDataUrl ? 'Change Logo Image' : 'Upload Logo Image'}
                     </Text>
@@ -427,6 +431,43 @@ export function SettingsSyncScreen({
                     style={styles.rmLogoBtn}
                   >
                     <Text style={styles.rmLogoTxt}>Remove Logo</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          </View>
+
+          <View style={commonStyles.card}>
+            <Text style={commonStyles.cardTitle}>Bank / UPI Payment QR Code (Shown on Bills)</Text>
+            <View style={styles.logoRow}>
+              <View style={styles.logoBox}>
+                {profile.paymentQrDataUrl ? (
+                  <Image
+                    source={{ uri: profile.paymentQrDataUrl }}
+                    style={styles.logoImg}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <Text style={styles.noLogoTxt}>No QR</Text>
+                )}
+              </View>
+              <View style={{ flex: 1, gap: 8 }}>
+                {canManage && (
+                  <TouchableOpacity
+                    onPress={() => void handlePickAsset('paymentQrDataUrl', 'Bank Payment QR')}
+                    style={styles.uploadBtn}
+                  >
+                    <Text style={styles.uploadTxt}>
+                      {profile.paymentQrDataUrl ? 'Change Bank QR' : 'Upload Bank QR'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {canManage && profile.paymentQrDataUrl && (
+                  <TouchableOpacity
+                    onPress={() => setProfile((p) => ({ ...p, paymentQrDataUrl: null }))}
+                    style={styles.rmLogoBtn}
+                  >
+                    <Text style={styles.rmLogoTxt}>Remove Bank QR</Text>
                   </TouchableOpacity>
                 )}
               </View>
