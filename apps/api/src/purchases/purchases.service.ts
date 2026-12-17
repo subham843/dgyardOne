@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   Optional,
@@ -452,8 +453,8 @@ export class PurchasesService {
       include: {
         supplier: { select: { id: true, name: true } },
         branch: { select: { id: true, name: true } },
-        goodsReceipt: { select: { id: true, grnNumber: true, godownId: true } },
-        items: { include: { product: { select: { id: true, name: true, sku: true } } } },
+        goodsReceipt: { select: { id: true, grnNumber: true, godownId: true, remarks: true } },
+        items: { include: { product: { select: { id: true, name: true, sku: true, taxPercent: true } } } },
         purchaseReturns: {
           select: {
             id: true,
@@ -502,16 +503,13 @@ export class PurchasesService {
     });
   }
 
-  async createPurchaseBill(
+  private async preparePurchaseBillComputation(
     businessId: string,
-    memberId: string,
-    defaultBranchId: string | null,
     defaultGodownId: string | null,
     input: {
       supplierId: string;
-      branchId?: string;
-      godownId?: string;
       goodsReceiptId?: string;
+      godownId?: string;
       receiveStockNow?: boolean;
       supplierInvoiceNumber: string;
       purchaseDate: string;
@@ -519,9 +517,6 @@ export class PurchasesService {
       isReverseCharge?: boolean;
       isTaxInclusive?: boolean;
       billDiscountAmount?: number;
-      costCentreId?: string;
-      currencyCode?: string;
-      exchangeRate?: number;
       items: Array<{
         productId: string;
         batchNumber?: string;
@@ -553,19 +548,8 @@ export class PurchasesService {
     if (!supplier) throw new NotFoundException('Supplier not found');
     const prodConvMap = new Map(products.map((p) => [p.id, p]));
 
-    const branchId = await this.resolveBranchId(businessId, input.branchId ?? defaultBranchId);
-
-    if (input.goodsReceiptId) {
-      const grn = await this.prisma.goodsReceipt.findFirst({
-        where: { id: input.goodsReceiptId, businessId },
-      });
-      if (!grn) throw new NotFoundException('Goods Receipt not found');
-    }
-
     let subtotal = 0;
     let discountAmount = 0;
-    let taxAmount = 0;
-    let totalAmount = 0;
 
     const normalizedItems = input.items.map((it) => {
       const resolvedBatch =
@@ -594,8 +578,6 @@ export class PurchasesService {
       });
       subtotal += calc.grossAmount;
       discountAmount += calc.discountAmount;
-      taxAmount += calc.taxAmount;
-      totalAmount += calc.netAmount;
 
       const baseUnitCost =
         convFactor > 1 ? Number((calc.grossAmount / baseQty).toFixed(2)) : it.purchaseRate;
@@ -644,25 +626,29 @@ export class PurchasesService {
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : 'Invalid bill discount');
     }
+
     const billItems = normalizedItems.map((n, index) => ({
       ...n.billItem,
       discountAmount: discountedTotals[index].discountAmount,
       taxAmount: discountedTotals[index].taxAmount,
       totalAmount: discountedTotals[index].netAmount,
     }));
-    const stockItemsForReceipt = normalizedItems.map((item, index) => ({
-      ...item,
-      inventoryCost: Number(
-        (discountedTotals[index].taxableAmount / item.quantity).toFixed(2),
-      ),
-    }));
+    const stockItems = normalizedItems
+      .map((item, index) => ({
+        ...item,
+        inventoryCost: Number((discountedTotals[index].taxableAmount / item.quantity).toFixed(2)),
+      }))
+      .filter((item) => !item.isService);
 
     subtotal = Number(subtotal.toFixed(2));
     discountAmount = Number((discountAmount + billDiscountAmount).toFixed(2));
-    taxAmount = Number(discountedTotals.reduce((sum, line) => sum + line.taxAmount, 0).toFixed(2));
-    totalAmount = Number(discountedTotals.reduce((sum, line) => sum + line.netAmount, 0).toFixed(2));
+    const taxAmount = Number(
+      discountedTotals.reduce((sum, line) => sum + line.taxAmount, 0).toFixed(2),
+    );
+    const totalAmount = Number(
+      discountedTotals.reduce((sum, line) => sum + line.netAmount, 0).toFixed(2),
+    );
 
-    const stockItems = stockItemsForReceipt.filter((item) => !item.isService);
     const shouldReceiveStock =
       !input.goodsReceiptId && input.receiveStockNow !== false && stockItems.length > 0;
     const godownId = shouldReceiveStock
@@ -675,10 +661,188 @@ export class PurchasesService {
       supplier.state,
     );
     const gstSplit = splitGstAmount(taxAmount, interState);
+    const purchaseDate = new Date(input.purchaseDate);
+    const dueDate = input.dueDate
+      ? new Date(input.dueDate)
+      : new Date(purchaseDate.getTime() + (business?.defaultDueDays ?? 30) * 86400_000);
+    const rcmTaxAmount = input.isReverseCharge
+      ? Number((((subtotal - discountAmount) * 18) / 100).toFixed(2))
+      : 0;
+
+    return {
+      business,
+      supplier,
+      subtotal,
+      discountAmount,
+      taxAmount,
+      totalAmount,
+      rcmTaxAmount,
+      gstSplit,
+      billItems,
+      stockItems,
+      shouldReceiveStock,
+      godownId,
+      purchaseDate,
+      dueDate,
+    };
+  }
+
+  private async reverseExclusiveAutoGrn(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    bill: {
+      id: string;
+      goodsReceiptId: string | null;
+      goodsReceipt: {
+        id: string;
+        godownId: string;
+        purchaseOrderId: string | null;
+        remarks: string | null;
+        purchaseBills: Array<{ id: string }>;
+      } | null;
+    },
+  ): Promise<Array<{ godownId: string; productId: string; batchId: string }>> {
+    const touched: Array<{ godownId: string; productId: string; batchId: string }> = [];
+    const grn = bill.goodsReceipt;
+    if (
+      !grn ||
+      grn.purchaseBills.length > 1 ||
+      grn.purchaseOrderId ||
+      !(grn.remarks || '').startsWith('Auto GRN from')
+    ) {
+      return touched;
+    }
+
+    const movements = await tx.stockMovement.findMany({
+      where: {
+        businessId,
+        referenceType: 'GOODS_RECEIPT',
+        referenceId: grn.id,
+      },
+    });
+    for (const mv of movements) {
+      if (!mv.batchId || mv.quantityDelta === 0) continue;
+      await tx.inventoryBalance.updateMany({
+        where: {
+          godownId: mv.godownId,
+          productId: mv.productId,
+          batchId: mv.batchId,
+        },
+        data: { quantity: { decrement: mv.quantityDelta } },
+      });
+      touched.push({
+        godownId: mv.godownId,
+        productId: mv.productId,
+        batchId: mv.batchId,
+      });
+    }
+
+    if (movements.length > 0) {
+      await tx.stockMovement.deleteMany({
+        where: { id: { in: movements.map((m) => m.id) } },
+      });
+    }
+
+    await tx.purchaseBill.update({
+      where: { id: bill.id },
+      data: { goodsReceiptId: null },
+    });
+    await tx.goodsReceipt.delete({ where: { id: grn.id } });
+    return touched;
+  }
+
+  private async verifyBalancesNonNegative(
+    tx: Prisma.TransactionClient,
+    touched: Array<{ godownId: string; productId: string; batchId: string }>,
+    allowNegativeStock: boolean,
+  ) {
+    if (allowNegativeStock || touched.length === 0) return;
+    const seen = new Set<string>();
+    for (const key of touched) {
+      const cacheKey = `${key.godownId}:${key.productId}:${key.batchId}`;
+      if (seen.has(cacheKey)) continue;
+      seen.add(cacheKey);
+      const bal = await tx.inventoryBalance.findUnique({
+        where: {
+          godownId_productId_batchId: {
+            godownId: key.godownId,
+            productId: key.productId,
+            batchId: key.batchId,
+          },
+        },
+        select: { quantity: true },
+      });
+      if (bal && bal.quantity < 0) {
+        throw new ConflictException(
+          'Cannot edit or delete this purchase bill because some of its stock has already been sold or transferred.',
+        );
+      }
+    }
+  }
+
+  async createPurchaseBill(
+    businessId: string,
+    memberId: string,
+    defaultBranchId: string | null,
+    defaultGodownId: string | null,
+    input: {
+      supplierId: string;
+      branchId?: string;
+      godownId?: string;
+      goodsReceiptId?: string;
+      receiveStockNow?: boolean;
+      supplierInvoiceNumber: string;
+      purchaseDate: string;
+      dueDate?: string;
+      isReverseCharge?: boolean;
+      isTaxInclusive?: boolean;
+      billDiscountAmount?: number;
+      costCentreId?: string;
+      currencyCode?: string;
+      exchangeRate?: number;
+      items: Array<{
+        productId: string;
+        batchNumber?: string;
+        manufacturingDate?: string;
+        expiryDate?: string;
+        quantity: number;
+        purchaseRate: number;
+        discountPercent?: number;
+        taxPercent?: number;
+        serialNumbers?: string;
+        variantLabel?: string;
+        useAlternateUnit?: boolean;
+      }>;
+    },
+  ) {
+    if (input.goodsReceiptId) {
+      const grn = await this.prisma.goodsReceipt.findFirst({
+        where: { id: input.goodsReceiptId, businessId },
+      });
+      if (!grn) throw new NotFoundException('Goods Receipt not found');
+    }
+
+    const branchId = await this.resolveBranchId(businessId, input.branchId ?? defaultBranchId);
+    const computed = await this.preparePurchaseBillComputation(businessId, defaultGodownId, input);
+    const {
+      business,
+      supplier,
+      subtotal,
+      discountAmount,
+      taxAmount,
+      totalAmount,
+      rcmTaxAmount,
+      gstSplit,
+      billItems,
+      stockItems,
+      shouldReceiveStock,
+      godownId,
+      purchaseDate,
+      dueDate,
+    } = computed;
 
     const bill = await this.prisma.$transaction(async (tx) => {
       let linkedGrnId = input.goodsReceiptId ?? null;
-      const purchaseDate = new Date(input.purchaseDate);
 
       if (shouldReceiveStock && godownId) {
         const grnNumber = await this.sequenceService.nextNumber(
@@ -742,14 +906,10 @@ export class PurchasesService {
           billNumber,
           supplierInvoiceNumber: input.supplierInvoiceNumber.trim(),
           purchaseDate,
-          dueDate: input.dueDate
-            ? new Date(input.dueDate)
-            : new Date(purchaseDate.getTime() + (business?.defaultDueDays ?? 30) * 86400_000),
+          dueDate,
           isReverseCharge: Boolean(input.isReverseCharge),
           isTaxInclusive: Boolean(input.isTaxInclusive),
-          rcmTaxAmount: input.isReverseCharge
-            ? Number((((subtotal - discountAmount) * 18) / 100).toFixed(2))
-            : 0,
+          rcmTaxAmount,
           currencyCode: (input.currencyCode || business?.baseCurrency || 'INR').toUpperCase(),
           exchangeRate: input.exchangeRate && input.exchangeRate > 0 ? input.exchangeRate : 1,
           subtotal,
@@ -804,6 +964,275 @@ export class PurchasesService {
     });
 
     return bill;
+  }
+
+  async updatePurchaseBill(
+    businessId: string,
+    memberId: string,
+    defaultBranchId: string | null,
+    defaultGodownId: string | null,
+    billId: string,
+    input: {
+      supplierId: string;
+      branchId?: string;
+      godownId?: string;
+      goodsReceiptId?: string;
+      receiveStockNow?: boolean;
+      supplierInvoiceNumber: string;
+      purchaseDate: string;
+      dueDate?: string;
+      isReverseCharge?: boolean;
+      isTaxInclusive?: boolean;
+      billDiscountAmount?: number;
+      costCentreId?: string;
+      currencyCode?: string;
+      exchangeRate?: number;
+      items: Array<{
+        productId: string;
+        batchNumber?: string;
+        manufacturingDate?: string;
+        expiryDate?: string;
+        quantity: number;
+        purchaseRate: number;
+        discountPercent?: number;
+        taxPercent?: number;
+        serialNumbers?: string;
+        variantLabel?: string;
+        useAlternateUnit?: boolean;
+      }>;
+    },
+  ) {
+    const existing = await this.prisma.purchaseBill.findFirst({
+      where: { id: billId, businessId },
+      include: {
+        purchaseReturns: { select: { id: true } },
+        goodsReceipt: {
+          include: {
+            purchaseBills: { select: { id: true } },
+          },
+        },
+      },
+    });
+    if (!existing) throw new NotFoundException('Purchase bill not found');
+    if (existing.purchaseReturns.length > 0) {
+      throw new ConflictException(
+        'Cannot edit a purchase bill that already has Purchase Returns linked to it.',
+      );
+    }
+
+    const branchId = await this.resolveBranchId(
+      businessId,
+      input.branchId ?? existing.branchId ?? defaultBranchId,
+    );
+    const computed = await this.preparePurchaseBillComputation(businessId, defaultGodownId, input);
+    const paidAmount = Number(existing.paidAmount);
+    if (computed.totalAmount < paidAmount) {
+      throw new BadRequestException(
+        `Updated bill total (₹${computed.totalAmount.toFixed(2)}) cannot be less than already paid amount (₹${paidAmount.toFixed(2)}).`,
+      );
+    }
+
+    const {
+      business,
+      supplier,
+      subtotal,
+      discountAmount,
+      taxAmount,
+      totalAmount,
+      rcmTaxAmount,
+      gstSplit,
+      billItems,
+      stockItems,
+      shouldReceiveStock,
+      godownId,
+      purchaseDate,
+      dueDate,
+    } = computed;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const touched = await this.reverseExclusiveAutoGrn(tx, businessId, existing);
+
+      let nextGrnId: string | null = input.goodsReceiptId ?? null;
+      if (!nextGrnId && existing.goodsReceiptId && !(existing.goodsReceipt?.remarks || '').startsWith('Auto GRN from')) {
+        nextGrnId = existing.goodsReceiptId;
+      }
+
+      if (shouldReceiveStock && godownId && !nextGrnId) {
+        const grnNumber = await this.sequenceService.nextNumber(
+          tx,
+          businessId,
+          'GOODS_RECEIPT',
+          'GRN-',
+        );
+        const createdGrn = await tx.goodsReceipt.create({
+          data: {
+            businessId,
+            godownId,
+            supplierId: supplier.id,
+            grnNumber,
+            receivedDate: purchaseDate,
+            remarks: `Auto GRN from Supplier Inv ${input.supplierInvoiceNumber}`,
+            items: {
+              create: stockItems.map((it) => ({
+                productId: it.productId,
+                batchNumber: it.resolvedBatch,
+                manufacturingDate: it.resolvedMfg,
+                expiryDate: it.resolvedExp,
+                receivedQty: it.quantity,
+                unitCost: it.inventoryCost,
+              })),
+            },
+          },
+        });
+        nextGrnId = createdGrn.id;
+
+        await this.receiveStockIntoGodown(tx, {
+          businessId,
+          godownId,
+          referenceType: 'GOODS_RECEIPT',
+          referenceId: createdGrn.id,
+          items: stockItems.map((it) => ({
+            productId: it.productId,
+            batchNumber: it.resolvedBatch,
+            manufacturingDate: it.resolvedMfg,
+            expiryDate: it.resolvedExp,
+            quantity: it.quantity,
+            unitCost: it.inventoryCost,
+          })),
+        });
+      }
+
+      await this.verifyBalancesNonNegative(
+        tx,
+        touched,
+        Boolean(business?.allowNegativeStock),
+      );
+
+      await tx.purchaseBillItem.deleteMany({ where: { purchaseBillId: billId } });
+      await tx.journalEntry.deleteMany({
+        where: { businessId, referenceType: 'PURCHASE_BILL', referenceId: billId },
+      });
+
+      const nextStatus =
+        paidAmount >= totalAmount ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'POSTED';
+
+      const savedBill = await tx.purchaseBill.update({
+        where: { id: billId },
+        data: {
+          branchId,
+          supplierId: supplier.id,
+          goodsReceiptId: nextGrnId,
+          costCentreId: input.costCentreId ?? null,
+          supplierInvoiceNumber: input.supplierInvoiceNumber.trim(),
+          purchaseDate,
+          dueDate,
+          isReverseCharge: Boolean(input.isReverseCharge),
+          isTaxInclusive: Boolean(input.isTaxInclusive),
+          rcmTaxAmount,
+          currencyCode: (input.currencyCode || business?.baseCurrency || 'INR').toUpperCase(),
+          exchangeRate: input.exchangeRate && input.exchangeRate > 0 ? input.exchangeRate : 1,
+          subtotal,
+          discountAmount,
+          taxAmount,
+          cgstAmount: gstSplit.cgstAmount,
+          sgstAmount: gstSplit.sgstAmount,
+          igstAmount: gstSplit.igstAmount,
+          totalAmount,
+          status: nextStatus,
+          items: { create: billItems },
+        },
+        include: {
+          supplier: { select: { id: true, name: true } },
+          items: true,
+        },
+      });
+
+      await this.postBalancedJournal(tx, {
+        businessId,
+        entryDate: purchaseDate,
+        referenceType: 'PURCHASE_BILL',
+        referenceId: savedBill.id,
+        narration: `Purchase Bill ${savedBill.billNumber} (${supplier.name})`,
+        debitAccountCode: '1200',
+        creditAccountCode: '2100',
+        amount: totalAmount,
+      });
+
+      return savedBill;
+    }, { timeout: 25000, maxWait: 10000 });
+
+    await this.auditService.record({
+      businessId,
+      memberId,
+      action: 'PURCHASE_BILL_UPDATED',
+      entityType: 'PurchaseBill',
+      entityId: billId,
+      oldValues: {
+        supplierInvoiceNumber: existing.supplierInvoiceNumber,
+        totalAmount: Number(existing.totalAmount),
+      },
+      newValues: {
+        billNumber: updated.billNumber,
+        supplierInvoiceNumber: updated.supplierInvoiceNumber,
+        totalAmount,
+      },
+    });
+
+    return updated;
+  }
+
+  async deletePurchaseBill(businessId: string, memberId: string, billId: string) {
+    const existing = await this.prisma.purchaseBill.findFirst({
+      where: { id: billId, businessId },
+      include: {
+        business: { select: { allowNegativeStock: true } },
+        purchaseReturns: { select: { id: true } },
+        goodsReceipt: {
+          include: {
+            purchaseBills: { select: { id: true } },
+          },
+        },
+      },
+    });
+    if (!existing) throw new NotFoundException('Purchase bill not found');
+    if (existing.purchaseReturns.length > 0) {
+      throw new ConflictException(
+        'Cannot delete this purchase bill because purchase returns exist against it.',
+      );
+    }
+    if (Number(existing.paidAmount) > 0) {
+      throw new ConflictException(
+        `Cannot delete purchase bill ${existing.billNumber} with recorded supplier payments.`,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const touched = await this.reverseExclusiveAutoGrn(tx, businessId, existing);
+      await this.verifyBalancesNonNegative(
+        tx,
+        touched,
+        Boolean(existing.business?.allowNegativeStock),
+      );
+      await tx.journalEntry.deleteMany({
+        where: { businessId, referenceType: 'PURCHASE_BILL', referenceId: billId },
+      });
+      await tx.purchaseBill.delete({ where: { id: billId } });
+    }, { timeout: 25000, maxWait: 10000 });
+
+    await this.auditService.record({
+      businessId,
+      memberId,
+      action: 'PURCHASE_BILL_DELETED',
+      entityType: 'PurchaseBill',
+      entityId: billId,
+      oldValues: {
+        billNumber: existing.billNumber,
+        supplierInvoiceNumber: existing.supplierInvoiceNumber,
+        totalAmount: Number(existing.totalAmount),
+      },
+    });
+
+    return { deleted: true, billNumber: existing.billNumber };
   }
 
   // --------------------------------------------------------------------------

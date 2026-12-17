@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { hasAnyPermission, PAYMENT_MODES, PERMISSIONS } from '@dgyard/shared';
 import { CurrentUser, type AuthenticatedUser } from '../common/decorators/current-user.decorator';
@@ -77,6 +77,13 @@ const createBillSchema = z.object({
       }),
     )
     .min(1),
+});
+
+const updateBillSchema = createBillSchema.partial().extend({
+  supplierId: z.string().uuid(),
+  supplierInvoiceNumber: z.string().min(1).max(80),
+  purchaseDate: z.string().min(8),
+  items: createBillSchema.shape.items,
 });
 
 const purchaseReturnItemSchema = z.object({
@@ -206,6 +213,29 @@ export class PurchasesController {
       user.godownId,
       body,
     );
+  }
+
+  @Patch('bills/:id')
+  @RequirePermissions(PERMISSIONS.PURCHASE_MANAGE)
+  updateBill(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(updateBillSchema)) body: z.infer<typeof updateBillSchema>,
+  ) {
+    return this.purchasesService.updatePurchaseBill(
+      user.businessId,
+      user.memberId,
+      user.branchId,
+      user.godownId,
+      id,
+      body,
+    );
+  }
+
+  @Delete('bills/:id')
+  @RequirePermissions(PERMISSIONS.PURCHASE_MANAGE)
+  deleteBill(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.purchasesService.deletePurchaseBill(user.businessId, user.memberId, id);
   }
 
   @Get('returns')

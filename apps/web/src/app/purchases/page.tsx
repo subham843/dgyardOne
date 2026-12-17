@@ -109,7 +109,9 @@ interface PurchaseBill {
   billNumber: string;
   supplierInvoiceNumber: string;
   purchaseDate: string;
+  isReverseCharge?: boolean;
   isTaxInclusive?: boolean;
+  costCentreId?: string | null;
   totalAmount: number;
   taxAmount?: number;
   cgstAmount?: number;
@@ -126,12 +128,15 @@ interface PurchaseBill {
     id: string;
     productId: string;
     batchNumber: string | null;
+    expiryDate?: string | null;
+    serialNumbers?: string | null;
+    variantLabel?: string | null;
     quantity: number;
     purchaseRate: number;
     discountAmount: number;
     taxAmount: number;
     totalAmount: number;
-    product: { id: string; name: string; sku: string };
+    product: { id: string; name: string; sku: string; taxPercent?: number | string };
   }>;
 }
 
@@ -251,6 +256,9 @@ export default function PurchasesPage() {
   const [billCostCentreId, setBillCostCentreId] = useState('');
   const [costCentres, setCostCentres] = useState<Array<{ id: string; code: string; name: string }>>([]);
   const [billLines, setBillLines] = useState<BillRowLine[]>([emptyBillLine()]);
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
+  const [editingBillNumber, setEditingBillNumber] = useState<string | null>(null);
+  const [deletingBillId, setDeletingBillId] = useState<string | null>(null);
 
   // PO form state
   const [poSupplierId, setPoSupplierId] = useState('');
@@ -545,6 +553,111 @@ export default function PurchasesPage() {
   );
   const purchaseGstSplit = splitGstAmount(billTotals.tax, purchaseInterState);
 
+  const cancelEditBill = useCallback(() => {
+    setEditingBillId(null);
+    setEditingBillNumber(null);
+    setBillSupplierId('');
+    setBillInvNo('');
+    setBillDate(todayStr());
+    setBillIsRcm(false);
+    setBillIsTaxInclusive(false);
+    setBillDiscountType('PERCENT');
+    setBillDiscountValue('');
+    setBillCostCentreId('');
+    setBillLines([emptyBillLine()]);
+  }, []);
+
+  function startEditBill(b: PurchaseBill) {
+    setError(null);
+    setSuccess(null);
+    if ((b.returnedAmount ?? 0) > 0) {
+      setError(`Bill ${b.billNumber} has linked goods returns and cannot be edited.`);
+      return;
+    }
+    setTab('bills');
+    setEditingBillId(b.id);
+    setEditingBillNumber(b.billNumber);
+    setBillSupplierId(b.supplier?.id ?? '');
+    if (b.goodsReceipt?.godownId) {
+      setBillGodownId(b.goodsReceipt.godownId);
+    }
+    setBillInvNo(b.supplierInvoiceNumber ?? '');
+    setBillDate(b.purchaseDate ? b.purchaseDate.slice(0, 10) : todayStr());
+    setBillIsRcm(Boolean(b.isReverseCharge));
+    setBillIsTaxInclusive(Boolean(b.isTaxInclusive));
+    setBillDiscountType('PERCENT');
+    setBillDiscountValue('');
+    setBillCostCentreId(b.costCentreId ?? '');
+
+    const mappedLines: BillRowLine[] = (b.items ?? []).map((it) => {
+      const qty = Number(it.quantity) || 1;
+      const rate = Number(it.purchaseRate) || 0;
+      const gross = qty * rate;
+      const discPct = gross > 0 ? Number(((Number(it.discountAmount ?? 0) / gross) * 100).toFixed(2)) : 0;
+      const taxable = Number(it.totalAmount ?? 0) - Number(it.taxAmount ?? 0);
+      const gstPct = b.isReverseCharge
+        ? 0
+        : taxable > 0
+          ? Number(((Number(it.taxAmount ?? 0) / taxable) * 100).toFixed(2))
+          : Number(it.product?.taxPercent ?? 18);
+      return {
+        productId: it.productId,
+        batchNumber: it.batchNumber && it.batchNumber !== 'DEFAULT' ? it.batchNumber : '',
+        manufacturingDate: '',
+        expiryDate: it.expiryDate ? String(it.expiryDate).slice(0, 10) : '',
+        variantLabel: it.variantLabel ?? undefined,
+        serialNumbers: it.serialNumbers ?? undefined,
+        quantity: String(qty),
+        purchaseRate: String(rate),
+        customRate: true,
+        discountPercent: String(discPct),
+        taxPercent: String(gstPct),
+      };
+    });
+
+    setBillLines(mappedLines.length > 0 ? [...mappedLines, emptyBillLine()] : [emptyBillLine()]);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  async function handleDeleteBill(b: PurchaseBill) {
+    setError(null);
+    setSuccess(null);
+    if ((b.returnedAmount ?? 0) > 0) {
+      setError(`Delete goods returns linked to ${b.billNumber} first.`);
+      return;
+    }
+    if (Number(b.paidAmount ?? 0) > 0) {
+      setError(`Bill ${b.billNumber} has recorded payments and cannot be deleted.`);
+      return;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Delete Purchase Bill ${b.billNumber} (${b.supplier?.name ?? 'Supplier'})? This reverses its stock and accounting entries.`,
+      )
+    ) {
+      return;
+    }
+    setDeletingBillId(b.id);
+    try {
+      const res = await apiFetch<{ deleted: boolean; billNumber: string }>(
+        `/purchases/bills/${encodeURIComponent(b.id)}`,
+        { method: 'DELETE' },
+      );
+      if (editingBillId === b.id) {
+        cancelEditBill();
+      }
+      setSuccess(`Purchase Bill ${res.billNumber} deleted, stock and ledger reversed.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete purchase bill');
+    } finally {
+      setDeletingBillId(null);
+    }
+  }
+
   const submitPurchaseVoucher = useCallback(async () => {
     setError(null);
     setSuccess(null);
@@ -553,40 +666,58 @@ export default function PurchasesPage() {
       setError('Select Supplier, enter Supplier Invoice No, and add at least one item.');
       return;
     }
+    const payload = {
+      supplierId: billSupplierId,
+      godownId: billGodownId || undefined,
+      supplierInvoiceNumber: billInvNo.trim(),
+      purchaseDate: billDate,
+      isReverseCharge: billIsRcm,
+      isTaxInclusive: billIsTaxInclusive,
+      billDiscountAmount,
+      costCentreId: billCostCentreId || undefined,
+      receiveStockNow: true,
+      items: validLines.map((l) => ({
+        productId: l.productId,
+        batchNumber: prefs.enableBatchNumber ? l.batchNumber || undefined : undefined,
+        manufacturingDate: prefs.enableMfgDate ? l.manufacturingDate || undefined : undefined,
+        expiryDate: prefs.enableExpiryDate ? l.expiryDate || undefined : undefined,
+        variantLabel: prefs.enableVariantMatrix ? l.variantLabel || undefined : undefined,
+        serialNumbers: prefs.enableSerialTracking ? l.serialNumbers || undefined : undefined,
+        useAlternateUnit: Boolean(l.useAlternateUnit),
+        quantity: Number(l.quantity),
+        purchaseRate: Number(l.purchaseRate),
+        discountPercent: Number(l.discountPercent) || 0,
+        taxPercent: Number(l.taxPercent) || 0,
+      })),
+    };
     try {
+      if (editingBillId) {
+        const res = await apiFetch<{ billNumber: string }>(
+          `/purchases/bills/${encodeURIComponent(editingBillId)}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          },
+        );
+        cancelEditBill();
+        setSuccess(
+          `Purchase Bill ${res.billNumber} updated, stock & ledger entries adjusted.`,
+        );
+        await loadAll();
+        return;
+      }
+
       const supName = suppliers.find((s) => s.id === billSupplierId)?.name ?? 'Supplier';
       const res = await apiFetchWithOfflineQueue<{ billNumber: string }>(
         '/purchases/bills',
         'POST',
-        {
-          supplierId: billSupplierId,
-          godownId: billGodownId || undefined,
-          supplierInvoiceNumber: billInvNo.trim(),
-          purchaseDate: billDate,
-          isReverseCharge: billIsRcm,
-          isTaxInclusive: billIsTaxInclusive,
-          billDiscountAmount,
-          costCentreId: billCostCentreId || undefined,
-          receiveStockNow: true,
-          items: validLines.map((l) => ({
-            productId: l.productId,
-            batchNumber: prefs.enableBatchNumber ? l.batchNumber || undefined : undefined,
-            manufacturingDate: prefs.enableMfgDate ? l.manufacturingDate || undefined : undefined,
-            expiryDate: prefs.enableExpiryDate ? l.expiryDate || undefined : undefined,
-            variantLabel: prefs.enableVariantMatrix ? l.variantLabel || undefined : undefined,
-            serialNumbers: prefs.enableSerialTracking ? l.serialNumbers || undefined : undefined,
-            useAlternateUnit: Boolean(l.useAlternateUnit),
-            quantity: Number(l.quantity),
-            purchaseRate: Number(l.purchaseRate),
-            discountPercent: Number(l.discountPercent) || 0,
-            taxPercent: Number(l.taxPercent) || 0,
-          })),
-        },
+        payload,
         `Purchase Bill (${supName} #${billInvNo.trim()})`,
       );
       setBillInvNo('');
       setBillLines([emptyBillLine()]);
       setBillDiscountValue('');
+      setBillCostCentreId('');
       if (res.queuedOffline) {
         setSuccess('Device offline: Purchase Voucher saved in Offline Sync Queue.');
       } else {
@@ -607,6 +738,10 @@ export default function PurchasesPage() {
     billIsRcm,
     billIsTaxInclusive,
     billDiscountAmount,
+    billCostCentreId,
+    editingBillId,
+    cancelEditBill,
+    suppliers,
     prefs,
     loadAll,
   ]);
@@ -1106,10 +1241,25 @@ export default function PurchasesPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border-b border-slate-200 bg-slate-50/90 px-4 py-3 text-xs">
               <div className="flex items-center gap-2.5">
-                <span className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white">
-                  New Purchase Bill
+                <span
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold text-white ${
+                    editingBillId ? 'bg-indigo-600' : 'bg-amber-500'
+                  }`}
+                >
+                  {editingBillId ? 'Editing Purchase Bill' : 'New Purchase Bill'}
                 </span>
-                <span className="font-medium text-slate-500">Voucher # Auto-generated</span>
+                <span className="font-medium text-slate-600">
+                  {editingBillId ? `Voucher # ${editingBillNumber}` : 'Voucher # Auto-generated'}
+                </span>
+                {editingBillId && (
+                  <button
+                    type="button"
+                    onClick={cancelEditBill}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1593,11 +1743,20 @@ export default function PurchasesPage() {
                 <span className="text-base font-bold text-slate-900">
                   Total: ₹{billTotals.net.toFixed(2)}
                 </span>
+                {editingBillId && (
+                  <button
+                    type="button"
+                    onClick={cancelEditBill}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                )}
                 <button
                   type="submit"
                   className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
                 >
-                  Save Purchase Bill
+                  {editingBillId ? 'Update Purchase Bill' : 'Save Purchase Bill'}
                 </button>
               </div>
             </div>
@@ -1648,13 +1807,47 @@ export default function PurchasesPage() {
                     </td>
                     <td className="px-4 py-3 text-right text-xs font-medium">{b.status}</td>
                     <td className="px-4 py-3 text-right text-xs">
-                      <button
-                        type="button"
-                        onClick={() => startBillReturn(b)}
-                        className="font-semibold text-rose-700 hover:underline"
-                      >
-                        Goods Return
-                      </button>
+                      <div className="flex flex-wrap justify-end gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => startEditBill(b)}
+                          disabled={(b.returnedAmount ?? 0) > 0 || deletingBillId === b.id}
+                          title={
+                            (b.returnedAmount ?? 0) > 0
+                              ? 'Bills with goods returns cannot be edited'
+                              : 'Edit purchase bill'
+                          }
+                          className="font-semibold text-indigo-700 hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteBill(b)}
+                          disabled={
+                            deletingBillId === b.id ||
+                            Number(b.paidAmount ?? 0) > 0 ||
+                            (b.returnedAmount ?? 0) > 0
+                          }
+                          title={
+                            Number(b.paidAmount ?? 0) > 0
+                              ? 'Bills with payments cannot be deleted'
+                              : (b.returnedAmount ?? 0) > 0
+                                ? 'Delete linked goods returns first'
+                                : 'Delete purchase bill'
+                          }
+                          className="font-semibold text-slate-600 hover:text-rose-700 hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {deletingBillId === b.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startBillReturn(b)}
+                          className="font-semibold text-rose-700 hover:underline"
+                        >
+                          Goods Return
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

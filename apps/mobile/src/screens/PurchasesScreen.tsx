@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -44,12 +45,29 @@ interface Godown {
 interface PurchaseBillRow {
   id: string;
   billNumber: string;
-  supplierBillNumber: string | null;
+  supplierInvoiceNumber?: string | null;
+  supplierBillNumber?: string | null;
   purchaseDate: string;
+  isReverseCharge?: boolean;
+  isTaxInclusive?: boolean;
   totalAmount: number;
   paidAmount: number;
+  returnedAmount?: number;
   status: string;
   supplier: { id: string; name: string };
+  goodsReceipt?: { id: string; grnNumber: string; godownId?: string } | null;
+  items?: Array<{
+    id: string;
+    productId: string;
+    batchNumber: string | null;
+    expiryDate?: string | null;
+    quantity: number;
+    purchaseRate: number;
+    discountAmount: number;
+    taxAmount: number;
+    totalAmount: number;
+    product?: { id: string; name: string; sku: string; taxPercent?: number | string };
+  }>;
 }
 
 interface PurchaseOrderRow {
@@ -96,6 +114,8 @@ export function PurchasesScreen({
   const [supplierBillNumber, setSupplierBillNumber] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
   const [lines, setLines] = useState<BillLine[]>([]);
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
+  const [editingBillNumber, setEditingBillNumber] = useState<string | null>(null);
 
   useEffect(() => {
     if (!supplierId || !online) {
@@ -236,6 +256,97 @@ export function PurchasesScreen({
     }
   }
 
+  function cancelEditBill() {
+    setEditingBillId(null);
+    setEditingBillNumber(null);
+    setSupplierId('');
+    setSupplierBillNumber('');
+    setPurchaseDate(new Date().toISOString().slice(0, 10));
+    setLines([]);
+  }
+
+  function startEditBill(b: PurchaseBillRow) {
+    setError(null);
+    setSuccess(null);
+    if ((b.returnedAmount ?? 0) > 0) {
+      setError(`Bill ${b.billNumber} has linked goods returns and cannot be edited.`);
+      return;
+    }
+    setEditingBillId(b.id);
+    setEditingBillNumber(b.billNumber);
+    setSupplierId(b.supplier?.id ?? '');
+    if (b.goodsReceipt?.godownId) {
+      setGodownId(b.goodsReceipt.godownId);
+    }
+    setSupplierBillNumber(b.supplierInvoiceNumber ?? b.supplierBillNumber ?? '');
+    setPurchaseDate(b.purchaseDate ? b.purchaseDate.slice(0, 10) : new Date().toISOString().slice(0, 10));
+    const mapped: BillLine[] = (b.items ?? []).map((it) => {
+      const taxable = Number(it.totalAmount ?? 0) - Number(it.taxAmount ?? 0);
+      const gstPct = b.isReverseCharge
+        ? 0
+        : taxable > 0
+          ? Number(((Number(it.taxAmount ?? 0) / taxable) * 100).toFixed(2))
+          : Number(it.product?.taxPercent ?? 18);
+      return {
+        productId: it.productId,
+        quantity: String(Number(it.quantity) || 1),
+        purchaseRate: String(Number(it.purchaseRate) || 0),
+        customRate: true,
+        taxPercent: String(gstPct),
+        batchNumber: it.batchNumber && it.batchNumber !== 'DEFAULT' ? it.batchNumber : '',
+        expiryDate: it.expiryDate ? String(it.expiryDate).slice(0, 10) : '',
+      };
+    });
+    setLines(mapped);
+    setTab('create');
+  }
+
+  function confirmDeleteBill(b: PurchaseBillRow) {
+    setError(null);
+    setSuccess(null);
+    if ((b.returnedAmount ?? 0) > 0) {
+      setError(`Delete goods returns linked to ${b.billNumber} first.`);
+      return;
+    }
+    if (Number(b.paidAmount ?? 0) > 0) {
+      setError(`Bill ${b.billNumber} has recorded payments and cannot be deleted.`);
+      return;
+    }
+    if (!online) {
+      setError('Connect to the internet to delete a purchase bill.');
+      return;
+    }
+    Alert.alert(
+      'Delete Purchase Bill',
+      `Delete ${b.billNumber} (${b.supplier?.name ?? 'Supplier'})? This reverses its stock and ledger entries.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setBusy(true);
+              try {
+                const res = await mobileApiFetch<{ deleted: boolean; billNumber: string }>(
+                  `/purchases/bills/${encodeURIComponent(b.id)}`,
+                  { method: 'DELETE' },
+                );
+                if (editingBillId === b.id) cancelEditBill();
+                setSuccess(`Purchase Bill ${res.billNumber} deleted & stock reversed.`);
+                await loadData();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to delete purchase bill');
+              } finally {
+                setBusy(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  }
+
   async function handlePostBill() {
     setError(null);
     setSuccess(null);
@@ -258,18 +369,51 @@ export function PurchasesScreen({
       return;
     }
 
+    const invNo = supplierBillNumber.trim() || `MOB-${Date.now().toString().slice(-6)}`;
     setBusy(true);
     const clientRequestId = generateClientRequestId('pur');
     const payload = {
       supplierId,
       godownId: godownId || undefined,
-      supplierBillNumber: supplierBillNumber.trim() || undefined,
+      supplierInvoiceNumber: invNo,
+      supplierBillNumber: invNo,
       purchaseDate,
+      receiveStockNow: true,
       items,
       clientRequestId,
     };
 
     try {
+      if (editingBillId) {
+        if (!online) {
+          setError('Connect to the internet to update an existing purchase bill.');
+          return;
+        }
+        try {
+          const res = await mobileApiFetch<{ billNumber: string }>(
+            `/purchases/bills/${encodeURIComponent(editingBillId)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({
+                supplierId,
+                godownId: godownId || undefined,
+                supplierInvoiceNumber: invNo,
+                purchaseDate,
+                receiveStockNow: true,
+                items,
+              }),
+            },
+          );
+          cancelEditBill();
+          setSuccess(`Purchase Bill ${res.billNumber} updated & stock adjusted.`);
+          await loadData();
+          setTab('bills');
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to update purchase bill');
+        }
+        return;
+      }
+
       if (online) {
         try {
           const res = await mobileApiFetch<{ billNumber: string }>('/purchases/bills', {
@@ -396,7 +540,7 @@ export function PurchasesScreen({
   }
 
   const purTabs: Array<{ key: PurchaseTab; label: string }> = [
-    ...(canManage ? [{ key: 'create' as const, label: '+ Purchase Bill' }] : []),
+    ...(canManage ? [{ key: 'create' as const, label: editingBillId ? 'Edit Bill' : '+ Purchase Bill' }] : []),
     { key: 'bills' as const, label: `Bills (${bills.length})` },
     { key: 'orders' as const, label: `PO (${pos.length})` },
     ...(canManage ? [{ key: 'pay' as const, label: 'Supplier Pay' }] : []),
@@ -423,7 +567,16 @@ export function PurchasesScreen({
 
       {tab === 'create' && (
         <View style={commonStyles.card}>
-          <Text style={commonStyles.cardTitle}>Purchase Bill Entry &amp; Bill OCR Scan</Text>
+          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+            <Text style={[commonStyles.cardTitle, { marginBottom: 0 }]}>
+              {editingBillId ? `Editing ${editingBillNumber}` : 'Purchase Bill Entry & Bill Scan'}
+            </Text>
+            {editingBillId ? (
+              <TouchableOpacity onPress={cancelEditBill} style={styles.cancelEditPill}>
+                <Text style={styles.cancelEditTxt}>Cancel Edit</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
           <View style={styles.scanRow}>
             <TouchableOpacity
               onPress={() => void handleScanBill('camera')}
@@ -665,7 +818,11 @@ export function PurchasesScreen({
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={commonStyles.primaryBtnText}>
-                {online ? 'Post Purchase Bill' : 'Queue Purchase Offline'}
+                {editingBillId
+                  ? 'Update Purchase Bill'
+                  : online
+                    ? 'Post Purchase Bill'
+                    : 'Queue Purchase Offline'}
               </Text>
             )}
           </TouchableOpacity>
@@ -682,24 +839,48 @@ export function PurchasesScreen({
           {filteredBills.length === 0 ? (
             <EmptyNotice title="No purchase bills" subtitle="Post a purchase voucher to update godown batches." />
           ) : (
-            filteredBills.map((b) => (
-              <View key={b.id} style={commonStyles.card}>
-                <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.billNo}>
-                      {b.billNumber}
-                      {b.supplierBillNumber ? ` (${b.supplierBillNumber})` : ''}
-                    </Text>
-                    <Text style={styles.supName}>{b.supplier.name}</Text>
-                    <Text style={styles.metaTxt}>{formatShortDate(b.purchaseDate)}</Text>
+            filteredBills.map((b) => {
+              const invDisplay = b.supplierInvoiceNumber || b.supplierBillNumber;
+              const editDisabled = (b.returnedAmount ?? 0) > 0 || busy;
+              const deleteDisabled =
+                Number(b.paidAmount ?? 0) > 0 || (b.returnedAmount ?? 0) > 0 || busy || !online;
+              return (
+                <View key={b.id} style={commonStyles.card}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.billNo}>
+                        {b.billNumber}
+                        {invDisplay ? ` (${invDisplay})` : ''}
+                      </Text>
+                      <Text style={styles.supName}>{b.supplier.name}</Text>
+                      <Text style={styles.metaTxt}>{formatShortDate(b.purchaseDate)}</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <Text style={styles.amtTxt}>{formatInr(b.totalAmount)}</Text>
+                      <StatusPill label={b.status} tone={b.status === 'PAID' ? 'emerald' : 'amber'} />
+                    </View>
                   </View>
-                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                    <Text style={styles.amtTxt}>{formatInr(b.totalAmount)}</Text>
-                    <StatusPill label={b.status} tone={b.status === 'PAID' ? 'emerald' : 'amber'} />
-                  </View>
+                  {canManage ? (
+                    <View style={styles.billActionRow}>
+                      <TouchableOpacity
+                        onPress={() => startEditBill(b)}
+                        disabled={editDisabled}
+                        style={[styles.editActionPill, editDisabled && { opacity: 0.4 }]}
+                      >
+                        <Text style={styles.editActionTxt}>Edit</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => confirmDeleteBill(b)}
+                        disabled={deleteDisabled}
+                        style={[styles.deleteActionPill, deleteDisabled && { opacity: 0.4 }]}
+                      >
+                        <Text style={styles.deleteActionTxt}>Delete</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
                 </View>
-              </View>
-            ))
+              );
+            })
           )}
         </View>
       )}
@@ -924,4 +1105,36 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepTxt: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  cancelEditPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.cardMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  cancelEditTxt: { fontSize: 11, fontWeight: '700', color: COLORS.text },
+  billActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  editActionPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.primarySoft,
+  },
+  editActionTxt: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  deleteActionPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.roseSoft,
+  },
+  deleteActionTxt: { fontSize: 12, fontWeight: '700', color: COLORS.rose },
 });
