@@ -44,7 +44,7 @@ export function AttendanceScreen({
   const [success, setSuccess] = useState<string | null>(null);
 
   const loadToday = useCallback(async () => {
-    const local = await getLocalAttendanceMark();
+    const local = await getLocalAttendanceMark(user.memberId);
     setLocalMark(local);
     try {
       const online = await isDeviceOnline();
@@ -70,7 +70,7 @@ export function AttendanceScreen({
     setError(null);
     setSuccess(null);
     try {
-      const res = await performSelfieGpsAttendance(type);
+      const res = await performSelfieGpsAttendance(type, user.memberId);
       setPreviewUri(res.previewUri);
       setCoords(res.coords);
       setSuccess(res.message);

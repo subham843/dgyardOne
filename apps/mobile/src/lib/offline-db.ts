@@ -624,12 +624,14 @@ export interface LocalAttendanceState {
 }
 
 export async function saveLocalAttendanceMark(
+  memberId: string,
   type: 'CHECK_IN' | 'CHECK_OUT',
   dateStr: string,
   timestampIso = new Date().toISOString(),
 ): Promise<void> {
+  if (!memberId) return;
   const db = await getOfflineDb();
-  const current = await getLocalAttendanceMark();
+  const current = await getLocalAttendanceMark(memberId);
   const next: LocalAttendanceState =
     type === 'CHECK_IN'
       ? {
@@ -645,15 +647,19 @@ export async function saveLocalAttendanceMark(
           checkOutAt: timestampIso,
         };
   await db.runAsync(
-    `INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('localAttendance', ?)`,
-    [JSON.stringify(next)],
+    `INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)`,
+    [`localAttendance_${memberId}`, JSON.stringify(next)],
   );
 }
 
-export async function getLocalAttendanceMark(): Promise<LocalAttendanceState> {
+export async function getLocalAttendanceMark(memberId: string): Promise<LocalAttendanceState> {
+  if (!memberId) {
+    return { checkInDate: null, checkInAt: null, checkOutDate: null, checkOutAt: null };
+  }
   const db = await getOfflineDb();
   const row = await db.getFirstAsync<{ value: string }>(
-    `SELECT value FROM sync_meta WHERE key = 'localAttendance'`,
+    `SELECT value FROM sync_meta WHERE key = ?`,
+    [`localAttendance_${memberId}`],
   );
   if (!row?.value) {
     return { checkInDate: null, checkInAt: null, checkOutDate: null, checkOutAt: null };

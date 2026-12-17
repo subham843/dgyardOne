@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { getIstDateString } from '@dgyard/shared';
-import { mobileApiFetch } from './api';
+import { getStoredSession, mobileApiFetch } from './api';
 import {
   enqueueOfflineAction,
   saveLocalAttendanceMark,
@@ -20,7 +20,9 @@ export interface AttendanceCaptureResult {
 
 export async function performSelfieGpsAttendance(
   type: 'CHECK_IN' | 'CHECK_OUT',
+  memberId?: string,
 ): Promise<AttendanceCaptureResult> {
+  const resolvedMemberId = memberId || (await getStoredSession()).user?.memberId || '';
   const locPerm = await Location.requestForegroundPermissionsAsync();
   if (locPerm.status !== 'granted') {
     throw new Error('Location permission is required for Check-In / Check-Out.');
@@ -68,7 +70,7 @@ export async function performSelfieGpsAttendance(
           body: JSON.stringify(payload),
         },
       );
-      await saveLocalAttendanceMark(type, todayIst);
+      await saveLocalAttendanceMark(resolvedMemberId, type, todayIst);
       return {
         type,
         queuedOffline: false,
@@ -88,7 +90,7 @@ export async function performSelfieGpsAttendance(
     type === 'CHECK_IN' ? 'ATTENDANCE_CHECK_IN' : 'ATTENDANCE_CHECK_OUT',
     payload,
   );
-  await saveLocalAttendanceMark(type, todayIst);
+  await saveLocalAttendanceMark(resolvedMemberId, type, todayIst);
   return {
     type,
     queuedOffline: true,

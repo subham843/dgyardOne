@@ -316,7 +316,7 @@ export default function App() {
       }
 
       const [localMark, cachedBiz] = await Promise.all([
-        getLocalAttendanceMark(),
+        getLocalAttendanceMark(targetUser!.memberId),
         getCachedBusinessProfile(),
       ]);
       let start = cachedBiz?.workingHoursStart || '09:00';
@@ -608,6 +608,16 @@ export default function App() {
     await clearStoredSession();
     historyRef.current = [];
     pushRegistrationDoneRef.current = false;
+    checkInDismissedRef.current = false;
+    checkOutShownRef.current = false;
+    setAttModalMode(null);
+    setAttendancePhase({
+      isStaff: false,
+      checkedIn: false,
+      checkedOut: false,
+      workingHoursEnded: false,
+      promptType: 'NONE',
+    });
     setUser(null);
     setIsOfflineToken(false);
     setActiveModule('home');
