@@ -46,6 +46,7 @@ export interface PrintableVoucherPdfInput {
     totalAmount: number;
   }>;
   subtotal?: number;
+  discountAmount?: number;
   taxAmount?: number;
   totalAmount: number;
   notesLabel?: string;

@@ -449,7 +449,13 @@ export function ErpShell({
 
   useEffect(() => {
     if (!loading && !user) {
-      router.replace('/login');
+      if (typeof window !== 'undefined' && !window.dgyardDesktop?.isDesktop) {
+        if (!window.location.pathname.startsWith('/login')) {
+          window.location.replace('/login/');
+        }
+      } else {
+        router.replace('/login/');
+      }
     }
   }, [loading, user, router]);
 
@@ -576,8 +582,9 @@ export function ErpShell({
     );
   }
 
+  const userPermissions = Array.isArray(user.permissions) ? user.permissions : [];
   const visibleNavItems = WEB_SIDEBAR_ITEMS.filter((item) => {
-    if (!hasAnyPermission(user.permissions, item.anyOfPermissions)) return false;
+    if (!hasAnyPermission(userPermissions, item.anyOfPermissions)) return false;
     if (!isModuleEntitled(user.subscription?.enabledModules, item.key)) return false;
     if (item.featureFlag === 'enableBomProduction' && !industryPrefs.enableBomProduction) {
       return false;
@@ -597,7 +604,7 @@ export function ErpShell({
     });
   };
 
-  const renderNavContent = (navRef: React.RefObject<HTMLElement>) => (
+  const renderNavContent = (navRef: React.RefObject<HTMLElement>, layoutScope: string) => (
     <div className="flex h-full flex-col bg-white/85 backdrop-blur-2xl border-r border-slate-200/75">
       <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 px-4 py-4">
         <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -699,7 +706,7 @@ export function ErpShell({
                     >
                       {active && (
                         <motion.span
-                          layoutId="web-sidebar-active-pill"
+                          layoutId={`web-sidebar-active-pill-${layoutScope}`}
                           transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                           className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 shadow-md shadow-indigo-500/20"
                         />
@@ -747,7 +754,7 @@ export function ErpShell({
             </div>
           )}
         </div>
-        {user.permissions.includes(PERMISSIONS.SETTINGS_MANAGE) && (
+        {userPermissions.includes(PERMISSIONS.SETTINGS_MANAGE) && (
           <Link
             href="/portal"
             onClick={() => {
@@ -780,7 +787,7 @@ export function ErpShell({
   return (
     <div className="flex min-h-screen print:block print:min-h-0">
       <aside className="hidden w-64 shrink-0 print:hidden lg:sticky lg:top-0 lg:block lg:h-screen">
-        {renderNavContent(desktopNavRef)}
+        {renderNavContent(desktopNavRef, 'desktop')}
       </aside>
 
       <AnimatePresence>
@@ -799,7 +806,7 @@ export function ErpShell({
               transition={{ type: 'spring', stiffness: 360, damping: 34 }}
               className="w-68 max-w-[82vw]"
             >
-              {renderNavContent(mobileNavRef)}
+              {renderNavContent(mobileNavRef, 'mobile')}
             </motion.div>
             <div
               className="flex-1 bg-slate-900/35 backdrop-blur-sm"
@@ -849,7 +856,7 @@ export function ErpShell({
               </kbd>
             </button>
 
-            {user.permissions.includes(PERMISSIONS.SALES_CREATE) && pathname !== '/sales' && (
+            {userPermissions.includes(PERMISSIONS.SALES_CREATE) && pathname !== '/sales' && (
               <Link
                 href="/sales"
                 className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700"
@@ -1162,7 +1169,7 @@ export function ErpShell({
 
               {(user.roleCode === 'OWNER' ||
                 user.isPlatformAdmin ||
-                user.permissions.includes(PERMISSIONS.SETTINGS_MANAGE)) && (
+                userPermissions.includes(PERMISSIONS.SETTINGS_MANAGE)) && (
                 <div className="mt-4 flex gap-2">
                   <button
                     type="button"

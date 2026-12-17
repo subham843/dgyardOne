@@ -8,7 +8,6 @@ import type { LedgerPageSetup, TallyLedgerData } from './ledger-print';
 import { buildTallyLedgerPrintHtml } from './ledger-print';
 import type { GeneratedPdfResult, PrintableVoucherPdfInput } from './pdf-generator';
 import type { PrintableVoucherData } from '@/components/voucher-print-view';
-import { generateInvoicePdf } from './pdf-generator';
 
 type PagePreset = 'A4' | 'A5' | 'LETTER' | 'THERMAL_80' | 'THERMAL_58' | 'CUSTOM';
 type PageSetup = {
@@ -33,6 +32,7 @@ function getStoredSetup(
     customHeightMm: 297,
     orientation: 'portrait',
     margin: 'normal',
+    template: business?.defaultPrintFormat || 'CLASSIC',
   };
 
   if (rawPageSize === 'A4' || rawPageSize === 'A5' || rawPageSize === 'LETTER' ||
@@ -124,13 +124,28 @@ function waitForFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
+async function waitForImages(root: HTMLElement): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map((img) => {
+      if (img.complete) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        img.addEventListener('load', () => resolve(), { once: true });
+        img.addEventListener('error', () => resolve(), { once: true });
+        window.setTimeout(resolve, 1500);
+      });
+    }),
+  );
+}
+
 function createPdf(
   source: HTMLElement,
   filename: string,
   page: { widthMm: number; heightMm: number; marginMm: number },
   renderRootId?: string,
 ) {
-  const sourceWidth = Math.max(source.scrollWidth, Math.ceil(source.getBoundingClientRect().width));
+  const rectWidth = Math.ceil(source.getBoundingClientRect().width);
+  const sourceWidth = Math.max(rectWidth, source.clientWidth || rectWidth);
   const contentWidthMm = page.widthMm - page.marginMm * 2;
   if (contentWidthMm <= 0) {
     throw new Error('The selected print width is too small to create a PDF.');
@@ -207,18 +222,20 @@ async function renderComponentPdf(
     if (document.fonts?.ready) await document.fonts.ready;
     const sheet = host.querySelector<HTMLElement>(selector);
     if (!sheet) throw new Error('Could not render the document print layout for PDF sharing.');
+    await waitForImages(sheet);
     const setup = { ...pageSetup };
     const page = getPageDimensions(setup, sheet.scrollHeight);
     const contentWidth = Math.max(1, Math.round((page.widthMm - page.marginMm * 2) * MM_TO_CSS_PX));
     host.style.width = `${contentWidth}px`;
     sheet.style.width = '100%';
     sheet.style.maxWidth = '100%';
+    sheet.style.boxSizing = 'border-box';
     sheet.style.margin = '0';
     sheet.style.boxShadow = 'none';
     sheet.style.padding =
       page.widthMm < 120 || (selector === '.dgyard-voucher-sheet' && setup.template === 'COMPACT')
-        ? '8px'
-        : '16px';
+        ? '6px'
+        : '14px';
     await waitForFrame();
     const finalPage = getPageDimensions(setup, sheet.scrollHeight);
     return await createPdf(sheet, filename, finalPage, rootId);
@@ -234,16 +251,6 @@ export async function generateInvoicePrintPdf(
 ): Promise<GeneratedPdfResult> {
   const profile = business || { name: 'Authorized Company' };
   const setup = getStoredSetup('dgyard_invoice_page_setup_v1', profile);
-
-  // Use the native, paginated PDF generator for normal A4 portrait invoices.
-  // The HTML renderer can split/break table rows unpredictably across pages.
-  if (
-    setup.preset === 'A4' &&
-    setup.orientation !== 'landscape' &&
-    setup.template === 'CLASSIC'
-  ) {
-    return generateInvoicePdf(invoice, profile);
-  }
 
   const [{ InvoicePrintView }] = await Promise.all([
     import('@/components/invoice-print-view'),

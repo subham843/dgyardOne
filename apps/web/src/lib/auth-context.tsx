@@ -310,7 +310,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [router],
   );
 
-  const logout = useCallback(async (redirectTo = '/login') => {
+  const logout = useCallback(async (redirectTo = '/login/') => {
     const { refreshToken } = getStoredTokens();
     try {
       if (refreshToken && refreshToken !== OFFLINE_SESSION_TOKEN) {
@@ -324,13 +324,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     clearStoredSession();
     setCompanies([]);
-    setUser(null);
+    const normalizedTarget = redirectTo.endsWith('/') ? redirectTo : `${redirectTo}/`;
     if (typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop) {
-      router.replace(redirectTo);
+      setUser(null);
+      router.replace(normalizedTarget);
     } else if (typeof window !== 'undefined') {
-      window.location.replace(redirectTo);
+      window.location.replace(normalizedTarget);
     } else {
-      router.replace(redirectTo);
+      setUser(null);
+      router.replace(normalizedTarget);
     }
   }, [router]);
 

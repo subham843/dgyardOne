@@ -323,11 +323,12 @@ export default function SalesPage() {
     const cInv = readInstantCache<SalesInvoice[]>('/sales/invoices');
     const cDlr = readInstantCache<Dealer[]>('/dealers');
     const cProd = readInstantCache<Product[]>('/masters/products?activeOnly=true');
-    if (cInv) setInvoices(cInv);
-    if (cDlr) setDealers(cDlr);
-    if (cProd) setProducts(cProd);
+    if (Array.isArray(cInv)) setInvoices(cInv);
+    if (Array.isArray(cDlr)) setDealers(cDlr);
+    if (Array.isArray(cProd)) setProducts(cProd);
     try {
-      const canViewStaff = user?.permissions.includes(PERMISSIONS.STAFF_VIEW) ?? false;
+      const canViewStaff =
+        Array.isArray(user?.permissions) && user.permissions.includes(PERMISSIONS.STAFF_VIEW);
       const [invRows, retRows, dealerRows, prodRows, gdnRows, ordRes, prefs, stRows, ccRows, recRows, cpRows] =
         await Promise.all([
           apiFetch<SalesInvoice[]>('/sales/invoices'),
@@ -355,15 +356,15 @@ export default function SalesPage() {
           apiFetch<Array<any>>('/sales/recurring').catch(() => []),
           apiFetch<Array<any>>('/sales/coupons').catch(() => []),
         ]);
-      setInvoices(invRows);
-      setReturnsList(retRows);
-      setDealers(dealerRows);
-      setProducts(prodRows);
-      setGodowns(gdnRows);
+      setInvoices(Array.isArray(invRows) ? invRows : []);
+      setReturnsList(Array.isArray(retRows) ? retRows : []);
+      setDealers(Array.isArray(dealerRows) ? dealerRows : []);
+      setProducts(Array.isArray(prodRows) ? prodRows : []);
+      setGodowns(Array.isArray(gdnRows) ? gdnRows : []);
       setStaffList(Array.isArray(stRows) ? stRows : []);
-      setCostCentres(ccRows);
-      setRecurringList(recRows);
-      setCouponsList(cpRows);
+      setCostCentres(Array.isArray(ccRows) ? ccRows : []);
+      setRecurringList(Array.isArray(recRows) ? recRows : []);
+      setCouponsList(Array.isArray(cpRows) ? cpRows : []);
       setCreditLimitMode(prefs?.creditLimitMode || 'WARN');
       setLoyaltyRedeemValue(Number(prefs?.loyaltyRedeemValue ?? 1));
       if (prefs?.baseCurrency && currencyCode === 'INR') setCurrencyCode(prefs.baseCurrency);
@@ -371,9 +372,15 @@ export default function SalesPage() {
       setEnableVariantMatrix(Boolean(prefs?.enableVariantMatrix));
       setEnableSerialTracking(Boolean(prefs?.enableSerialTracking));
       if (prefs) setBusinessProfile(prefs);
-      if (!godownId && gdnRows[0]) setGodownId(gdnRows[0].id);
-      if (!retGodownId && gdnRows[0]) setRetGodownId(gdnRows[0].id);
-      setApprovedOrders(ordRes.orders);
+      if (!godownId && Array.isArray(gdnRows) && gdnRows[0]) setGodownId(gdnRows[0].id);
+      if (!retGodownId && Array.isArray(gdnRows) && gdnRows[0]) setRetGodownId(gdnRows[0].id);
+      setApprovedOrders(
+        Array.isArray(ordRes)
+          ? ordRes
+          : Array.isArray(ordRes?.orders)
+            ? ordRes.orders
+            : [],
+      );
     } catch (err) {
       if (!cInv && !cDlr && !cProd) {
         setError(err instanceof Error ? err.message : 'Failed to load sales data');

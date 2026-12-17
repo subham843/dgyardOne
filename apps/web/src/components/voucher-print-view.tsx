@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Mail, MessageCircle, Printer, Settings2 } from 'lucide-react';
+import { Mail, MessageCircle, Printer, Settings2, Share2 } from 'lucide-react';
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
 import { emailVoucherPdf, whatsappVoucherPdf } from '@/lib/email-share';
@@ -9,6 +9,7 @@ import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
   PRINT_FORMAT_OPTIONS,
+  amountToIndianWords,
   parseStoredPageSize,
   resolvePageCssDimensions,
   triggerCleanPrint,
@@ -48,6 +49,7 @@ export interface PrintableVoucherData {
   partyAddress?: string | null;
   items: PrintableVoucherItem[];
   subtotal?: number;
+  discountAmount?: number;
   taxAmount?: number;
   totalAmount: number;
   notesLabel?: string;
@@ -148,15 +150,14 @@ export function VoucherPrintView({
   const isCompactMode = pageCss.isThermal || setup.template === 'COMPACT';
   const isModernMode = !isCompactMode && setup.template === 'MODERN';
   const docDateFormatted = new Date(voucher.docDate).toLocaleDateString('en-IN');
+  const showHsnCol = voucher.items.some((it) => Boolean(it.hsnCode));
 
   return (
     <div className="space-y-4 print:space-y-0">
       <style>{`
         @page {
           size: ${pageCss.cssSize};
-          margin: 0;
-        }
-        @page {
+          margin: ${pageCss.marginCss};
           @top-left { content: none; }
           @top-center { content: none; }
           @top-right { content: none; }
@@ -177,7 +178,7 @@ export function VoucherPrintView({
             print-color-adjust: exact;
           }
           .dgyard-print-page-wrap {
-            padding: ${pageCss.marginCss} !important;
+            padding: 0 !important;
             margin: 0 !important;
             overflow: visible !important;
           }
@@ -186,12 +187,33 @@ export function VoucherPrintView({
             max-width: 100% !important;
             box-shadow: none !important;
             margin: 0 !important;
-            padding: ${isCompactMode ? '8px' : '16px'} !important;
+            padding: ${isCompactMode ? '6px' : '12px'} !important;
           }
           .dgyard-voucher-sheet tr,
           .dgyard-print-block {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
+          }
+          .dgyard-voucher-sheet table {
+            width: 100% !important;
+            table-layout: fixed !important;
+            break-inside: auto !important;
+            page-break-inside: auto !important;
+          }
+          .dgyard-voucher-sheet thead {
+            display: table-header-group !important;
+          }
+          .dgyard-voucher-sheet tbody {
+            break-inside: auto !important;
+          }
+          .dgyard-voucher-sheet tbody tr {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .dgyard-voucher-sheet th,
+          .dgyard-voucher-sheet td {
+            overflow-wrap: anywhere !important;
+            word-break: normal !important;
           }
         }
       `}</style>
@@ -237,6 +259,14 @@ export function VoucherPrintView({
             >
               <Mail className="h-3.5 w-3.5" />
               Email PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => void whatsappVoucherPdf(voucher, voucher.partyPhone, business)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Share PDF
             </button>
             <UsbDscSignButton
               defaultFilename={`${voucher.docNumber}-Signed`}
@@ -356,7 +386,7 @@ export function VoucherPrintView({
       </div>
 
       {/* Printable Document Sheet */}
-      <div className="dgyard-print-page-wrap overflow-x-auto pb-4 print:overflow-visible print:pb-0">
+      <div className="dgyard-print-page-wrap overflow-x-auto px-2 py-3 print:overflow-visible print:p-0">
         {isCompactMode ? (
           /* FORMAT 3: COMPACT / THERMAL RECEIPT */
           <div
@@ -405,9 +435,14 @@ export function VoucherPrintView({
               <div className="space-y-1.5">
                 {voucher.items.map((it, i) => (
                   <div key={it.id} className="text-[10px]">
-                    <div className="font-semibold">
+                    <div className="font-semibold break-words [overflow-wrap:anywhere]">
                       {i + 1}. {it.name}
                     </div>
+                    {it.sublabel && (
+                      <div className="text-[9px] text-slate-500 break-words [overflow-wrap:anywhere]">
+                        {it.sublabel.replace(/,\s*/g, ', ')}
+                      </div>
+                    )}
                     <div className="flex justify-between text-slate-700">
                       <span>
                         Qty: {it.quantity}
@@ -431,6 +466,12 @@ export function VoucherPrintView({
                   <div className="flex justify-between">
                     <span>Subtotal</span>
                     <span>₹{voucher.subtotal.toFixed(2)}</span>
+                  </div>
+                )}
+                {voucher.discountAmount !== undefined && voucher.discountAmount > 0 && (
+                  <div className="flex justify-between text-rose-700">
+                    <span>Discount</span>
+                    <span>-₹{voucher.discountAmount.toFixed(2)}</span>
                   </div>
                 )}
                 {voucher.taxAmount !== undefined && voucher.taxAmount > 0 && (
@@ -465,8 +506,12 @@ export function VoucherPrintView({
         ) : isModernMode ? (
           /* FORMAT 2: MODERN CORPORATE EXECUTIVE */
           <div
-            style={{ width: pageCss.previewWidthCss, maxWidth: '100%' }}
-            className="dgyard-voucher-sheet mx-auto rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-sm sm:p-8"
+            style={{
+              width: pageCss.previewWidthCss,
+              maxWidth: '100%',
+              padding: pageCss.marginCss,
+            }}
+            className="dgyard-voucher-sheet mx-auto box-border overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-sm"
           >
             <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-indigo-600 pb-5">
               <div className="flex items-start gap-4">
@@ -524,42 +569,76 @@ export function VoucherPrintView({
               )}
             </div>
 
-            <table className="min-w-full border-collapse text-xs">
+            <table className="w-full table-fixed border-collapse text-xs">
               <thead>
-                <tr className="border-b-2 border-slate-200 text-[11px] font-bold uppercase text-slate-500">
-                  <th className="py-2.5 pr-2 text-left w-8">#</th>
-                  <th className="py-2.5 pr-3 text-left">Item Description</th>
-                  <th className="py-2.5 px-2 text-right">Qty</th>
+                <tr className="border-b-2 border-slate-200 text-[10.5px] font-bold uppercase text-slate-500">
+                  <th className="w-[5%] py-2.5 pr-1.5 text-left">#</th>
+                  <th
+                    className={`${
+                      voucher.hidePriceInChallan
+                        ? showHsnCol
+                          ? 'w-[68%]'
+                          : 'w-[78%]'
+                        : showHsnCol
+                          ? 'w-[35%]'
+                          : 'w-[45%]'
+                    } py-2.5 pr-2 text-left`}
+                  >
+                    Item Description
+                  </th>
+                  {showHsnCol && (
+                    <th className="w-[10%] py-2.5 px-1.5 text-center">HSN</th>
+                  )}
+                  <th className="w-[7%] py-2.5 px-1.5 text-right">Qty</th>
                   {!voucher.hidePriceInChallan && (
                     <>
-                      <th className="py-2.5 px-2 text-right">Rate</th>
-                      <th className="py-2.5 px-2 text-right">Disc%</th>
-                      <th className="py-2.5 px-2 text-right">GST%</th>
+                      <th className="w-[11%] py-2.5 px-1.5 text-right">Rate</th>
+                      <th className="w-[8%] py-2.5 px-1.5 text-right">Disc%</th>
+                      <th className="w-[8%] py-2.5 px-1.5 text-right">GST%</th>
                     </>
                   )}
-                  <th className="py-2.5 pl-2 text-right">Amount</th>
+                  <th className="w-[16%] py-2.5 pl-1.5 text-right">
+                    {voucher.hidePriceInChallan ? 'Value' : 'Amount'}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {voucher.items.map((it, idx) => (
                   <tr key={it.id}>
-                    <td className="py-2.5 pr-2 text-slate-400">{idx + 1}</td>
-                    <td className="py-2.5 pr-3">
-                      <div className="font-semibold text-slate-900">{it.name}</div>
-                      {it.sublabel && <div className="text-[10.5px] text-slate-500">{it.sublabel}</div>}
+                    <td className="py-2.5 pr-1.5 align-top text-slate-400">{idx + 1}</td>
+                    <td className="min-w-0 py-2.5 pr-2 align-top break-words [overflow-wrap:anywhere]">
+                      <div className="font-semibold text-slate-900 break-words [overflow-wrap:anywhere]">
+                        {it.name}
+                      </div>
+                      {it.sublabel && (
+                        <div className="mt-0.5 text-[10px] leading-snug text-slate-500 break-words [overflow-wrap:anywhere]">
+                          {it.sublabel.replace(/,\s*/g, ', ')}
+                        </div>
+                      )}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-semibold tabular-nums">
+                    {showHsnCol && (
+                      <td className="py-2.5 px-1.5 text-center align-top text-[11px] text-slate-600 break-words [overflow-wrap:anywhere]">
+                        {it.hsnCode || '-'}
+                      </td>
+                    )}
+                    <td className="py-2.5 px-1.5 text-right align-top font-semibold tabular-nums">
                       {it.quantity}
                       {it.freeQuantity ? ` (+${it.freeQuantity}F)` : ''}
                     </td>
                     {!voucher.hidePriceInChallan && (
                       <>
-                        <td className="py-2.5 px-2 text-right tabular-nums">₹{it.unitPrice.toFixed(2)}</td>
-                        <td className="py-2.5 px-2 text-right tabular-nums">{it.discountPercent ?? 0}%</td>
-                        <td className="py-2.5 px-2 text-right tabular-nums">{it.taxPercent ?? 0}%</td>
+                        <td className="py-2.5 px-1.5 text-right align-top tabular-nums break-words">
+                          ₹{it.unitPrice.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-1.5 text-right align-top tabular-nums">
+                          {it.discountPercent ?? 0}%
+                        </td>
+                        <td className="py-2.5 px-1.5 text-right align-top tabular-nums">
+                          {it.taxPercent ?? 0}%
+                        </td>
                       </>
                     )}
-                    <td className="py-2.5 pl-2 text-right font-bold tabular-nums text-slate-950">
+                    <td className="py-2.5 pl-1.5 text-right align-top font-bold tabular-nums text-slate-950 break-words">
                       ₹{it.totalAmount.toFixed(2)}
                     </td>
                   </tr>
@@ -595,6 +674,12 @@ export function VoucherPrintView({
                       <span className="tabular-nums">₹{voucher.subtotal.toFixed(2)}</span>
                     </div>
                   )}
+                  {voucher.discountAmount !== undefined && voucher.discountAmount > 0 && (
+                    <div className="flex justify-between text-rose-700">
+                      <span>Discount</span>
+                      <span className="tabular-nums">-₹{voucher.discountAmount.toFixed(2)}</span>
+                    </div>
+                  )}
                   {voucher.taxAmount !== undefined && voucher.taxAmount > 0 && (
                     <div className="flex justify-between text-slate-600">
                       <span>GST Tax</span>
@@ -621,8 +706,12 @@ export function VoucherPrintView({
         ) : (
           /* FORMAT 1: CLASSIC COMMERCIAL BORDERED GRID */
           <div
-            style={{ width: pageCss.previewWidthCss, maxWidth: '100%' }}
-            className="dgyard-voucher-sheet mx-auto rounded-lg border border-slate-300 bg-white p-6 text-slate-900 shadow-sm sm:p-8"
+            style={{
+              width: pageCss.previewWidthCss,
+              maxWidth: '100%',
+              padding: pageCss.marginCss,
+            }}
+            className="dgyard-voucher-sheet mx-auto box-border overflow-hidden rounded-lg border border-slate-300 bg-white text-slate-900 shadow-sm"
           >
             <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600">
               <span>{voucher.docHeading}</span>
@@ -682,50 +771,78 @@ export function VoucherPrintView({
               {voucher.partyAddress && <div className="mt-0.5 text-slate-600">{voucher.partyAddress}</div>}
             </div>
 
-            <table className="min-w-full border-collapse border-x border-b border-slate-300 text-xs">
-              <thead className="bg-slate-100 text-[11px] font-bold uppercase text-slate-700">
+            <table className="w-full table-fixed border-collapse border-x border-b border-slate-300 text-xs">
+              <thead className="bg-slate-100 text-[10.5px] font-bold uppercase text-slate-700">
                 <tr>
-                  <th className="border-b border-r border-slate-300 px-2 py-2 w-8 text-center">#</th>
-                  <th className="border-b border-r border-slate-300 px-2.5 py-2 text-left">Item Description</th>
-                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Qty</th>
+                  <th className="w-[5%] border-b border-r border-slate-300 px-1.5 py-2 text-center">#</th>
+                  <th
+                    className={`${
+                      voucher.hidePriceInChallan
+                        ? showHsnCol
+                          ? 'w-[68%]'
+                          : 'w-[78%]'
+                        : showHsnCol
+                          ? 'w-[35%]'
+                          : 'w-[45%]'
+                    } border-b border-r border-slate-300 px-2 py-2 text-left`}
+                  >
+                    Item Description
+                  </th>
+                  {showHsnCol && (
+                    <th className="w-[10%] border-b border-r border-slate-300 px-1.5 py-2 text-center">
+                      HSN/SAC
+                    </th>
+                  )}
+                  <th className="w-[7%] border-b border-r border-slate-300 px-1.5 py-2 text-right">Qty</th>
                   {!voucher.hidePriceInChallan && (
                     <>
-                      <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Rate</th>
-                      <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Disc%</th>
-                      <th className="border-b border-r border-slate-300 px-2 py-2 text-right">GST%</th>
+                      <th className="w-[11%] border-b border-r border-slate-300 px-1.5 py-2 text-right">Rate</th>
+                      <th className="w-[8%] border-b border-r border-slate-300 px-1.5 py-2 text-right">Disc%</th>
+                      <th className="w-[8%] border-b border-r border-slate-300 px-1.5 py-2 text-right">GST%</th>
                     </>
                   )}
-                  <th className="border-b border-slate-300 px-2.5 py-2 text-right">Total</th>
+                  <th className="w-[16%] border-b border-slate-300 px-2 py-2 text-right">Total</th>
                 </tr>
               </thead>
               <tbody>
                 {voucher.items.map((it, idx) => (
-                  <tr key={it.id}>
-                    <td className="border-b border-r border-slate-200 px-2 py-2 text-center text-slate-500">
+                  <tr key={it.id} className={idx % 2 === 1 ? 'bg-slate-50/40' : ''}>
+                    <td className="border-b border-r border-slate-200 px-1.5 py-2 text-center align-top text-slate-500">
                       {idx + 1}
                     </td>
-                    <td className="border-b border-r border-slate-200 px-2.5 py-2">
-                      <div className="font-semibold text-slate-900">{it.name}</div>
-                      {it.sublabel && <div className="text-[10px] text-slate-500">{it.sublabel}</div>}
+                    <td className="min-w-0 border-b border-r border-slate-200 px-2 py-2 align-top break-words [overflow-wrap:anywhere]">
+                      <div className="font-semibold text-slate-900 break-words [overflow-wrap:anywhere]">
+                        {it.name}
+                      </div>
+                      {it.sublabel && (
+                        <div className="mt-0.5 text-[10px] leading-snug text-slate-500 break-words [overflow-wrap:anywhere]">
+                          {it.sublabel.replace(/,\s*/g, ', ')}
+                        </div>
+                      )}
                     </td>
-                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
+                    {showHsnCol && (
+                      <td className="border-b border-r border-slate-200 px-1.5 py-2 text-center align-top text-[11px] text-slate-600 break-words [overflow-wrap:anywhere]">
+                        {it.hsnCode || '-'}
+                      </td>
+                    )}
+                    <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums">
                       {it.quantity}
                       {it.freeQuantity ? ` (+${it.freeQuantity}F)` : ''}
                     </td>
                     {!voucher.hidePriceInChallan && (
                       <>
-                        <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
+                        <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums break-words">
                           ₹{it.unitPrice.toFixed(2)}
                         </td>
-                        <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
+                        <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums">
                           {it.discountPercent ?? 0}%
                         </td>
-                        <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
+                        <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums">
                           {it.taxPercent ?? 0}%
                         </td>
                       </>
                     )}
-                    <td className="border-b border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums">
+                    <td className="border-b border-slate-200 px-2 py-2 text-right align-top font-semibold tabular-nums break-words">
                       ₹{it.totalAmount.toFixed(2)}
                     </td>
                   </tr>
@@ -735,14 +852,24 @@ export function VoucherPrintView({
 
             <div className="dgyard-print-block grid grid-cols-1 border-x border-b border-slate-300 text-xs sm:grid-cols-12">
               <div className="flex flex-col justify-between border-b border-slate-300 p-4 sm:col-span-7 sm:border-b-0 sm:border-r">
-                <div>
+                <div className="space-y-3">
+                  {!voucher.hidePriceInChallan && (
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Amount Chargeable (in words)
+                      </div>
+                      <div className="mt-0.5 font-semibold text-slate-900">
+                        {amountToIndianWords(voucher.totalAmount)}
+                      </div>
+                    </div>
+                  )}
                   {voucher.notesText && (
-                    <>
+                    <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                         {voucher.notesLabel || 'Declaration & Terms'}
                       </div>
-                      <div className="mt-1 whitespace-pre-line text-slate-600">{voucher.notesText}</div>
-                    </>
+                      <div className="mt-1 whitespace-pre-line text-slate-600 break-words">{voucher.notesText}</div>
+                    </div>
                   )}
                 </div>
                 {voucher.showReceiverSignature && (
@@ -761,6 +888,12 @@ export function VoucherPrintView({
                     <div className="flex justify-between text-slate-600">
                       <span>Subtotal</span>
                       <span className="tabular-nums">₹{voucher.subtotal.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {voucher.discountAmount !== undefined && voucher.discountAmount > 0 && (
+                    <div className="flex justify-between text-rose-700">
+                      <span>Discount</span>
+                      <span className="tabular-nums">-₹{voucher.discountAmount.toFixed(2)}</span>
                     </div>
                   )}
                   {voucher.taxAmount !== undefined && voucher.taxAmount > 0 && (

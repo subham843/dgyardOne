@@ -76,8 +76,10 @@ const PRESETS: Array<{ key: RangePreset; label: string }> = [
   { key: 'custom', label: 'Custom Range' },
 ];
 
-function formatInr(val: number): string {
-  return `₹${val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function formatInr(val?: number | null): string {
+  const n = Number(val ?? 0);
+  const safe = Number.isFinite(n) ? n : 0;
+  return `₹${safe.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export default function DashboardPage() {
@@ -161,18 +163,22 @@ export default function DashboardPage() {
     setAttPhase(phase);
 
     if (typeof window !== 'undefined') {
-      const todayIst = getIstDateString();
-      if (
-        phase.promptType === 'CHECK_IN' &&
-        sessionStorage.getItem(`att_in_dismissed_${todayIst}`) !== '1'
-      ) {
-        setAttModal('CHECK_IN');
-      } else if (
-        phase.promptType === 'CHECK_OUT' &&
-        sessionStorage.getItem(`att_out_shown_${todayIst}`) !== '1'
-      ) {
-        sessionStorage.setItem(`att_out_shown_${todayIst}`, '1');
-        setAttModal('CHECK_OUT');
+      try {
+        const todayIst = getIstDateString();
+        if (
+          phase.promptType === 'CHECK_IN' &&
+          sessionStorage.getItem(`att_in_dismissed_${todayIst}`) !== '1'
+        ) {
+          setAttModal('CHECK_IN');
+        } else if (
+          phase.promptType === 'CHECK_OUT' &&
+          sessionStorage.getItem(`att_out_shown_${todayIst}`) !== '1'
+        ) {
+          sessionStorage.setItem(`att_out_shown_${todayIst}`, '1');
+          setAttModal('CHECK_OUT');
+        }
+      } catch {
+        // ignore storage errors
       }
     }
   }, [user]);
@@ -668,9 +674,13 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => {
-                  const todayIst = getIstDateString();
-                  if (attModal === 'CHECK_IN') {
-                    sessionStorage.setItem(`att_in_dismissed_${todayIst}`, '1');
+                  try {
+                    const todayIst = getIstDateString();
+                    if (attModal === 'CHECK_IN') {
+                      sessionStorage.setItem(`att_in_dismissed_${todayIst}`, '1');
+                    }
+                  } catch {
+                    // ignore storage errors
                   }
                   setAttModal(null);
                 }}

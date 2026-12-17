@@ -205,9 +205,7 @@ export function InvoicePrintView({
       <style>{`
         @page {
           size: ${pageCss.cssSize};
-          margin: 0;
-        }
-        @page {
+          margin: ${pageCss.marginCss};
           @top-left { content: none; }
           @top-center { content: none; }
           @top-right { content: none; }
@@ -228,7 +226,7 @@ export function InvoicePrintView({
             print-color-adjust: exact;
           }
           .dgyard-print-page-wrap {
-            padding: ${pageCss.marginCss} !important;
+            padding: 0 !important;
             margin: 0 !important;
             overflow: visible !important;
           }
@@ -237,7 +235,7 @@ export function InvoicePrintView({
             max-width: 100% !important;
             box-shadow: none !important;
             margin: 0 !important;
-            padding: ${pageCss.isThermal ? '8px' : '16px'} !important;
+            padding: ${pageCss.isThermal ? '6px' : '12px'} !important;
           }
           .dgyard-bill-sheet tr,
           .dgyard-print-block {
@@ -541,7 +539,7 @@ export function InvoicePrintView({
       </div>
 
       {/* Actual Printable Sheet */}
-      <div className="dgyard-print-page-wrap overflow-x-auto pb-4 print:overflow-visible print:pb-0">
+      <div className="dgyard-print-page-wrap overflow-x-auto px-2 py-3 print:overflow-visible print:p-0">
         {pageCss.isThermal || setup.template === 'COMPACT' ? (
           /* ================= FORMAT 3: COMPACT / THERMAL RECEIPT ================= */
           <div
@@ -588,9 +586,21 @@ export function InvoicePrintView({
               <div className="space-y-1.5">
                 {invoice.items.map((it, i) => (
                   <div key={it.id} className="text-[10px]">
-                    <div className="font-semibold">
+                    <div className="font-semibold break-words [overflow-wrap:anywhere]">
                       {i + 1}. {it.product.name}
                     </div>
+                    {(it.variantLabel || it.serialNumbers) && (
+                      <div className="text-[9px] text-slate-500 break-words [overflow-wrap:anywhere]">
+                        {[
+                          it.variantLabel || null,
+                          it.serialNumbers
+                            ? `S/N: ${it.serialNumbers.replace(/,\s*/g, ', ')}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </div>
+                    )}
                     <div className="flex justify-between text-slate-700">
                       <span>
                         {it.quantity}
@@ -692,8 +702,12 @@ export function InvoicePrintView({
         ) : (
           /* ================= FORMAT 1 & 2: CLASSIC GST OR MODERN EXECUTIVE ================= */
           <div
-            style={{ width: pageCss.previewWidthCss, maxWidth: '100%' }}
-            className={`dgyard-bill-sheet mx-auto bg-white p-6 text-slate-900 shadow-sm sm:p-8 ${
+            style={{
+              width: pageCss.previewWidthCss,
+              maxWidth: '100%',
+              padding: pageCss.marginCss,
+            }}
+            className={`dgyard-bill-sheet mx-auto box-border overflow-hidden bg-white text-slate-900 shadow-sm ${
               setup.template === 'MODERN'
                 ? 'rounded-xl border-t-4 border-x border-b border-indigo-600'
                 : 'rounded-lg border border-slate-300'
@@ -829,69 +843,83 @@ export function InvoicePrintView({
             </div>
 
             {/* Line Items Table */}
-            <table className="min-w-full border-collapse border-x border-b border-slate-300 text-xs">
-              <thead className="bg-slate-100 text-[11px] font-bold uppercase text-slate-700">
+            <table className="w-full table-fixed border-collapse border-x border-b border-slate-300 text-xs">
+              <thead className="bg-slate-100 text-[10.5px] font-bold uppercase text-slate-700">
                 <tr>
-                  <th className="border-b border-r border-slate-300 px-2 py-2 text-center w-9">#</th>
-                  <th className="border-b border-r border-slate-300 px-2.5 py-2 text-left">
+                  <th className="w-[4.5%] border-b border-r border-slate-300 px-1 py-2 text-center">#</th>
+                  <th
+                    className={`${
+                      setup.showHsn && hasAnyFree
+                        ? 'w-[30.5%]'
+                        : setup.showHsn
+                          ? 'w-[36%]'
+                          : hasAnyFree
+                            ? 'w-[41.5%]'
+                            : 'w-[47.5%]'
+                    } border-b border-r border-slate-300 px-2 py-2 text-left`}
+                  >
                     Description of Goods
                   </th>
                   {setup.showHsn && (
-                    <th className="border-b border-r border-slate-300 px-2 py-2 text-center">
+                    <th className="w-[11.5%] border-b border-r border-slate-300 px-1 py-2 text-center">
                       HSN/SAC
                     </th>
                   )}
-                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Qty</th>
+                  <th className="w-[5.5%] border-b border-r border-slate-300 px-1 py-2 text-right">Qty</th>
                   {hasAnyFree && (
-                    <th className="border-b border-r border-slate-300 px-2 py-2 text-right">
+                    <th className="w-[5.5%] border-b border-r border-slate-300 px-1 py-2 text-right">
                       Free
                     </th>
                   )}
-                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Rate</th>
-                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">Disc</th>
-                  <th className="border-b border-r border-slate-300 px-2 py-2 text-right">
+                  <th className="w-[10.5%] border-b border-r border-slate-300 px-1.5 py-2 text-right">Rate</th>
+                  <th className="w-[9%] border-b border-r border-slate-300 px-1.5 py-2 text-right">Disc</th>
+                  <th className="w-[10%] border-b border-r border-slate-300 px-1.5 py-2 text-right">
                     {invoice.isGstInvoice ? 'GST Tax' : 'Tax'}
                   </th>
-                  <th className="border-b border-slate-300 px-2.5 py-2 text-right">Amount</th>
+                  <th className="w-[13%] border-b border-slate-300 px-2 py-2 text-right">Amount</th>
                 </tr>
               </thead>
               <tbody>
                 {invoice.items.map((it, idx) => (
                   <tr key={it.id} className={idx % 2 === 1 ? 'bg-slate-50/40' : ''}>
-                    <td className="border-b border-r border-slate-200 px-2 py-2 text-center text-slate-500">
+                    <td className="border-b border-r border-slate-200 px-1.5 py-2 text-center align-top text-slate-500">
                       {idx + 1}
                     </td>
-                    <td className="border-b border-r border-slate-200 px-2.5 py-2">
-                      <div className="font-semibold text-slate-900">{it.product.name}</div>
-                      <div className="text-[10px] text-slate-500">
+                    <td className="min-w-0 border-b border-r border-slate-200 px-2 py-2 align-top break-words [overflow-wrap:anywhere]">
+                      <div className="font-semibold text-slate-900 break-words [overflow-wrap:anywhere]">
+                        {it.product.name}
+                      </div>
+                      <div className="mt-0.5 text-[10px] leading-snug text-slate-500 break-words [overflow-wrap:anywhere]">
                         SKU: {it.product.sku}
                         {it.variantLabel ? ` • ${it.variantLabel}` : ''}
-                        {it.serialNumbers ? ` • S/N: ${it.serialNumbers}` : ''}
+                        {it.serialNumbers
+                          ? ` • S/N: ${it.serialNumbers.replace(/,\s*/g, ', ')}`
+                          : ''}
                       </div>
                     </td>
                     {setup.showHsn && (
-                      <td className="border-b border-r border-slate-200 px-2 py-2 text-center text-slate-600">
+                      <td className="border-b border-r border-slate-200 px-1.5 py-2 text-center align-top text-[11px] text-slate-600 break-words [overflow-wrap:anywhere]">
                         {it.product.isService ? it.product.sacCode || '-' : it.product.hsnCode || '-'}
                       </td>
                     )}
-                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
+                    <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums">
                       {it.quantity}
                     </td>
                     {hasAnyFree && (
-                      <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums text-emerald-700">
+                      <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums text-emerald-700">
                         {it.freeQuantity > 0 ? `+${it.freeQuantity}` : '-'}
                       </td>
                     )}
-                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums">
+                    <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums break-words">
                       ₹{it.unitPrice.toFixed(2)}
                     </td>
-                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums text-slate-600">
+                    <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums text-slate-600 break-words">
                       ₹{(it.discountAmount || 0).toFixed(2)}
                     </td>
-                    <td className="border-b border-r border-slate-200 px-2 py-2 text-right tabular-nums text-slate-600">
+                    <td className="border-b border-r border-slate-200 px-1.5 py-2 text-right align-top tabular-nums text-slate-600 break-words">
                       ₹{(it.taxAmount || 0).toFixed(2)}
                     </td>
-                    <td className="border-b border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums">
+                    <td className="border-b border-slate-200 px-2 py-2 text-right align-top font-semibold tabular-nums break-words">
                       ₹{it.totalAmount.toFixed(2)}
                     </td>
                   </tr>

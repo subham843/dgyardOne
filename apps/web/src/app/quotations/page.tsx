@@ -358,6 +358,7 @@ export default function QuotationsPage() {
         totalAmount: it.totalAmount,
       })),
       subtotal: q.subtotal,
+      discountAmount: q.discountAmount,
       taxAmount: q.taxAmount,
       totalAmount: q.totalAmount,
       notesLabel: 'Terms & Validity Notes',
