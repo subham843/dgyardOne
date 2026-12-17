@@ -904,7 +904,9 @@ export default function App() {
         )}
         {activeModule === 'accounts' && <AccountsScreen online={online} />}
         {activeModule === 'daybook' && <DayBookScreen online={online} />}
-        {activeModule === 'reports' && <ReportsScreen online={online} />}
+        {activeModule === 'reports' && (
+          <ReportsScreen online={online} permissions={user.permissions} />
+        )}
         {activeModule === 'staff' && (
           <StaffTrackingScreen
             online={online}

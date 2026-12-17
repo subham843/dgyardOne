@@ -17,6 +17,7 @@ import {
   ROLE_METADATA,
   USER_ROLES,
   WEEK_DAYS,
+  hasAnyPermission,
   type UserRoleCode,
   type WeekDay,
 } from '@dgyard/shared';
@@ -108,13 +109,36 @@ export function StaffTrackingScreen({
   initialTab?: 'staff' | 'tracking' | 'holidays';
   onQueueUpdated: () => Promise<void>;
 }) {
+  const canViewStaff = hasAnyPermission(permissions, [
+    PERMISSIONS.STAFF_VIEW,
+    PERMISSIONS.STAFF_MANAGE,
+  ]);
   const canManage = permissions.includes(PERMISSIONS.STAFF_MANAGE);
   const canManageHolidays = permissions.includes(PERMISSIONS.SETTINGS_MANAGE);
+  const canViewTeamGps = permissions.includes(PERMISSIONS.LOCATION_VIEW_TEAM);
+  const canShareSelfGps = permissions.includes(PERMISSIONS.LOCATION_SHARE_SELF);
+  const canViewHolidays = canViewStaff || canManageHolidays;
 
-  const [tab, setTab] = useState<'staff' | 'tracking' | 'holidays'>(initialTab);
+  const allowedTabKeys: Array<'staff' | 'tracking' | 'holidays'> = [
+    ...(canViewStaff ? (['staff'] as const) : []),
+    ...(canViewTeamGps || canShareSelfGps ? (['tracking'] as const) : []),
+    ...(canViewHolidays ? (['holidays'] as const) : []),
+  ];
+  const resolvedDefaultTab =
+    allowedTabKeys.includes(initialTab) ? initialTab : (allowedTabKeys[0] ?? 'tracking');
+
+  const [tab, setTab] = useState<'staff' | 'tracking' | 'holidays'>(resolvedDefaultTab);
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [teamLocations, setTeamLocations] = useState<TeamTrackingRow[]>([]);
   const [holidays, setHolidays] = useState<HolidayRow[]>([]);
+
+  const allowedTabs: Array<{ key: 'staff' | 'tracking' | 'holidays'; label: string }> = [
+    ...(canViewStaff ? [{ key: 'staff' as const, label: `Staff (${staff.length})` }] : []),
+    ...(canViewTeamGps || canShareSelfGps
+      ? [{ key: 'tracking' as const, label: canViewTeamGps ? `GPS Track (${teamLocations.length})` : 'My GPS' }]
+      : []),
+    ...(canViewHolidays ? [{ key: 'holidays' as const, label: `Holidays (${holidays.length})` }] : []),
+  ];
   const [attendanceData, setAttendanceData] = useState<AttendanceDashboardLite | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<{ staffName: string; uri: string } | null>(null);
   const [pingBusy, setPingBusy] = useState(false);
@@ -144,16 +168,20 @@ export function StaffTrackingScreen({
     if (!online) return;
     const today = new Date().toISOString().slice(0, 10);
     const [st, tr, hl, att] = await Promise.allSettled([
-      mobileApiFetch<StaffRow[]>('/staff'),
-      mobileApiFetch<TeamTrackingRow[]>(`/tracking/team?date=${today}`),
-      mobileApiFetch<HolidayRow[]>('/attendance/holidays'),
-      mobileApiFetch<AttendanceDashboardLite>(`/attendance/dashboard?date=${today}`),
+      canViewStaff ? mobileApiFetch<StaffRow[]>('/staff') : Promise.resolve([]),
+      canViewTeamGps
+        ? mobileApiFetch<TeamTrackingRow[]>(`/tracking/team?date=${today}`)
+        : Promise.resolve([]),
+      canViewHolidays ? mobileApiFetch<HolidayRow[]>('/attendance/holidays') : Promise.resolve([]),
+      canViewTeamGps
+        ? mobileApiFetch<AttendanceDashboardLite>(`/attendance/dashboard?date=${today}`)
+        : Promise.resolve(null),
     ]);
     if (st.status === 'fulfilled') setStaff(st.value);
     if (tr.status === 'fulfilled') setTeamLocations(tr.value);
     if (hl.status === 'fulfilled') setHolidays(hl.value);
-    if (att.status === 'fulfilled') setAttendanceData(att.value);
-  }, [online]);
+    if (att.status === 'fulfilled' && att.value) setAttendanceData(att.value);
+  }, [online, canViewStaff, canViewTeamGps, canViewHolidays]);
 
   useEffect(() => {
     void loadData();
@@ -307,15 +335,13 @@ export function StaffTrackingScreen({
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'staff', label: `Staff (${staff.length})` },
-          { key: 'tracking', label: `GPS Track (${teamLocations.length})` },
-          { key: 'holidays', label: `Holidays (${holidays.length})` },
-        ]}
-      />
+      {allowedTabs.length > 1 && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={allowedTabs}
+        />
+      )}
 
       {errorMsg ? (
         <View style={commonStyles.errorBanner}>
@@ -328,7 +354,7 @@ export function StaffTrackingScreen({
         </View>
       ) : null}
 
-      {tab === 'tracking' && (
+      {tab === 'tracking' && canShareSelfGps && (
         <View style={commonStyles.card}>
           <Text style={commonStyles.cardTitle}>My Duty GPS Check</Text>
           <TouchableOpacity

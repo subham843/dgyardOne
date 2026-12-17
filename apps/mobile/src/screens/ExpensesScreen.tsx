@@ -157,40 +157,42 @@ export function ExpensesScreen({
         </View>
       ) : null}
 
-      <View style={commonStyles.card}>
-        <Text style={commonStyles.cardTitle}>
-          {tab === 'staff' ? 'Submit Staff Expense Claim' : 'Record Business Expense'}
-        </Text>
-        <View style={{ gap: 10 }}>
-          {tab === 'business' && (
+      {(tab === 'staff' || canManage) && (
+        <View style={commonStyles.card}>
+          <Text style={commonStyles.cardTitle}>
+            {tab === 'staff' ? 'Submit Staff Expense Claim' : 'Record Business Expense'}
+          </Text>
+          <View style={{ gap: 10 }}>
+            {tab === 'business' && (
+              <View>
+                <Text style={commonStyles.label}>Title *</Text>
+                <TextInput value={title} onChangeText={setTitle} placeholder="e.g. Shop Electricity Bill" style={commonStyles.input} />
+              </View>
+            )}
+            <View style={styles.rowGap}>
+              <View style={{ flex: 1 }}>
+                <Text style={commonStyles.label}>Category</Text>
+                <TextInput value={category} onChangeText={setCategory} placeholder="Travel / Fuel / Rent" style={commonStyles.input} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={commonStyles.label}>Amount (₹) *</Text>
+                <TextInput value={amount} onChangeText={setAmount} keyboardType="numeric" placeholder="0.00" style={commonStyles.input} />
+              </View>
+            </View>
             <View>
-              <Text style={commonStyles.label}>Title *</Text>
-              <TextInput value={title} onChangeText={setTitle} placeholder="e.g. Shop Electricity Bill" style={commonStyles.input} />
+              <Text style={commonStyles.label}>Notes</Text>
+              <TextInput value={notes} onChangeText={setNotes} placeholder="Details / receipt ref..." style={commonStyles.input} />
             </View>
-          )}
-          <View style={styles.rowGap}>
-            <View style={{ flex: 1 }}>
-              <Text style={commonStyles.label}>Category</Text>
-              <TextInput value={category} onChangeText={setCategory} placeholder="Travel / Fuel / Rent" style={commonStyles.input} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={commonStyles.label}>Amount (₹) *</Text>
-              <TextInput value={amount} onChangeText={setAmount} keyboardType="numeric" placeholder="0.00" style={commonStyles.input} />
-            </View>
+            <TouchableOpacity
+              onPress={() => void handleSubmit()}
+              disabled={busy || !online}
+              style={commonStyles.primaryBtn}
+            >
+              {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={commonStyles.primaryBtnText}>Save Expense</Text>}
+            </TouchableOpacity>
           </View>
-          <View>
-            <Text style={commonStyles.label}>Notes</Text>
-            <TextInput value={notes} onChangeText={setNotes} placeholder="Details / receipt ref..." style={commonStyles.input} />
-          </View>
-          <TouchableOpacity
-            onPress={() => void handleSubmit()}
-            disabled={busy || !online}
-            style={commonStyles.primaryBtn}
-          >
-            {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={commonStyles.primaryBtnText}>Save Expense</Text>}
-          </TouchableOpacity>
         </View>
-      </View>
+      )}
 
       {tab === 'staff' ? (
         staffClaims.length === 0 ? (

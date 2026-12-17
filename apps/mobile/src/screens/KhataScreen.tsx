@@ -66,6 +66,10 @@ export function KhataScreen({
     PERMISSIONS.COLLECTIONS_CREATE,
     PERMISSIONS.ACCOUNTING_MANAGE,
   ]);
+  const canViewPayablesOrJournal = hasAnyPermission(permissions, [
+    PERMISSIONS.SUPPLIERS_VIEW,
+    PERMISSIONS.ACCOUNTING_VIEW,
+  ]);
 
   const [tab, setTab] = useState<KhataTab>('receivable');
   const [search, setSearch] = useState('');
@@ -221,12 +225,14 @@ export function KhataScreen({
             {formatInr(summary?.totals.youWillGet ?? 0)}
           </Text>
         </View>
-        <View style={[styles.heroCard, { backgroundColor: COLORS.roseSoft, borderColor: '#FECDD3' }]}>
-          <Text style={styles.heroLbl}>You Will Give</Text>
-          <Text style={[styles.heroVal, { color: COLORS.rose }]}>
-            {formatInr(summary?.totals.youWillGive ?? 0)}
-          </Text>
-        </View>
+        {canViewPayablesOrJournal && (
+          <View style={[styles.heroCard, { backgroundColor: COLORS.roseSoft, borderColor: '#FECDD3' }]}>
+            <Text style={styles.heroLbl}>You Will Give</Text>
+            <Text style={[styles.heroVal, { color: COLORS.rose }]}>
+              {formatInr(summary?.totals.youWillGive ?? 0)}
+            </Text>
+          </View>
+        )}
       </View>
 
       {canCreate && online && (
@@ -249,15 +255,17 @@ export function KhataScreen({
         </View>
       ) : null}
 
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'receivable', label: `Customers (${dealersFiltered.length})` },
-          { key: 'payable', label: `Suppliers (${suppliersFiltered.length})` },
-          { key: 'entries', label: `Journal (${summary?.entries.length ?? 0})` },
-        ]}
-      />
+      {canViewPayablesOrJournal && (
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'receivable', label: `Customers (${dealersFiltered.length})` },
+            { key: 'payable', label: `Suppliers (${suppliersFiltered.length})` },
+            { key: 'entries', label: `Journal (${summary?.entries.length ?? 0})` },
+          ]}
+        />
+      )}
 
       {tab !== 'entries' && (
         <IosSearchBar

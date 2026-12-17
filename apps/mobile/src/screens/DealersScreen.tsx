@@ -65,6 +65,7 @@ export function DealersScreen({
 }) {
   const canManage = permissions.includes(PERMISSIONS.DEALERS_MANAGE);
   const canViewAll = permissions.includes(PERMISSIONS.DEALERS_VIEW);
+  const canApproveCreditLimit = permissions.includes(PERMISSIONS.CREDIT_LIMIT_APPROVE);
   const partyNoun = canViewAll ? 'Customers / Dealers' : 'Customers';
 
   const [tab, setTab] = useState<DealerTab>('directory');
@@ -251,7 +252,7 @@ export function DealersScreen({
       gstin: gstin.trim() || undefined,
       city: city.trim() || undefined,
       address: address.trim() || undefined,
-      creditLimit: Number(creditLimit) || 0,
+      ...(canApproveCreditLimit ? { creditLimit: Number(creditLimit) || 0 } : {}),
       ...(latVal !== undefined ? { latitude: latVal } : editingId ? { latitude: null } : {}),
       ...(lngVal !== undefined ? { longitude: lngVal } : editingId ? { longitude: null } : {}),
       isLocationLocked,
@@ -493,10 +494,12 @@ export function DealersScreen({
                 <Text style={commonStyles.label}>City</Text>
                 <TextInput value={city} onChangeText={setCity} placeholder="Patna" style={commonStyles.input} />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={commonStyles.label}>Credit Limit (₹)</Text>
-                <TextInput value={creditLimit} onChangeText={setCreditLimit} keyboardType="numeric" style={commonStyles.input} />
-              </View>
+              {canApproveCreditLimit && (
+                <View style={{ flex: 1 }}>
+                  <Text style={commonStyles.label}>Credit Limit (₹)</Text>
+                  <TextInput value={creditLimit} onChangeText={setCreditLimit} keyboardType="numeric" style={commonStyles.input} />
+                </View>
+              )}
             </View>
             {!editingId && (
               <View>

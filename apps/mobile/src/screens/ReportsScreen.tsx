@@ -1,18 +1,51 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
 import { EmptyNotice, SegmentedControl } from '../components/IosUi';
 import { mobileApiFetch } from '../lib/api';
 import { COLORS, commonStyles, formatInr } from '../lib/theme';
 
-type ReportTab = 'sales' | 'gst' | 'collections' | 'staff';
+type ReportTab = 'sales' | 'gst' | 'collections' | 'inventory' | 'staff';
 
-export function ReportsScreen({ online }: { online: boolean }) {
-  const [tab, setTab] = useState<ReportTab>('sales');
+export function ReportsScreen({
+  online,
+  permissions = [],
+}: {
+  online: boolean;
+  permissions?: string[];
+}) {
+  const reportTabs = useMemo<Array<{ key: ReportTab; label: string }>>(() => {
+    const tabs: Array<{ key: ReportTab; label: string }> = [];
+    if (permissions.includes(PERMISSIONS.REPORTS_SALES)) {
+      tabs.push({ key: 'sales', label: 'Sales' });
+    }
+    if (permissions.includes(PERMISSIONS.REPORTS_FINANCIAL)) {
+      tabs.push({ key: 'gst', label: 'GST' });
+    }
+    if (hasAnyPermission(permissions, [PERMISSIONS.REPORTS_FINANCIAL, PERMISSIONS.REPORTS_SALES])) {
+      tabs.push({ key: 'collections', label: 'Payments' });
+    }
+    if (permissions.includes(PERMISSIONS.REPORTS_INVENTORY)) {
+      tabs.push({ key: 'inventory', label: 'Stock' });
+    }
+    if (permissions.includes(PERMISSIONS.REPORTS_STAFF)) {
+      tabs.push({ key: 'staff', label: 'Staff' });
+    }
+    return tabs;
+  }, [permissions]);
+
+  const [tab, setTab] = useState<ReportTab>(reportTabs[0]?.key ?? 'sales');
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (reportTabs.length > 0 && !reportTabs.some((t) => t.key === tab)) {
+      setTab(reportTabs[0].key);
+    }
+  }, [reportTabs, tab]);
+
   const loadReport = useCallback(async () => {
-    if (!online) return;
+    if (!online || reportTabs.length === 0) return;
     setLoading(true);
     try {
       const res = await mobileApiFetch<Record<string, unknown>>(`/reports/${tab}`);
@@ -22,7 +55,7 @@ export function ReportsScreen({ online }: { online: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [online, tab]);
+  }, [online, tab, reportTabs.length]);
 
   useEffect(() => {
     void loadReport();
@@ -36,16 +69,11 @@ export function ReportsScreen({ online }: { online: boolean }) {
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        options={[
-          { key: 'sales', label: 'Sales' },
-          { key: 'gst', label: 'GST' },
-          { key: 'collections', label: 'Payments' },
-          { key: 'staff', label: 'Staff' },
-        ]}
-      />
+      {reportTabs.length > 0 ? (
+        <SegmentedControl value={tab} onChange={setTab} options={reportTabs} />
+      ) : (
+        <EmptyNotice title="No Reports Permitted" subtitle="Your role does not have access to reports." />
+      )}
 
       {!online ? (
         <EmptyNotice title="Offline Mode" subtitle="Connect to internet to view live reports." />
