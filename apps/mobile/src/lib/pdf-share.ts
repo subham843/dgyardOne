@@ -124,7 +124,7 @@ export function buildMobileVoucherPdfHtml(params: {
       (it, idx) => `
       <tr>
         <td style="text-align:center">${idx + 1}</td>
-        <td><strong>${esc(it.name)}</strong>${it.sublabel ? `<div style="font-size:10px;color:#64748b">${esc(it.sublabel)}</div>` : ''}</td>
+        <td><strong>${esc(it.name)}</strong>${it.sublabel ? `<div style="font-size:10px;color:#64748b;overflow-wrap:anywhere">${esc(it.sublabel.replace(/,\s*/g, ', '))}</div>` : ''}</td>
         <td style="text-align:right">${it.quantity}</td>
         <td style="text-align:right">${fmtRs(it.unitPrice)}</td>
         <td style="text-align:right"><strong>${fmtRs(it.totalAmount)}</strong></td>
@@ -145,9 +145,9 @@ export function buildMobileVoucherPdfHtml(params: {
     .docbox { text-align: right; }
     .badge { display: inline-block; background: #4338ca; color: #fff; padding: 3px 9px; border-radius: 5px; font-size: 10px; font-weight: 700; text-transform: uppercase; }
     .party { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-bottom: 12px; display: flex; justify-content: space-between; }
-    table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-    th { background: #eef2ff; color: #1e1b4b; text-align: left; padding: 7px 6px; border: 1px solid #cbd5e1; font-size: 10.5px; text-transform: uppercase; }
-    td { padding: 7px 6px; border: 1px solid #e2e8f0; font-size: 11px; vertical-align: top; }
+    table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 6px; }
+    th { background: #eef2ff; color: #1e1b4b; text-align: left; padding: 7px 6px; border: 1px solid #cbd5e1; font-size: 10.5px; text-transform: uppercase; overflow-wrap: anywhere; }
+    td { padding: 7px 6px; border: 1px solid #e2e8f0; font-size: 11px; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
     .tot { margin-top: 14px; text-align: right; font-size: 15px; font-weight: 800; }
     .ftr { margin-top: 22px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 10.5px; color: #475569; }
   </style>
