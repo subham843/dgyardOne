@@ -14,7 +14,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { AuthService } from '../auth/auth.service';
 import { LicensingService } from '../licensing/licensing.service';
 import { provisionWorkspaceInTransaction } from '../licensing/workspace-provisioner';
 import { PrismaService } from '../prisma/prisma.service';
@@ -26,6 +28,7 @@ export class PlatformService {
     private readonly prisma: PrismaService,
     private readonly licensingService: LicensingService,
     private readonly mailerService: MailerService,
+    @Optional() private readonly authService?: AuthService,
   ) {}
 
   private buildInvoiceNumber(reference: string): string {
@@ -1216,5 +1219,71 @@ export class PlatformService {
     ]);
 
     return { success: true };
+  }
+
+  async listBusinessMembers(businessId: string) {
+    const business = await this.prisma.business.findUnique({
+      where: { id: businessId },
+      select: { id: true, name: true, city: true, state: true, gstin: true },
+    });
+    if (!business) throw new NotFoundException('Company not found');
+
+    const members = await this.prisma.businessMember.findMany({
+      where: { businessId },
+      include: {
+        profile: {
+          select: {
+            id: true,
+            fullName: true,
+            mobile: true,
+            email: true,
+            isActive: true,
+            lastLoginAt: true,
+          },
+        },
+        role: { select: { code: true, name: true } },
+        branch: { select: { id: true, name: true, code: true } },
+        godown: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: [{ isActive: 'desc' }, { joinedAt: 'asc' }],
+    });
+
+    const sorted = [...members].sort((a, b) => {
+      if (a.role.code === 'OWNER' && b.role.code !== 'OWNER') return -1;
+      if (b.role.code === 'OWNER' && a.role.code !== 'OWNER') return 1;
+      return a.profile.fullName.localeCompare(b.profile.fullName);
+    });
+
+    return {
+      business,
+      members: sorted.map((m) => ({
+        memberId: m.id,
+        profileId: m.profile.id,
+        fullName: m.profile.fullName,
+        mobile: m.profile.mobile,
+        email: m.profile.email,
+        roleCode: m.role.code,
+        roleName: m.role.name,
+        branchName: m.branch?.name ?? null,
+        godownName: m.godown?.name ?? null,
+        isActive: m.isActive && m.profile.isActive,
+        lastLoginAt: m.profile.lastLoginAt,
+      })),
+    };
+  }
+
+  async impersonateMember(params: {
+    businessId: string;
+    memberId?: string;
+    adminProfileId: string;
+    adminMobile: string;
+    deviceName?: string;
+    platform?: string;
+    ipAddress?: string;
+  }) {
+    if (!this.authService) {
+      throw new BadRequestException('AuthService is unavailable for impersonation');
+    }
+    return this.authService.issueImpersonatedSession(params);
   }
 }

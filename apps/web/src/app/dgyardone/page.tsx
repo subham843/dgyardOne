@@ -7,7 +7,7 @@ import PlatformAdminPage from '@/components/platform-admin-page';
 import { useAuth } from '@/lib/auth-context';
 
 export default function DGYardOneAdminPage() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, platformReturnSession, returnToPlatformAdmin } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
@@ -32,13 +32,24 @@ export default function DGYardOneAdminPage() {
           <p className="mt-2 text-sm text-slate-400">
             This portal is separate from the ERP workspace.
           </p>
-          <button
-            type="button"
-            onClick={() => void logout('/dgyardone/login')}
-            className="mt-5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white"
-          >
-            Sign out
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+            {platformReturnSession && (
+              <button
+                type="button"
+                onClick={() => void returnToPlatformAdmin()}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-500"
+              >
+                Restore Super Admin Session
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void logout('/dgyardone/login')}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white"
+            >
+              Sign out
+            </button>
+          </div>
         </div>
       </main>
     );

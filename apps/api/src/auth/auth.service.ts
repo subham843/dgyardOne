@@ -527,4 +527,90 @@ export class AuthService {
 
     return { accessToken, refreshToken };
   }
+
+  async issueImpersonatedSession(params: {
+    businessId: string;
+    memberId?: string;
+    adminProfileId: string;
+    adminMobile: string;
+    deviceName?: string;
+    platform?: string;
+    ipAddress?: string;
+  }) {
+    const business = await this.prisma.business.findUnique({
+      where: { id: params.businessId },
+      select: { id: true, name: true, isActive: true },
+    });
+    if (!business) {
+      throw new NotFoundException('Company not found');
+    }
+    if (!business.isActive) {
+      throw new BadRequestException('Company workspace is inactive');
+    }
+
+    const membershipInclude = {
+      profile: true,
+      business: true,
+      branch: true,
+      godown: true,
+      role: {
+        include: {
+          rolePermissions: { include: { permission: true } },
+        },
+      },
+    } as const;
+
+    const membership = params.memberId
+      ? await this.prisma.businessMember.findFirst({
+          where: {
+            id: params.memberId,
+            businessId: params.businessId,
+            isActive: true,
+            profile: { isActive: true },
+          },
+          include: membershipInclude,
+        })
+      : await this.prisma.businessMember.findFirst({
+          where: {
+            businessId: params.businessId,
+            isActive: true,
+            profile: { isActive: true },
+            role: { code: 'OWNER' },
+          },
+          include: membershipInclude,
+          orderBy: { joinedAt: 'asc' },
+        });
+
+    if (!membership || !membership.profile.isActive) {
+      throw new NotFoundException(
+        params.memberId
+          ? 'Active staff member not found in this company'
+          : 'No active Owner / Super Admin found for this company',
+      );
+    }
+
+    const sessionResponse = await this.buildSessionResponse(membership.profile, membership, {
+      deviceName: params.deviceName,
+      platform: params.platform,
+      ipAddress: params.ipAddress,
+    });
+
+    await this.auditService.record({
+      businessId: membership.businessId,
+      memberId: membership.id,
+      action: 'PLATFORM_ADMIN_IMPERSONATE',
+      entityType: 'BusinessMember',
+      entityId: membership.id,
+      newValues: {
+        impersonatedByProfileId: params.adminProfileId,
+        impersonatedByMobile: params.adminMobile,
+        targetMemberId: membership.id,
+        targetRoleCode: membership.role.code,
+        targetName: membership.profile.fullName,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return sessionResponse;
+  }
 }

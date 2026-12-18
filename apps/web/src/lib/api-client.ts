@@ -11,7 +11,42 @@ import {
 const ACCESS_KEY = 'dgyard_access_token';
 const REFRESH_KEY = 'dgyard_refresh_token';
 const USER_KEY = 'dgyard_user_session';
+const PLATFORM_RETURN_KEY = 'dgyard_platform_return_session';
 export const OFFLINE_SESSION_TOKEN = 'OFFLINE_MODE';
+
+export interface PlatformReturnSession {
+  accessToken: string;
+  refreshToken: string;
+  user: unknown;
+  targetCompanyName?: string;
+  targetMemberName?: string;
+  targetRoleName?: string;
+}
+
+export function getPlatformReturnSession(): PlatformReturnSession | null {
+  if (typeof window === 'undefined') return null;
+  const raw = localStorage.getItem(PLATFORM_RETURN_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PlatformReturnSession>;
+    if (typeof parsed.accessToken === 'string' && typeof parsed.refreshToken === 'string' && parsed.user) {
+      return parsed as PlatformReturnSession;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPlatformReturnSession(session: PlatformReturnSession) {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(PLATFORM_RETURN_KEY, JSON.stringify(session));
+}
+
+export function clearPlatformReturnSession() {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem(PLATFORM_RETURN_KEY);
+}
 
 export function getStoredTokens() {
   if (typeof window === 'undefined') return { accessToken: null, refreshToken: null };

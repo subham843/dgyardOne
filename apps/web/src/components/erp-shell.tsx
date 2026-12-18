@@ -159,12 +159,15 @@ export function ErpShell({
     user,
     loading,
     companies,
+    platformReturnSession,
+    returnToPlatformAdmin,
     refreshCompanies,
     switchCloudCompany,
     createCloudCompany,
     logout,
     updateSessionSubscription,
   } = useAuth();
+  const [returningToAdmin, setReturningToAdmin] = useState(false);
   const { prefs: industryPrefs } = useBusinessPreferences();
   const pathname = usePathname();
   const router = useRouter();
@@ -828,6 +831,31 @@ export function ErpShell({
       </AnimatePresence>
 
       <div className="flex min-w-0 flex-1 flex-col print:block">
+        {platformReturnSession && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-400/30 bg-slate-950 px-4 py-2 text-xs text-white print:hidden sm:px-6">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/25 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-200">
+                <ShieldCheck className="h-3 w-3" />
+                DGYARDONE Super Admin
+              </span>
+              <span className="font-semibold text-slate-200">
+                Logged in to <b className="text-white">{user.business.name}</b> as{' '}
+                <b className="text-emerald-300">{user.fullName}</b> ({user.roleName})
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={returningToAdmin}
+              onClick={() => {
+                setReturningToAdmin(true);
+                void returnToPlatformAdmin().catch(() => setReturningToAdmin(false));
+              }}
+              className="rounded-lg bg-indigo-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-indigo-400 disabled:opacity-60"
+            >
+              {returningToAdmin ? 'Returning...' : 'Back to DGYARDONE Admin'}
+            </button>
+          </div>
+        )}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200/70 bg-white/75 px-4 py-3 backdrop-blur-xl print:hidden sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button

@@ -18,12 +18,15 @@ import {
   Copy,
   Download,
   KeyRound,
+  LogIn,
   Mail,
   Plus,
   RefreshCw,
   Save,
   ShieldBan,
   ShieldCheck,
+  Users,
+  X,
 } from 'lucide-react';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch } from '@/lib/api-client';
@@ -121,6 +124,20 @@ interface CouponRow {
   usageCount: number;
 }
 
+interface TenantMemberRow {
+  memberId: string;
+  profileId: string;
+  fullName: string;
+  mobile: string;
+  email: string | null;
+  roleCode: string;
+  roleName: string;
+  branchName: string | null;
+  godownName: string | null;
+  isActive: boolean;
+  lastLoginAt: string | null;
+}
+
 interface DeviceActivationRow {
   id: string;
   machineFingerprint: string;
@@ -144,7 +161,12 @@ function downloadLicenseFile(businessName: string, licenseKey: string, signedTok
 }
 
 export default function PlatformAdminPage({ standalone = false }: { standalone?: boolean }) {
-  const { user } = useAuth();
+  const { user, impersonateCompanyMember } = useAuth();
+  const [impersonatingTarget, setImpersonatingTarget] = useState<string | null>(null);
+  const [staffModalCompany, setStaffModalCompany] = useState<TenantRow | null>(null);
+  const [staffModalMembers, setStaffModalMembers] = useState<TenantMemberRow[]>([]);
+  const [staffModalLoading, setStaffModalLoading] = useState(false);
+  const [staffModalSearch, setStaffModalSearch] = useState('');
   const [summary, setSummary] = useState<PlatformSummary | null>(null);
   const [companies, setCompanies] = useState<TenantRow[]>([]);
   const [licenses, setLicenses] = useState<LicenseRow[]>([]);
@@ -551,6 +573,40 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to resend license email');
+    }
+  }
+
+  async function openStaffLoginModal(company: TenantRow) {
+    setError(null);
+    setStaffModalCompany(company);
+    setStaffModalMembers([]);
+    setStaffModalSearch('');
+    setStaffModalLoading(true);
+    try {
+      const res = await apiFetch<{ business: { id: string; name: string }; members: TenantMemberRow[] }>(
+        `/platform/businesses/${company.id}/members`,
+      );
+      setStaffModalMembers(Array.isArray(res.members) ? res.members : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load company staff');
+    } finally {
+      setStaffModalLoading(false);
+    }
+  }
+
+  async function handleDirectLogin(company: { id: string; name: string }, member?: TenantMemberRow) {
+    setError(null);
+    const busyId = member ? member.memberId : company.id;
+    setImpersonatingTarget(busyId);
+    try {
+      await impersonateCompanyMember(company.id, member?.memberId, {
+        companyName: company.name,
+        memberName: member?.fullName,
+        roleName: member?.roleName,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Direct login failed');
+      setImpersonatingTarget(null);
     }
   }
 
@@ -1081,6 +1137,27 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
                   )}
                 </td>
                 <td className="px-4 py-3">
+                  <div className="mb-1.5 flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      disabled={impersonatingTarget !== null}
+                      onClick={() => void handleDirectLogin(c)}
+                      title="Open this company's Owner / Super Admin ERP without password"
+                      className="inline-flex items-center gap-1 rounded bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      <LogIn className="h-3 w-3" />
+                      {impersonatingTarget === c.id ? 'Opening...' : 'Owner Login'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openStaffLoginModal(c)}
+                      title="Choose Owner or any staff member to login without credentials"
+                      className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-800 hover:bg-indigo-100"
+                    >
+                      <Users className="h-3 w-3" />
+                      Staff ({c.counts.members})
+                    </button>
+                  </div>
                   <div className="flex flex-wrap gap-1">
                     <button
                       type="button"
@@ -1508,6 +1585,117 @@ export default function PlatformAdminPage({ standalone = false }: { standalone?:
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {staffModalCompany && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Direct Passwordless Login — {staffModalCompany.name}
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Sign in directly as the company Owner / Super Admin or any active staff member without ID or password.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStaffModalCompany(null)}
+                className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                aria-label="Close staff modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="border-b border-slate-100 px-5 py-3">
+              <input
+                value={staffModalSearch}
+                onChange={(e) => setStaffModalSearch(e.target.value)}
+                placeholder="Search by staff name, mobile, email, or role..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4">
+              {staffModalLoading ? (
+                <div className="py-10 text-center text-xs font-semibold text-slate-500">
+                  Loading company users...
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {staffModalMembers
+                    .filter((m) => {
+                      const q = staffModalSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        m.fullName.toLowerCase().includes(q) ||
+                        m.roleName.toLowerCase().includes(q) ||
+                        m.roleCode.toLowerCase().includes(q) ||
+                        m.mobile.toLowerCase().includes(q) ||
+                        (m.email && m.email.toLowerCase().includes(q))
+                      );
+                    })
+                    .map((m) => (
+                      <div
+                        key={m.memberId}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3 hover:border-indigo-200 hover:bg-indigo-50/30"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-slate-900">{m.fullName}</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                m.roleCode === 'OWNER'
+                                  ? 'bg-indigo-100 text-indigo-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {m.roleName}
+                            </span>
+                            {!m.isActive && (
+                              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                                Inactive
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span>{m.mobile}</span>
+                            {m.email && <span>• {m.email}</span>}
+                            {m.branchName && <span>• Branch: {m.branchName}</span>}
+                            {m.lastLoginAt && (
+                              <span>
+                                • Last login: {new Date(m.lastLoginAt).toLocaleDateString('en-IN')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!m.isActive || impersonatingTarget !== null}
+                          onClick={() => void handleDirectLogin(staffModalCompany, m)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <LogIn className="h-3.5 w-3.5" />
+                          {impersonatingTarget === m.memberId
+                            ? 'Logging in...'
+                            : m.roleCode === 'OWNER'
+                              ? 'Open Owner Panel'
+                              : 'Login as Staff'}
+                        </button>
+                      </div>
+                    ))}
+                  {!staffModalLoading && staffModalMembers.length === 0 && (
+                    <div className="py-10 text-center text-xs text-slate-500">
+                      No staff accounts found in this company.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </>

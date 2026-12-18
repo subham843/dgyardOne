@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { z } from 'zod';
 import {
   LICENSE_BILLING_CYCLES,
@@ -124,6 +125,13 @@ const createCouponSchema = z.object({
   expiresAt: z.string().nullable().optional(),
 });
 
+const impersonateSchema = z.object({
+  businessId: z.string().uuid(),
+  memberId: z.string().uuid().optional(),
+  deviceName: z.string().max(120).optional(),
+  platform: z.string().max(40).optional(),
+});
+
 @Controller('platform')
 @AllowExpiredSubscription()
 @UseGuards(JwtAuthGuard, PlatformAdminGuard)
@@ -234,5 +242,27 @@ export class PlatformController {
   @Post('licenses/:id/resend-email')
   resendLicenseEmail(@Param('id') id: string) {
     return this.platformService.resendLicenseEmail(id);
+  }
+
+  @Get('businesses/:id/members')
+  listBusinessMembers(@Param('id') id: string) {
+    return this.platformService.listBusinessMembers(id);
+  }
+
+  @Post('impersonate')
+  impersonateMember(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+    @Body(new ZodValidationPipe(impersonateSchema)) body: z.infer<typeof impersonateSchema>,
+  ) {
+    return this.platformService.impersonateMember({
+      businessId: body.businessId,
+      memberId: body.memberId,
+      adminProfileId: user.profileId,
+      adminMobile: user.mobile,
+      deviceName: body.deviceName,
+      platform: body.platform,
+      ipAddress: req.ip,
+    });
   }
 }
