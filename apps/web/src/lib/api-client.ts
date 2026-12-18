@@ -181,8 +181,12 @@ export async function apiFetch<T>(
     throw new Error(textMsg);
   }
 
-  if (res.status === 204) return undefined as T;
-  const parsed = (await res.json()) as T;
+  if (res.status === 204) return null as T;
+  const rawText = await res.text();
+  if (!rawText.trim()) {
+    return null as T;
+  }
+  const parsed = JSON.parse(rawText) as T;
   if (method === 'GET') {
     setCachedApiGet(path, parsed);
     void setPersistentCachedGet(path, parsed);

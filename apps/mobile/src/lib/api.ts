@@ -149,6 +149,8 @@ export async function mobileApiFetch<T>(
     throw new Error(msg);
   }
 
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  if (res.status === 204) return null as T;
+  const rawText = await res.text();
+  if (!rawText.trim()) return null as T;
+  return JSON.parse(rawText) as T;
 }
