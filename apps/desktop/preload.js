@@ -46,4 +46,15 @@ contextBridge.exposeInMainWorld('dgyardDesktop', {
   pdf: {
     prepareShare: (payload) => ipcRenderer.invoke('dgyard:pdf:prepareShare', payload),
   },
+  windowControls: {
+    getMeta: () => ipcRenderer.invoke('dgyard:window:getMeta'),
+    minimize: () => ipcRenderer.invoke('dgyard:window:minimize'),
+    maximizeToggle: () => ipcRenderer.invoke('dgyard:window:maximizeToggle'),
+    close: () => ipcRenderer.invoke('dgyard:window:close'),
+    onMaximizedChanged: (callback) => {
+      const handler = (_event, isMax) => callback(Boolean(isMax));
+      ipcRenderer.on('dgyard:window:maximizedChanged', handler);
+      return () => ipcRenderer.removeListener('dgyard:window:maximizedChanged', handler);
+    },
+  },
 });

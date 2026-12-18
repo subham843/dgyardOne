@@ -127,9 +127,105 @@
     padding: 0 !important;
     height: auto !important;
     min-height: 0 !important;
+    overflow: visible !important;
     background: #ffffff !important;
     background-image: none !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+}
+
+/* =====================================================================
+ * APPLE PRO STUDIO DESKTOP WORKSTATION THEME (Windows .exe only)
+ * Strictly scoped to html.dgyard-desktop-mode so Web & Mobile stay untouched.
+ * ===================================================================== */
+html.dgyard-desktop-mode,
+html.dgyard-desktop-mode body {
+  height: 100%;
+  overflow: hidden;
+  background-color: #e9edf4;
+  background-image: none;
+  color: #111827;
+  letter-spacing: -0.011em;
+}
+
+.desktop-drag-region {
+  -webkit-app-region: drag;
+}
+
+.desktop-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+html.dgyard-desktop-mode input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
+html.dgyard-desktop-mode select:focus,
+html.dgyard-desktop-mode textarea:focus {
+  border-color: #0071e3;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.16);
+}
+
+html.dgyard-desktop-mode .erp-content {
+  background-color: #f3f5fa;
+}
+
+html.dgyard-desktop-mode .erp-content > .space-y-6,
+html.dgyard-desktop-mode .erp-content .space-y-6 {
+  --tw-space-y-reverse: 0;
+}
+
+/* Apple Pro Hairline Precision Cards & Surfaces */
+html.dgyard-desktop-mode .erp-content .rounded-2xl.border,
+html.dgyard-desktop-mode .erp-content .rounded-3xl.border,
+html.dgyard-desktop-mode .erp-content .rounded-xl.border {
+  border-color: rgba(15, 23, 42, 0.085);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 10px 24px -14px rgba(15, 23, 42, 0.08);
+}
+
+/* Crisp macOS Finder / Numbers Style Data Tables */
+html.dgyard-desktop-mode .erp-content table {
+  font-size: 12.5px;
+}
+
+html.dgyard-desktop-mode .erp-content table thead th {
+  background-color: #f6f8fc;
+  color: #475569;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+html.dgyard-desktop-mode .erp-content table tbody tr {
+  border-color: rgba(15, 23, 42, 0.06);
+}
+
+html.dgyard-desktop-mode .erp-content table tbody tr:hover {
+  background-color: rgba(0, 113, 227, 0.045);
+}
+
+html.dgyard-desktop-mode ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html.dgyard-desktop-mode ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.2);
+  border-radius: 9999px;
+}
+
+html.dgyard-desktop-mode ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.36);
+}
+
+@media print {
+  html.dgyard-desktop-mode,
+  html.dgyard-desktop-mode body,
+  html.dgyard-desktop-mode .erp-content {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
   }
 }

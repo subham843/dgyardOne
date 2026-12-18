@@ -169,6 +169,13 @@ export interface DgyardDesktopBridge {
       error?: string;
     }>;
   };
+  windowControls?: {
+    getMeta: () => Promise<{ appVersion: string; platform: string; maximized: boolean }>;
+    minimize: () => Promise<{ ok: boolean }>;
+    maximizeToggle: () => Promise<{ maximized: boolean }>;
+    close: () => Promise<{ ok: boolean }>;
+    onMaximizedChanged: (cb: (maximized: boolean) => void) => () => void;
+  };
 }
 
 export interface DesktopDscCertificate {

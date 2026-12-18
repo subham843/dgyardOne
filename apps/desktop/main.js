@@ -460,6 +460,32 @@ if (!gotLock) {
       }
     });
 
+    ipcMain.handle('dgyard:window:getMeta', () => ({
+      appVersion: app.getVersion(),
+      platform: process.platform,
+      maximized: Boolean(mainWindow?.isMaximized()),
+    }));
+
+    ipcMain.handle('dgyard:window:minimize', () => {
+      mainWindow?.minimize();
+      return { ok: true };
+    });
+
+    ipcMain.handle('dgyard:window:maximizeToggle', () => {
+      if (!mainWindow) return { maximized: false };
+      if (mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+      } else {
+        mainWindow.maximize();
+      }
+      return { maximized: mainWindow.isMaximized() };
+    });
+
+    ipcMain.handle('dgyard:window:close', () => {
+      mainWindow?.close();
+      return { ok: true };
+    });
+
     const webRoot = resolveWebRoot();
     const started = await startStaticServer(webRoot);
     server = started.server;
@@ -473,18 +499,35 @@ if (!gotLock) {
     buildDesktopMenu();
 
     mainWindow = new BrowserWindow({
-      width: 1366,
-      height: 860,
+      width: 1380,
+      height: 880,
       minWidth: 1024,
       minHeight: 680,
-      title: 'D.G.Yard One — Universal Business ERP',
+      frame: false,
+      titleBarStyle: 'hidden',
+      show: false,
+      title: 'D.G.Yard One — Desktop Workstation',
       icon: path.join(__dirname, 'icon.png'),
-      backgroundColor: '#f8fafc',
+      backgroundColor: '#EEF1F6',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,
         nodeIntegration: false,
       },
+    });
+
+    mainWindow.setMenuBarVisibility(false);
+
+    mainWindow.once('ready-to-show', () => {
+      mainWindow?.show();
+    });
+
+    mainWindow.on('maximize', () => {
+      mainWindow?.webContents.send('dgyard:window:maximizedChanged', true);
+    });
+
+    mainWindow.on('unmaximize', () => {
+      mainWindow?.webContents.send('dgyard:window:maximizedChanged', false);
     });
 
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {

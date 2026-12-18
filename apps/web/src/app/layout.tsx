@@ -24,6 +24,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body className="font-sans antialiased selection:bg-indigo-600 selection:text-white">
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(window.dgyardDesktop&&window.dgyardDesktop.isDesktop){document.documentElement.classList.add('dgyard-desktop-mode');}}catch(e){}",
+          }}
+        />
         <MotionRootProvider>
           <AuthProvider>{children}</AuthProvider>
         </MotionRootProvider>
