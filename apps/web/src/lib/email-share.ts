@@ -1,5 +1,5 @@
 import { apiFetch } from './api-client';
-import type { InvoiceBusinessProfile, PrintableInvoice } from './invoice-print';
+import type { InvoiceBusinessProfile, InvoicePageSetup, PrintableInvoice } from './invoice-print';
 import {
   type LedgerPageSetup,
   type TallyLedgerData,
@@ -264,8 +264,9 @@ function buildShortVoucherEmailText(input: {
 export async function emailInvoicePdf(
   inv: PrintableInvoice & { dealer: { email?: string | null } },
   business?: InvoiceBusinessProfile | null,
+  setup?: Partial<InvoicePageSetup>,
 ): Promise<void> {
-  const pdf = await preparePrintPdf(() => generateInvoicePrintPdf(inv, business));
+  const pdf = await preparePrintPdf(() => generateInvoicePrintPdf(inv, business, setup));
   if (!pdf) return;
   const { subject, body } = buildShortVoucherEmailText({
     docHeading: inv.isGstInvoice ? 'Tax Invoice' : 'Bill of Supply',
@@ -288,8 +289,9 @@ export async function emailInvoicePdf(
 export async function whatsappInvoicePdf(
   inv: PrintableInvoice,
   business?: InvoiceBusinessProfile | null,
+  setup?: Partial<InvoicePageSetup>,
 ): Promise<void> {
-  const pdf = await preparePrintPdf(() => generateInvoicePrintPdf(inv, business));
+  const pdf = await preparePrintPdf(() => generateInvoicePrintPdf(inv, business, setup));
   if (!pdf) return;
   await sharePdfViaWhatsApp({
     pdf,
@@ -298,11 +300,23 @@ export async function whatsappInvoicePdf(
   });
 }
 
+export async function downloadInvoicePdf(
+  inv: PrintableInvoice,
+  business?: InvoiceBusinessProfile | null,
+  setup?: Partial<InvoicePageSetup>,
+): Promise<void> {
+  const pdf = await preparePrintPdf(() => generateInvoicePrintPdf(inv, business, setup));
+  if (!pdf) return;
+  downloadGeneratedPdf(pdf);
+  showPdfShareToast(`${pdf.filename} downloaded.`);
+}
+
 export async function emailVoucherPdf(
   voucher: PrintableVoucherPdfInput & { partyEmail?: string | null },
   business?: InvoiceBusinessProfile | null,
+  setup?: Partial<InvoicePageSetup>,
 ): Promise<void> {
-  const pdf = await preparePrintPdf(() => generateVoucherPrintPdf(voucher, business));
+  const pdf = await preparePrintPdf(() => generateVoucherPrintPdf(voucher, business, setup));
   if (!pdf) return;
   const { subject, body } = buildShortVoucherEmailText({
     docHeading: voucher.docHeading,
@@ -325,14 +339,26 @@ export async function whatsappVoucherPdf(
   voucher: PrintableVoucherPdfInput,
   phone?: string | null,
   business?: InvoiceBusinessProfile | null,
+  setup?: Partial<InvoicePageSetup>,
 ): Promise<void> {
-  const pdf = await preparePrintPdf(() => generateVoucherPrintPdf(voucher, business));
+  const pdf = await preparePrintPdf(() => generateVoucherPrintPdf(voucher, business, setup));
   if (!pdf) return;
   await sharePdfViaWhatsApp({
     pdf,
     phone,
     title: `${voucher.docHeading} ${voucher.docNumber}`,
   });
+}
+
+export async function downloadVoucherPdf(
+  voucher: PrintableVoucherPdfInput,
+  business?: InvoiceBusinessProfile | null,
+  setup?: Partial<InvoicePageSetup>,
+): Promise<void> {
+  const pdf = await preparePrintPdf(() => generateVoucherPrintPdf(voucher, business, setup));
+  if (!pdf) return;
+  downloadGeneratedPdf(pdf);
+  showPdfShareToast(`${pdf.filename} downloaded.`);
 }
 
 export async function emailLedgerPdf(params: {

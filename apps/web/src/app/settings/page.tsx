@@ -333,6 +333,28 @@ export default function SettingsPage() {
       const next = { ...settings, ...updated };
       setSettings(next);
       setCachedApiGet('/business/preferences', next);
+      if (typeof window !== 'undefined') {
+        const syncedPage = parseStoredPageSize(next.invoicePageSize);
+        const nextTemplate = next.defaultPrintFormat || 'CLASSIC';
+        for (const storageKey of ['dgyard_invoice_page_setup_v1', 'dgyard_voucher_page_setup_v1']) {
+          try {
+            const raw = localStorage.getItem(storageKey);
+            const existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+            localStorage.setItem(
+              storageKey,
+              JSON.stringify({
+                ...existing,
+                template: nextTemplate,
+                preset: syncedPage.preset,
+                customWidthMm: syncedPage.customWidthMm,
+                customHeightMm: syncedPage.customHeightMm,
+              }),
+            );
+          } catch {
+            // ignore local storage sync errors
+          }
+        }
+      }
       setMessage('Business settings, industry profile & invoice setup saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update settings');

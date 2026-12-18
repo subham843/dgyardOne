@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Mail, MessageCircle, Printer, Settings2, Share2 } from 'lucide-react';
+import { Download, Mail, MessageCircle, Printer, Settings2, Share2 } from 'lucide-react';
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
-import { emailVoucherPdf, whatsappVoucherPdf } from '@/lib/email-share';
+import { downloadVoucherPdf, emailVoucherPdf, whatsappVoucherPdf } from '@/lib/email-share';
 import type { DesktopDscCertificate } from '@/types/desktop';
 import {
   INVOICE_PAGE_SIZE_OPTIONS,
@@ -63,10 +63,14 @@ const LOCAL_VOUCHER_SETUP_KEY = 'dgyard_voucher_page_setup_v1';
 export function VoucherPrintView({
   voucher,
   business,
+  initialSetup,
+  disableStorageSync = false,
   onClose,
 }: {
   voucher: PrintableVoucherData;
   business: InvoiceBusinessProfile;
+  initialSetup?: Partial<InvoicePageSetup>;
+  disableStorageSync?: boolean;
   onClose: () => void;
 }) {
   const defaultSize = useMemo(
@@ -92,13 +96,14 @@ export function VoucherPrintView({
       showStamp: true,
       copyLabel: '',
     };
-    if (typeof window !== 'undefined') {
+    if (!disableStorageSync && typeof window !== 'undefined') {
       try {
         const saved = localStorage.getItem(LOCAL_VOUCHER_SETUP_KEY);
         if (saved) {
           return {
             ...base,
             ...(JSON.parse(saved) as Partial<InvoicePageSetup>),
+            ...(initialSetup ?? {}),
             showDigitalSignature: false,
           };
         }
@@ -106,20 +111,24 @@ export function VoucherPrintView({
         // ignore invalid stored setup
       }
     }
-    return base;
+    return {
+      ...base,
+      ...(initialSetup ?? {}),
+      showDigitalSignature: false,
+    };
   });
 
   const [showSetupBar, setShowSetupBar] = useState(true);
   const [activeDscCert, setActiveDscCert] = useState<DesktopDscCertificate | null>(null);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (disableStorageSync || typeof window === 'undefined') return;
     try {
       localStorage.setItem(LOCAL_VOUCHER_SETUP_KEY, JSON.stringify(setup));
     } catch {
       // ignore
     }
-  }, [setup]);
+  }, [setup, disableStorageSync]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -246,7 +255,7 @@ export function VoucherPrintView({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void whatsappVoucherPdf(voucher, voucher.partyPhone, business)}
+              onClick={() => void whatsappVoucherPdf(voucher, voucher.partyPhone, business, setup)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
             >
               <MessageCircle className="h-3.5 w-3.5" />
@@ -254,7 +263,7 @@ export function VoucherPrintView({
             </button>
             <button
               type="button"
-              onClick={() => void emailVoucherPdf(voucher, business)}
+              onClick={() => void emailVoucherPdf(voucher, business, setup)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
             >
               <Mail className="h-3.5 w-3.5" />
@@ -262,7 +271,15 @@ export function VoucherPrintView({
             </button>
             <button
               type="button"
-              onClick={() => void whatsappVoucherPdf(voucher, voucher.partyPhone, business)}
+              onClick={() => void downloadVoucherPdf(voucher, business, setup)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => void whatsappVoucherPdf(voucher, voucher.partyPhone, business, setup)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <Share2 className="h-3.5 w-3.5" />

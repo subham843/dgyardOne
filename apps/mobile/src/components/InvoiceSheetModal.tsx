@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Linking,
@@ -14,7 +14,15 @@ import {
   View,
 } from 'react-native';
 import { formatMobileCompanySignature } from '../lib/email-share';
-import { buildMobileVoucherPdfHtml, emailMobilePdfFile, shareMobilePdfFile } from '../lib/pdf-share';
+import {
+  MOBILE_PRINT_FORMAT_OPTIONS,
+  buildMobileVoucherPdfHtml,
+  emailMobilePdfFile,
+  resolveMobilePrintFormat,
+  setMobileSessionPrintFormat,
+  shareMobilePdfFile,
+  type MobilePrintFormat,
+} from '../lib/pdf-share';
 import { SegmentedControl, StatusPill } from './IosUi';
 import { COLORS, RADIUS, SHADOWS, formatInr, formatShortDate } from '../lib/theme';
 import type { MobileBusinessProfile } from '../lib/types';
@@ -50,7 +58,9 @@ export interface MobileInvoiceDetail {
     quantity: number;
     freeQuantity: number;
     unitPrice: number;
+    discountPercent?: number;
     discountAmount: number;
+    taxPercent?: number;
     taxAmount: number;
     totalAmount: number;
     product: { name: string; sku: string; hsnCode: string | null };
@@ -112,11 +122,32 @@ export function InvoiceSheetModal({
   onClose: () => void;
   onGoodsReturn?: (inv: MobileInvoiceDetail) => void;
 }) {
+  const [printFormat, setPrintFormat] = useState<MobilePrintFormat>(() =>
+    resolveMobilePrintFormat(business),
+  );
   const [pageSize, setPageSize] = useState<PagePreset>('A4');
   const [customWidthMm, setCustomWidthMm] = useState('210');
   const [customHeightMm, setCustomHeightMm] = useState('297');
   const [showLogo, setShowLogo] = useState(true);
   const [showGstSplit, setShowGstSplit] = useState(true);
+
+  useEffect(() => {
+    setPrintFormat(resolveMobilePrintFormat(business));
+    const stored = (business?.invoicePageSize || '').trim().toUpperCase();
+    if (stored.startsWith('CUSTOM:')) {
+      const dims = stored.slice(7).split('X');
+      setPageSize('CUSTOM');
+      if (dims[0]) setCustomWidthMm(dims[0]);
+      if (dims[1]) setCustomHeightMm(dims[1]);
+    } else if (
+      stored === 'A4' ||
+      stored === 'A5' ||
+      stored === 'THERMAL_80' ||
+      stored === 'THERMAL_58'
+    ) {
+      setPageSize(stored);
+    }
+  }, [business]);
 
   const isThermal = useMemo(() => {
     if (pageSize === 'THERMAL_80' || pageSize === 'THERMAL_58') return true;
@@ -145,31 +176,60 @@ export function InvoiceSheetModal({
       docHeading: invoice.isGstInvoice ? 'Tax Invoice' : 'Bill of Supply',
       docNumber: invoice.invoiceNumber,
       docDate: invoice.invoiceDate,
-      extraMeta: [
-        { label: 'Subtotal', value: formatInr(invoice.subtotal) },
-        ...(Number(invoice.taxAmount) > 0 ? [{ label: 'GST Tax', value: formatInr(invoice.taxAmount) }] : []),
-        { label: 'Paid', value: formatInr(invoice.paidAmount) },
-        { label: 'Balance Due', value: formatInr(invoice.balanceAmount) },
-      ],
-      partyLabel: 'Billed To',
+      copyLabel: 'Original for Recipient',
+      partyLabel: 'Billed To / Buyer',
       partyName: invoice.dealer.shopName || invoice.dealer.name,
       partyMeta: [
+        invoice.dealer.name !== invoice.dealer.shopName ? invoice.dealer.name : null,
         invoice.dealer.mobile ? `Ph: ${invoice.dealer.mobile}` : null,
-        invoice.dealer.gstin ? `GSTIN: ${invoice.dealer.gstin}` : null,
-        dealerAddress || null,
       ]
         .filter(Boolean)
-        .join(' | '),
-      items: invoice.items.map((it) => ({
-        name: it.product.name,
-        sublabel: it.freeQuantity > 0 ? `+ ${it.freeQuantity} Free` : undefined,
-        quantity: it.quantity,
-        unitPrice: Number(it.unitPrice || 0),
-        totalAmount: Number(it.totalAmount || 0),
-      })),
+        .join(' • '),
+      partyGstin: invoice.dealer.gstin,
+      partyAddress: dealerAddress || null,
+      items: invoice.items.map((it) => {
+        const gross = Number(it.quantity || 0) * Number(it.unitPrice || 0);
+        const computedDiscPct =
+          gross > 0 && Number(it.discountAmount || 0) > 0
+            ? Math.round((Number(it.discountAmount) / gross) * 10000) / 100
+            : 0;
+        const taxable = Math.max(0, Number(it.totalAmount || 0) - Number(it.taxAmount || 0));
+        const computedTaxPct =
+          taxable > 0 && Number(it.taxAmount || 0) > 0
+            ? Math.round((Number(it.taxAmount) / taxable) * 10000) / 100
+            : 0;
+        return {
+          name: it.product.name,
+          sublabel: [
+            it.product.sku ? `SKU: ${it.product.sku}` : null,
+            it.freeQuantity > 0 ? `+${it.freeQuantity} Free` : null,
+          ]
+            .filter(Boolean)
+            .join(' • '),
+          hsnCode: it.product.hsnCode,
+          quantity: it.quantity,
+          freeQuantity: it.freeQuantity,
+          unitPrice: Number(it.unitPrice || 0),
+          discountPercent: it.discountPercent ?? computedDiscPct,
+          taxPercent: it.taxPercent ?? computedTaxPct,
+          totalAmount: Number(it.totalAmount || 0),
+        };
+      }),
+      subtotal: Number(invoice.subtotal || 0),
+      discountAmount: Number(invoice.discountAmount || 0),
+      taxAmount: Number(invoice.taxAmount || 0),
       totalAmount: Number(invoice.totalAmount || 0),
+      paidAmount: Number(invoice.paidAmount || 0),
+      balanceAmount: Number(invoice.balanceAmount || 0),
       notesText: business?.invoiceFooterNote,
       business,
+      template: printFormat,
+      pageSize,
+      customWidthMm: Number(customWidthMm) || 210,
+      customHeightMm: Number(customHeightMm) || 297,
+      showLogo,
+      showHsn: invoice.isGstInvoice,
+      showGstSplit,
     });
   }
 
@@ -179,6 +239,9 @@ export function InvoiceSheetModal({
       html: getInvoicePdfHtml(),
       filename: `Invoice-${invoice.invoiceNumber}`,
       dialogTitle: `Send ${invoice.invoiceNumber} PDF`,
+      pageSize,
+      customWidthMm: Number(customWidthMm) || 210,
+      customHeightMm: Number(customHeightMm) || 297,
     });
   }
 
@@ -200,6 +263,9 @@ export function InvoiceSheetModal({
       filename: `Invoice-${invoice.invoiceNumber}`,
       subject,
       body,
+      pageSize,
+      customWidthMm: Number(customWidthMm) || 210,
+      customHeightMm: Number(customHeightMm) || 297,
     });
   }
 
@@ -221,7 +287,19 @@ export function InvoiceSheetModal({
         <ScrollView contentContainerStyle={styles.scroll}>
           {/* Page Setup Configurator */}
           <View style={styles.setupCard}>
-            <Text style={styles.setupTitle}>Page Setup &amp; Layout</Text>
+            <Text style={styles.setupTitle}>Bill Format (01 / 02 / 03)</Text>
+            <SegmentedControl
+              value={printFormat}
+              onChange={(v) => {
+                setPrintFormat(v);
+                setMobileSessionPrintFormat(v);
+              }}
+              options={MOBILE_PRINT_FORMAT_OPTIONS.map((opt) => ({
+                key: opt.value,
+                label: opt.shortLabel,
+              }))}
+            />
+            <Text style={[styles.setupTitle, { marginTop: 10 }]}>Page Size &amp; Layout</Text>
             <SegmentedControl
               value={pageSize}
               onChange={setPageSize}

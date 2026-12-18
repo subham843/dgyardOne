@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import {
   Check,
   Copy,
+  Download,
   Mail,
   MessageCircle,
   Printer,
@@ -15,7 +16,7 @@ import {
 import { PrintSignatoryBlock } from '@/components/print-signatory-block';
 import { UpiQrBadge } from '@/components/upi-qr';
 import { UsbDscSignButton } from '@/components/usb-dsc-sign-button';
-import { emailInvoicePdf, whatsappInvoicePdf } from '@/lib/email-share';
+import { downloadInvoicePdf, emailInvoicePdf, whatsappInvoicePdf } from '@/lib/email-share';
 import { isInterStateSupply } from '@dgyard/shared';
 import type { DesktopDscCertificate } from '@/types/desktop';
 import {
@@ -40,11 +41,15 @@ const LOCAL_PAGE_SETUP_KEY = 'dgyard_invoice_page_setup_v1';
 export function InvoicePrintView({
   invoice,
   business,
+  initialSetup,
+  disableStorageSync = false,
   onBack,
   onGoodsReturn,
 }: {
   invoice: PrintableInvoice;
   business: InvoiceBusinessProfile;
+  initialSetup?: Partial<InvoicePageSetup>;
+  disableStorageSync?: boolean;
   onBack: () => void;
   onGoodsReturn?: (inv: PrintableInvoice) => void;
 }) {
@@ -71,13 +76,14 @@ export function InvoicePrintView({
       showStamp: true,
       copyLabel: 'Original for Recipient',
     };
-    if (typeof window !== 'undefined') {
+    if (!disableStorageSync && typeof window !== 'undefined') {
       try {
         const saved = localStorage.getItem(LOCAL_PAGE_SETUP_KEY);
         if (saved) {
           return {
             ...base,
             ...(JSON.parse(saved) as Partial<InvoicePageSetup>),
+            ...(initialSetup ?? {}),
             showDigitalSignature: false,
           };
         }
@@ -85,7 +91,11 @@ export function InvoicePrintView({
         // ignore invalid saved setup
       }
     }
-    return base;
+    return {
+      ...base,
+      ...(initialSetup ?? {}),
+      showDigitalSignature: false,
+    };
   });
 
   const [showPageSetup, setShowPageSetup] = useState(true);
@@ -113,13 +123,13 @@ export function InvoicePrintView({
   }, [invoice.signedQrCode]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (disableStorageSync || typeof window === 'undefined') return;
     try {
       localStorage.setItem(LOCAL_PAGE_SETUP_KEY, JSON.stringify(setup));
     } catch {
       // ignore
     }
-  }, [setup]);
+  }, [setup, disableStorageSync]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -197,7 +207,7 @@ export function InvoicePrintView({
   }
 
   async function handleNativeShare() {
-    await whatsappInvoicePdf(invoice, business);
+    await whatsappInvoicePdf(invoice, business, setup);
   }
 
   return (
@@ -321,7 +331,7 @@ export function InvoicePrintView({
             </button>
             <button
               type="button"
-              onClick={() => void whatsappInvoicePdf(invoice, business)}
+              onClick={() => void whatsappInvoicePdf(invoice, business, setup)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
             >
               <MessageCircle className="h-3.5 w-3.5" />
@@ -329,11 +339,19 @@ export function InvoicePrintView({
             </button>
             <button
               type="button"
-              onClick={() => void emailInvoicePdf(invoice, business)}
+              onClick={() => void emailInvoicePdf(invoice, business, setup)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
             >
               <Mail className="h-3.5 w-3.5" />
               Email PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => void downloadInvoicePdf(invoice, business, setup)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download PDF
             </button>
             <button
               type="button"

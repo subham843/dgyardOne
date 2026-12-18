@@ -30,6 +30,13 @@ export interface MobileBusinessProfile {
   paymentQrDataUrl?: string | null;
   invoicePageSize?: string | null;
   invoiceFooterNote?: string | null;
+  defaultPrintFormat?: 'CLASSIC' | 'MODERN' | 'COMPACT' | null;
+  signatureDataUrl?: string | null;
+  stampDataUrl?: string | null;
+  signatoryName?: string | null;
+  signatoryDesignation?: string | null;
+  upiId?: string | null;
+  upiPayeeName?: string | null;
   enableBatchNumber?: boolean;
   enableMfgDate?: boolean;
   enableExpiryDate?: boolean;

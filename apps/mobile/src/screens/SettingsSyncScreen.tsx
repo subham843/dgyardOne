@@ -16,6 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { PERMISSIONS } from '@dgyard/shared';
 import { SegmentedControl, StatusPill } from '../components/IosUi';
 import { mobileApiFetch } from '../lib/api';
+import { setMobileSessionPrintFormat } from '../lib/pdf-share';
 import {
   applyOtaReload,
   checkMobileUpdates,
@@ -175,14 +176,19 @@ export function SettingsSyncScreen({
           paymentQrDataUrl: profile.paymentQrDataUrl ?? null,
           invoicePageSize: pageSizeValue,
           invoiceFooterNote: profile.invoiceFooterNote || null,
+          defaultPrintFormat: profile.defaultPrintFormat || 'CLASSIC',
           enableBatchNumber: profile.enableBatchNumber,
           enableMfgDate: profile.enableMfgDate,
           enableExpiryDate: profile.enableExpiryDate,
           allowNegativeStock: profile.allowNegativeStock,
         }),
       });
-      setProfile((prev) => ({ ...prev, ...updated }));
-      await saveCachedBusinessProfile({ ...profile, ...updated });
+      const merged = { ...profile, ...updated };
+      setProfile(merged);
+      await saveCachedBusinessProfile(merged);
+      if (merged.defaultPrintFormat) {
+        setMobileSessionPrintFormat(merged.defaultPrintFormat);
+      }
       setMsg('Company logo, branding & invoice setup saved.');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save settings');
@@ -545,7 +551,23 @@ export function SettingsSyncScreen({
                 </View>
               </View>
 
-              <Text style={commonStyles.label}>Default Invoice Page Size</Text>
+              <Text style={commonStyles.label}>Default Print Format (3 Styles)</Text>
+              <SegmentedControl
+                value={(profile.defaultPrintFormat || 'CLASSIC') as 'CLASSIC' | 'MODERN' | 'COMPACT'}
+                onChange={(v) =>
+                  setProfile((p) => ({
+                    ...p,
+                    defaultPrintFormat: v,
+                  }))
+                }
+                options={[
+                  { key: 'CLASSIC', label: '01 Classic' },
+                  { key: 'MODERN', label: '02 Modern' },
+                  { key: 'COMPACT', label: '03 Compact' },
+                ]}
+              />
+
+              <Text style={[commonStyles.label, { marginTop: 10 }]}>Default Invoice Page Size</Text>
               <SegmentedControl
                 value={activePreset}
                 onChange={(v) =>

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  PRINT_FORMAT_OPTIONS,
   amountToIndianWords,
   buildFormattedWhatsAppShareUrl,
   formatInvoiceShareMessage,
   parseStoredPageSize,
   resolvePageCssDimensions,
   serializePageSizeSetting,
-} from './invoice-print';
+} from './invoice-print.ts';
 
 test('parseStoredPageSize & serializePageSizeSetting handle presets and custom mm sizes', () => {
   assert.deepEqual(parseStoredPageSize('A4'), {
@@ -116,4 +117,11 @@ test('formatInvoiceShareMessage & buildFormattedWhatsAppShareUrl include seller 
 
   const url = buildFormattedWhatsAppShareUrl(sampleInvoice, business);
   assert.ok(url.startsWith('https://wa.me/919876543210?text='));
+});
+
+test('PRINT_FORMAT_OPTIONS exposes Classic 1, Modern 2, and Compact 3 styles', () => {
+  assert.deepEqual(
+    PRINT_FORMAT_OPTIONS.map((o) => o.value),
+    ['CLASSIC', 'MODERN', 'COMPACT'],
+  );
 });

@@ -14,8 +14,21 @@ import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { mobileApiFetch } from '../lib/api';
 import { formatMobileCompanySignature } from '../lib/email-share';
-import { buildMobileVoucherPdfHtml, emailMobilePdfFile, shareMobilePdfFile } from '../lib/pdf-share';
-import { getCachedBusinessProfile, getCachedDealers, getCachedProducts } from '../lib/offline-db';
+import {
+  MOBILE_PRINT_FORMAT_OPTIONS,
+  buildMobileVoucherPdfHtml,
+  emailMobilePdfFile,
+  resolveMobilePrintFormat,
+  setMobileSessionPrintFormat,
+  shareMobilePdfFile,
+  type MobilePrintFormat,
+} from '../lib/pdf-share';
+import {
+  getCachedBusinessProfile,
+  getCachedDealers,
+  getCachedProducts,
+  saveCachedBusinessProfile,
+} from '../lib/offline-db';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
 import type { CachedDealer, CachedProduct, MobileBusinessProfile } from '../lib/types';
 
@@ -55,6 +68,7 @@ export function DeliveryChallansScreen({
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [businessProfile, setBusinessProfile] = useState<MobileBusinessProfile | null>(null);
+  const [printFormat, setPrintFormat] = useState<MobilePrintFormat>('CLASSIC');
 
   const [dealerId, setDealerId] = useState('');
   const [challanType, setChallanType] = useState<ChallanType>('DISPATCH');
@@ -78,14 +92,24 @@ export function DeliveryChallansScreen({
     setDealers(dRows);
     setProducts(pRows);
     setBusinessProfile(biz);
+    setPrintFormat(resolveMobilePrintFormat(biz));
     if (!online) {
       setError('Delivery Challans require internet connection.');
       return;
     }
     setLoading(true);
     try {
-      const rows = await mobileApiFetch<ChallanRow[]>('/delivery-challans');
+      const [rows, livePrefs] = await Promise.all([
+        mobileApiFetch<ChallanRow[]>('/delivery-challans'),
+        mobileApiFetch<MobileBusinessProfile>('/business/preferences').catch(() => null),
+      ]);
       setChallans(Array.isArray(rows) ? rows : []);
+      if (livePrefs) {
+        const mergedBiz = { ...biz, ...livePrefs };
+        setBusinessProfile(mergedBiz);
+        setPrintFormat(resolveMobilePrintFormat(mergedBiz));
+        await saveCachedBusinessProfile(mergedBiz);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load delivery challans');
     } finally {
@@ -216,6 +240,23 @@ export function DeliveryChallansScreen({
         </View>
       ) : null}
 
+      {tab === 'list' && challans.length > 0 && (
+        <View style={{ marginBottom: 4 }}>
+          <Text style={commonStyles.label}>PDF / Share Format (01 / 02 / 03)</Text>
+          <SegmentedControl
+            value={printFormat}
+            onChange={(v) => {
+              setPrintFormat(v);
+              setMobileSessionPrintFormat(v);
+            }}
+            options={MOBILE_PRINT_FORMAT_OPTIONS.map((opt) => ({
+              key: opt.value,
+              label: opt.shortLabel,
+            }))}
+          />
+        </View>
+      )}
+
       {tab === 'list' &&
         (challans.length === 0 ? (
           <EmptyNotice title="No delivery challans" subtitle="Issue dispatch, job-work, or returnable challans." />
@@ -257,6 +298,11 @@ export function DeliveryChallansScreen({
                             docHeading: `Delivery Challan (${ch.challanType.replace(/_/g, ' ')})`,
                             docNumber: ch.challanNumber,
                             docDate: ch.challanDate,
+                            extraMeta: [
+                              ...(ch.transporterName ? [{ label: 'Transporter', value: ch.transporterName }] : []),
+                              ...(ch.vehicleNumber ? [{ label: 'Vehicle #', value: ch.vehicleNumber }] : []),
+                              ...(ch.lrNumber ? [{ label: 'LR / GR #', value: ch.lrNumber }] : []),
+                            ],
                             partyLabel: 'Consignee / Party',
                             partyName: ch.dealer.shopName || ch.dealer.name,
                             items: ch.items.map((it) => ({
@@ -266,10 +312,15 @@ export function DeliveryChallansScreen({
                               totalAmount: Number(it.unitPrice) * it.quantity,
                             })),
                             totalAmount: estValue,
+                            showReceiverSignature: true,
+                            notesText: businessProfile?.invoiceFooterNote || 'Goods dispatched under Delivery Challan.',
                             business: businessProfile,
+                            template: printFormat,
+                            pageSize: businessProfile?.invoicePageSize,
                           }),
                           filename: `Challan-${ch.challanNumber}`,
                           dialogTitle: `Send ${ch.challanNumber} PDF`,
+                          pageSize: businessProfile?.invoicePageSize,
                         })
                       }
                       style={[commonStyles.outlineBtn, { paddingVertical: 7, borderColor: '#A7F3D0', backgroundColor: '#ECFDF5' }]}
@@ -284,6 +335,11 @@ export function DeliveryChallansScreen({
                             docHeading: `Delivery Challan (${ch.challanType.replace(/_/g, ' ')})`,
                             docNumber: ch.challanNumber,
                             docDate: ch.challanDate,
+                            extraMeta: [
+                              ...(ch.transporterName ? [{ label: 'Transporter', value: ch.transporterName }] : []),
+                              ...(ch.vehicleNumber ? [{ label: 'Vehicle #', value: ch.vehicleNumber }] : []),
+                              ...(ch.lrNumber ? [{ label: 'LR / GR #', value: ch.lrNumber }] : []),
+                            ],
                             partyLabel: 'Consignee / Party',
                             partyName: ch.dealer.shopName || ch.dealer.name,
                             items: ch.items.map((it) => ({
@@ -293,7 +349,11 @@ export function DeliveryChallansScreen({
                               totalAmount: Number(it.unitPrice) * it.quantity,
                             })),
                             totalAmount: estValue,
+                            showReceiverSignature: true,
+                            notesText: businessProfile?.invoiceFooterNote || 'Goods dispatched under Delivery Challan.',
                             business: businessProfile,
+                            template: printFormat,
+                            pageSize: businessProfile?.invoicePageSize,
                           }),
                           filename: `Challan-${ch.challanNumber}`,
                           subject: `Delivery Challan ${ch.challanNumber} - ${company}`,
@@ -302,6 +362,7 @@ export function DeliveryChallansScreen({
                             `Please find attached PDF of Delivery Challan ${ch.challanNumber} dated ${formatShortDate(ch.challanDate)}.`,
                             formatMobileCompanySignature(businessProfile),
                           ].join('\n\n'),
+                          pageSize: businessProfile?.invoicePageSize,
                         });
                       }}
                       style={[commonStyles.outlineBtn, { paddingVertical: 7, borderColor: '#BAE6FD', backgroundColor: '#F0F9FF' }]}

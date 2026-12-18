@@ -19,8 +19,21 @@ import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { mobileApiFetch } from '../lib/api';
 import { formatMobileCompanySignature } from '../lib/email-share';
-import { buildMobileVoucherPdfHtml, emailMobilePdfFile, shareMobilePdfFile } from '../lib/pdf-share';
-import { getCachedBusinessProfile, getCachedDealers, getCachedProducts } from '../lib/offline-db';
+import {
+  MOBILE_PRINT_FORMAT_OPTIONS,
+  buildMobileVoucherPdfHtml,
+  emailMobilePdfFile,
+  resolveMobilePrintFormat,
+  setMobileSessionPrintFormat,
+  shareMobilePdfFile,
+  type MobilePrintFormat,
+} from '../lib/pdf-share';
+import {
+  getCachedBusinessProfile,
+  getCachedDealers,
+  getCachedProducts,
+  saveCachedBusinessProfile,
+} from '../lib/offline-db';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
 import type { CachedDealer, CachedProduct, MobileBusinessProfile } from '../lib/types';
 
@@ -33,11 +46,22 @@ interface QuotationRow {
   validUntil: string | null;
   status: string;
   convertedInvId?: string | null;
+  subtotal?: number;
+  discountAmount?: number;
+  taxAmount?: number;
   totalAmount: number;
+  termsAndNotes?: string | null;
   currencyCode?: string;
   exchangeRate?: number;
-  dealer: { shopName: string; name: string; mobile: string };
-  items: Array<{ product: { name: string }; quantity: number; totalAmount: number }>;
+  dealer: { shopName: string; name: string; mobile: string; gstin?: string | null; email?: string | null };
+  items: Array<{
+    product: { name: string; sku?: string; hsnCode?: string | null };
+    quantity: number;
+    unitPrice?: number;
+    discountPercent?: number;
+    taxPercent?: number;
+    totalAmount: number;
+  }>;
 }
 
 interface QuoteLine {
@@ -65,6 +89,7 @@ export function QuotationsScreen({
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [businessProfile, setBusinessProfile] = useState<MobileBusinessProfile | null>(null);
+  const [printFormat, setPrintFormat] = useState<MobilePrintFormat>('CLASSIC');
 
   const [dealerId, setDealerId] = useState('');
   const [dealerPickerOpen, setDealerPickerOpen] = useState(false);
@@ -87,14 +112,24 @@ export function QuotationsScreen({
     setDealers(dRows);
     setProducts(pRows);
     setBusinessProfile(biz);
+    setPrintFormat(resolveMobilePrintFormat(biz));
     if (!online) {
       setError('Quotations require internet connection to fetch/create cloud estimates.');
       return;
     }
     setLoading(true);
     try {
-      const qRows = await mobileApiFetch<QuotationRow[]>('/quotations');
+      const [qRows, livePrefs] = await Promise.all([
+        mobileApiFetch<QuotationRow[]>('/quotations'),
+        mobileApiFetch<MobileBusinessProfile>('/business/preferences').catch(() => null),
+      ]);
       setQuotations(Array.isArray(qRows) ? qRows : []);
+      if (livePrefs) {
+        const mergedBiz = { ...biz, ...livePrefs };
+        setBusinessProfile(mergedBiz);
+        setPrintFormat(resolveMobilePrintFormat(mergedBiz));
+        await saveCachedBusinessProfile(mergedBiz);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load quotations');
     } finally {
@@ -223,15 +258,33 @@ export function QuotationsScreen({
       validUntil: q.validUntil,
       partyLabel: 'Prepared For',
       partyName: q.dealer.shopName || q.dealer.name,
-      partyMeta: q.dealer.mobile ? `Ph: ${q.dealer.mobile}` : null,
+      partyMeta: [
+        q.dealer.name !== q.dealer.shopName ? q.dealer.name : null,
+        q.dealer.mobile ? `Ph: ${q.dealer.mobile}` : null,
+      ]
+        .filter(Boolean)
+        .join(' • '),
+      partyGstin: q.dealer.gstin,
       items: q.items.map((it) => ({
         name: it.product.name,
+        sublabel: it.product.sku ? `SKU: ${it.product.sku}` : null,
+        hsnCode: it.product.hsnCode,
         quantity: it.quantity,
-        unitPrice: it.quantity > 0 ? it.totalAmount / it.quantity : 0,
+        unitPrice: Number(it.unitPrice ?? (it.quantity > 0 ? it.totalAmount / it.quantity : 0)),
+        discountPercent: Number(it.discountPercent || 0),
+        taxPercent: Number(it.taxPercent || 0),
         totalAmount: it.totalAmount,
       })),
+      subtotal: q.subtotal,
+      discountAmount: q.discountAmount,
+      taxAmount: q.taxAmount,
       totalAmount: q.totalAmount,
+      notesText: q.termsAndNotes || businessProfile?.invoiceFooterNote,
       business: businessProfile,
+      template: printFormat,
+      pageSize: businessProfile?.invoicePageSize,
+      showHsn: q.items.some((it) => Boolean(it.product.hsnCode)),
+      showGstSplit: true,
     });
   }
 
@@ -240,6 +293,7 @@ export function QuotationsScreen({
       html: getQuoteHtml(q),
       filename: `Quotation-${q.quotationNumber}`,
       dialogTitle: `Send Quotation ${q.quotationNumber} PDF`,
+      pageSize: businessProfile?.invoicePageSize,
     });
   }
 
@@ -248,12 +302,14 @@ export function QuotationsScreen({
     void emailMobilePdfFile({
       html: getQuoteHtml(q),
       filename: `Quotation-${q.quotationNumber}`,
+      toEmail: q.dealer.email,
       subject: `Quotation ${q.quotationNumber} - ${company}`,
       body: [
         `Dear ${q.dealer.shopName || q.dealer.name},`,
         `Please find attached PDF of Quotation ${q.quotationNumber} dated ${formatShortDate(q.quotationDate)} for ${formatInr(q.totalAmount)}.`,
         formatMobileCompanySignature(businessProfile),
       ].join('\n\n'),
+      pageSize: businessProfile?.invoicePageSize,
     });
   }
 
@@ -284,6 +340,23 @@ export function QuotationsScreen({
           <Text style={commonStyles.successText}>{success}</Text>
         </View>
       ) : null}
+
+      {tab === 'list' && quotations.length > 0 && (
+        <View style={{ marginBottom: 4 }}>
+          <Text style={commonStyles.label}>PDF / Share Format (01 / 02 / 03)</Text>
+          <SegmentedControl
+            value={printFormat}
+            onChange={(v) => {
+              setPrintFormat(v);
+              setMobileSessionPrintFormat(v);
+            }}
+            options={MOBILE_PRINT_FORMAT_OPTIONS.map((opt) => ({
+              key: opt.value,
+              label: opt.shortLabel,
+            }))}
+          />
+        </View>
+      )}
 
       {tab === 'list' &&
         (quotations.length === 0 ? (

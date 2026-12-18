@@ -2,8 +2,9 @@
 
 import React, { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
-import type { InvoiceBusinessProfile, PrintableInvoice } from './invoice-print';
+import type { InvoiceBusinessProfile, InvoicePageSetup, PrintableInvoice } from './invoice-print';
 import type { LedgerPageSetup, TallyLedgerData } from './ledger-print';
 import { buildTallyLedgerPrintHtml } from './ledger-print';
 import type { GeneratedPdfResult, PrintableVoucherPdfInput } from './pdf-generator';
@@ -17,6 +18,15 @@ type PageSetup = {
   orientation?: 'portrait' | 'landscape';
   margin?: 'compact' | 'normal' | 'wide';
   template?: 'CLASSIC' | 'MODERN' | 'COMPACT';
+  showLogo?: boolean;
+  showHsn?: boolean;
+  showFreeQty?: boolean;
+  showGstSplit?: boolean;
+  showTerms?: boolean;
+  showSignature?: boolean;
+  showDigitalSignature?: boolean;
+  showStamp?: boolean;
+  copyLabel?: string;
 };
 
 const MM_TO_CSS_PX = 96 / 25.4;
@@ -24,6 +34,7 @@ const MM_TO_CSS_PX = 96 / 25.4;
 function getStoredSetup(
   key: string,
   business: InvoiceBusinessProfile | null | undefined,
+  override?: Partial<InvoicePageSetup>,
 ): PageSetup {
   const rawPageSize = business?.invoicePageSize?.trim().toUpperCase();
   const setup: PageSetup = {
@@ -35,8 +46,13 @@ function getStoredSetup(
     template: business?.defaultPrintFormat || 'CLASSIC',
   };
 
-  if (rawPageSize === 'A4' || rawPageSize === 'A5' || rawPageSize === 'LETTER' ||
-      rawPageSize === 'THERMAL_80' || rawPageSize === 'THERMAL_58') {
+  if (
+    rawPageSize === 'A4' ||
+    rawPageSize === 'A5' ||
+    rawPageSize === 'LETTER' ||
+    rawPageSize === 'THERMAL_80' ||
+    rawPageSize === 'THERMAL_58'
+  ) {
     setup.preset = rawPageSize;
   } else if (rawPageSize?.startsWith('CUSTOM:')) {
     const [width, height] = rawPageSize.slice(7).split('X').map(Number);
@@ -63,7 +79,11 @@ function getStoredSetup(
       }
     }
   } catch {
-    // Ignore invalid locally saved print settings and use the company defaults.
+    // Ignore invalid locally saved print settings and use company defaults.
+  }
+
+  if (override) {
+    Object.assign(setup, override, { showDigitalSignature: false });
   }
 
   return setup;
@@ -93,10 +113,14 @@ function getPageDimensions(setup: PageSetup, contentHeightPx = 0) {
     [widthMm, heightMm] = [Math.max(widthMm, heightMm), Math.min(widthMm, heightMm)];
   }
 
-  const thermal = preset === 'THERMAL_80' || preset === 'THERMAL_58' ||
+  const thermal =
+    preset === 'THERMAL_80' ||
+    preset === 'THERMAL_58' ||
     (preset === 'CUSTOM' && widthMm < 120);
   const marginMm = thermal
-    ? widthMm <= 60 ? 2 : 3
+    ? widthMm <= 60
+      ? 2
+      : 3
     : setup.margin === 'compact'
       ? 6
       : setup.margin === 'wide'
@@ -107,11 +131,14 @@ function getPageDimensions(setup: PageSetup, contentHeightPx = 0) {
     heightMm = Math.max(80, contentHeightPx / MM_TO_CSS_PX + marginMm * 2);
   }
 
-  return { widthMm, heightMm, marginMm };
+  return { widthMm, heightMm, marginMm, thermal };
 }
 
 function makePdf(doc: jsPDF, name: string): GeneratedPdfResult {
-  const safeName = name.replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 72);
+  const safeName = name
+    .replace(/[^a-z0-9._-]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72);
   const filename = `${safeName || 'Document'}.pdf`;
   const blob = doc.output('blob');
   const file = new File([blob], filename, { type: 'application/pdf' });
@@ -121,7 +148,9 @@ function makePdf(doc: jsPDF, name: string): GeneratedPdfResult {
 }
 
 function waitForFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  return new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
 }
 
 async function waitForImages(root: HTMLElement): Promise<void> {
@@ -138,107 +167,237 @@ async function waitForImages(root: HTMLElement): Promise<void> {
   );
 }
 
-function createPdf(
+interface BreakRange {
+  top: number;
+  bottom: number;
+}
+
+function collectAvoidBreakRanges(source: HTMLElement): BreakRange[] {
+  const rootRect = source.getBoundingClientRect();
+  const candidates = source.querySelectorAll<HTMLElement>(
+    'tbody tr, thead tr, .dgyard-print-block, tr',
+  );
+  const ranges: BreakRange[] = [];
+  candidates.forEach((el) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    ranges.push({
+      top: Math.max(0, rect.top - rootRect.top),
+      bottom: Math.max(0, rect.bottom - rootRect.top),
+    });
+  });
+  return ranges;
+}
+
+function computePageSlicesCss(
+  totalHeightPx: number,
+  pageHeightPx: number,
+  avoidRanges: BreakRange[],
+): Array<{ startPx: number; endPx: number }> {
+  const slices: Array<{ startPx: number; endPx: number }> = [];
+  if (totalHeightPx <= 0 || pageHeightPx <= 0) return [{ startPx: 0, endPx: Math.max(1, totalHeightPx) }];
+
+  let cursor = 0;
+  let guard = 0;
+  while (cursor < totalHeightPx - 1 && guard < 100) {
+    guard += 1;
+    let targetEnd = Math.min(totalHeightPx, cursor + pageHeightPx);
+
+    if (targetEnd < totalHeightPx - 2) {
+      let adjusted = targetEnd;
+      for (const range of avoidRanges) {
+        const blockHeight = range.bottom - range.top;
+        if (
+          blockHeight > 0 &&
+          blockHeight < pageHeightPx * 0.85 &&
+          range.top > cursor + 16 &&
+          range.top < adjusted &&
+          range.bottom > adjusted
+        ) {
+          adjusted = Math.min(adjusted, Math.floor(range.top) - 2);
+        }
+      }
+      if (adjusted > cursor + pageHeightPx * 0.25) {
+        targetEnd = adjusted;
+      }
+    }
+
+    slices.push({ startPx: cursor, endPx: Math.max(cursor + 1, targetEnd) });
+    cursor = targetEnd;
+  }
+
+  return slices;
+}
+
+async function createPdfFromElement(
   source: HTMLElement,
   filename: string,
-  page: { widthMm: number; heightMm: number; marginMm: number },
+  page: { widthMm: number; heightMm: number; marginMm: number; thermal: boolean },
+  windowWidthPx: number,
   renderRootId?: string,
-) {
-  const rectWidth = Math.ceil(source.getBoundingClientRect().width);
-  const sourceWidth = Math.max(rectWidth, source.clientWidth || rectWidth);
-  const contentWidthMm = page.widthMm - page.marginMm * 2;
-  if (contentWidthMm <= 0) {
-    throw new Error('The selected print width is too small to create a PDF.');
+): Promise<GeneratedPdfResult> {
+  await (document.fonts?.ready ?? Promise.resolve());
+  await waitForImages(source);
+  await waitForFrame();
+
+  const sourceRect = source.getBoundingClientRect();
+  const sourceWidthCss = Math.max(1, sourceRect.width || source.clientWidth || 720);
+  const sourceHeightCss = Math.max(1, source.scrollHeight || sourceRect.height);
+  const avoidRanges = collectAvoidBreakRanges(source);
+  const contentWidthMm = Math.max(20, page.widthMm - page.marginMm * 2);
+
+  const canvas = await html2canvas(source, {
+    backgroundColor: '#ffffff',
+    scale: page.thermal ? 3 : 2.25,
+    useCORS: true,
+    allowTaint: true,
+    logging: false,
+    windowWidth: Math.max(windowWidthPx, Math.ceil(sourceWidthCss)),
+    scrollX: 0,
+    scrollY: 0,
+    onclone: (clonedDoc) => {
+      if (renderRootId) {
+        const root = clonedDoc.getElementById(renderRootId);
+        if (root) {
+          root.style.opacity = '1';
+          root.style.visibility = 'visible';
+          root.style.zIndex = '1';
+        }
+      }
+      const clonedBody = clonedDoc.body;
+      if (clonedBody) {
+        clonedBody.style.opacity = '1';
+      }
+    },
+  });
+
+  if (page.thermal) {
+    const imgHeightMm = (canvas.height / canvas.width) * contentWidthMm;
+    const finalHeightMm = Math.max(80, Math.ceil((imgHeightMm + page.marginMm * 2) * 10) / 10);
+    const doc = new jsPDF({
+      unit: 'mm',
+      format: [page.widthMm, finalHeightMm],
+      orientation: 'portrait',
+      compress: true,
+    });
+    const imgData = canvas.toDataURL('image/png');
+    doc.addImage(
+      imgData,
+      'PNG',
+      page.marginMm,
+      page.marginMm,
+      contentWidthMm,
+      imgHeightMm,
+      undefined,
+      'FAST',
+    );
+    return makePdf(doc, filename);
   }
+
+  const contentHeightMm = Math.max(20, page.heightMm - page.marginMm * 2);
+  const printableHeightCssPx = sourceWidthCss * (contentHeightMm / contentWidthMm);
+  const slices = computePageSlicesCss(sourceHeightCss, printableHeightCssPx, avoidRanges);
+  const cssToCanvasScale = canvas.height / sourceHeightCss;
 
   const doc = new jsPDF({
     unit: 'mm',
     format: [page.widthMm, page.heightMm],
     orientation: page.widthMm > page.heightMm ? 'landscape' : 'portrait',
+    compress: true,
   });
 
-  return new Promise<GeneratedPdfResult>((resolve, reject) => {
-    try {
-      doc.html(source, {
-        x: 0,
-        y: 0,
-        width: contentWidthMm,
-        windowWidth: sourceWidth,
-        autoPaging: 'text',
-        margin: [page.marginMm, page.marginMm, page.marginMm, page.marginMm],
-        html2canvas: {
-          backgroundColor: '#ffffff',
-          scale: 2,
-          useCORS: true,
-          logging: false,
-          onclone: (clonedDocument) => {
-            if (!renderRootId) return;
-            const root = clonedDocument.getElementById(renderRootId);
-            if (root) {
-              root.style.opacity = '1';
-              root.style.zIndex = '1';
-            }
-          },
-        },
-      }).then(
-        () => resolve(makePdf(doc, filename)),
-        reject,
-      );
-    } catch (error) {
-      reject(error);
+  const sliceCanvas = document.createElement('canvas');
+  const sliceCtx = sliceCanvas.getContext('2d');
+
+  slices.forEach((slice, index) => {
+    if (index > 0) doc.addPage([page.widthMm, page.heightMm], page.widthMm > page.heightMm ? 'landscape' : 'portrait');
+    const srcY = Math.max(0, Math.floor(slice.startPx * cssToCanvasScale));
+    const srcEnd = Math.min(canvas.height, Math.ceil(slice.endPx * cssToCanvasScale));
+    const srcH = Math.max(1, srcEnd - srcY);
+
+    sliceCanvas.width = canvas.width;
+    sliceCanvas.height = srcH;
+    if (sliceCtx) {
+      sliceCtx.fillStyle = '#ffffff';
+      sliceCtx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+      sliceCtx.drawImage(canvas, 0, srcY, canvas.width, srcH, 0, 0, canvas.width, srcH);
     }
+
+    const sliceDataUrl = sliceCanvas.toDataURL('image/png');
+    const sliceHeightMm = (srcH / canvas.width) * contentWidthMm;
+    doc.addImage(
+      sliceDataUrl,
+      'PNG',
+      page.marginMm,
+      page.marginMm,
+      contentWidthMm,
+      sliceHeightMm,
+      undefined,
+      'FAST',
+    );
   });
+
+  return makePdf(doc, filename);
 }
 
 async function renderComponentPdf(
-  view: React.ReactNode,
+  component: React.ReactElement,
   selector: string,
   filename: string,
   pageSetup: PageSetup,
 ): Promise<GeneratedPdfResult> {
-  const dimensions = getPageDimensions(pageSetup);
-  const rootId = `dgyard-print-pdf-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const rootId = `dgyard-pdf-root-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const setup = { ...pageSetup };
+  const page = getPageDimensions(setup, 0);
+  const contentWidthMm = page.widthMm - page.marginMm * 2;
+  const contentWidthPx = Math.max(180, Math.round(contentWidthMm * MM_TO_CSS_PX));
+  // Keep Tailwind sm: (>= 640px) responsive multi-column print grids intact on A5 / wide-margin sheets.
+  const renderWidthPx = page.thermal ? contentWidthPx : Math.max(720, contentWidthPx);
+  const windowWidthPx = page.thermal ? renderWidthPx : Math.max(1024, renderWidthPx);
+
   const host = document.createElement('div');
   host.id = rootId;
-  host.dataset.pdfRenderRoot = 'true';
   host.style.cssText = [
     'position:fixed',
-    'top:0',
     'left:0',
-    `width:${dimensions.widthMm * MM_TO_CSS_PX}px`,
-    'height:auto',
-    'overflow:visible',
+    'top:0',
+    `width:${renderWidthPx}px`,
+    'background:#ffffff',
+    'color:#0f172a',
     'opacity:0',
-    'z-index:-1',
     'pointer-events:none',
-    'background:#fff',
+    'z-index:-1',
+    'overflow:visible',
   ].join(';');
   document.body.appendChild(host);
 
   const root = createRoot(host);
   try {
-    root.render(view);
+    root.render(component);
     await waitForFrame();
-    if (document.fonts?.ready) await document.fonts.ready;
+    await waitForFrame();
     const sheet = host.querySelector<HTMLElement>(selector);
-    if (!sheet) throw new Error('Could not render the document print layout for PDF sharing.');
-    await waitForImages(sheet);
-    const setup = { ...pageSetup };
-    const page = getPageDimensions(setup, sheet.scrollHeight);
-    const contentWidth = Math.max(1, Math.round((page.widthMm - page.marginMm * 2) * MM_TO_CSS_PX));
-    host.style.width = `${contentWidth}px`;
-    sheet.style.width = '100%';
-    sheet.style.maxWidth = '100%';
+    if (!sheet) throw new Error('Could not render the print layout for PDF sharing.');
+
+    const toolbar = host.querySelector<HTMLElement>('.print\\:hidden');
+    if (toolbar) toolbar.style.display = 'none';
+
+    sheet.style.width = `${renderWidthPx}px`;
+    sheet.style.maxWidth = `${renderWidthPx}px`;
     sheet.style.boxSizing = 'border-box';
     sheet.style.margin = '0';
     sheet.style.boxShadow = 'none';
-    sheet.style.padding =
-      page.widthMm < 120 || (selector === '.dgyard-voucher-sheet' && setup.template === 'COMPACT')
-        ? '6px'
-        : '14px';
+    sheet.style.borderRadius = '0';
+    if (page.thermal) {
+      sheet.style.padding = '4px';
+    } else {
+      sheet.style.border = 'none';
+      sheet.style.padding = '0';
+    }
+
     await waitForFrame();
     const finalPage = getPageDimensions(setup, sheet.scrollHeight);
-    return await createPdf(sheet, filename, finalPage, rootId);
+    return await createPdfFromElement(sheet, filename, finalPage, windowWidthPx, rootId);
   } finally {
     root.unmount();
     host.remove();
@@ -248,9 +407,10 @@ async function renderComponentPdf(
 export async function generateInvoicePrintPdf(
   invoice: PrintableInvoice,
   business?: InvoiceBusinessProfile | null,
+  setupOverride?: Partial<InvoicePageSetup>,
 ): Promise<GeneratedPdfResult> {
   const profile = business || { name: 'Authorized Company' };
-  const setup = getStoredSetup('dgyard_invoice_page_setup_v1', profile);
+  const setup = getStoredSetup('dgyard_invoice_page_setup_v1', profile, setupOverride);
 
   const [{ InvoicePrintView }] = await Promise.all([
     import('@/components/invoice-print-view'),
@@ -258,6 +418,8 @@ export async function generateInvoicePrintPdf(
   const view = createElement(InvoicePrintView, {
     invoice,
     business: profile,
+    initialSetup: setup as Partial<InvoicePageSetup>,
+    disableStorageSync: true,
     onBack: () => undefined,
   });
   return renderComponentPdf(view, '.dgyard-bill-sheet', `Invoice-${invoice.invoiceNumber}`, setup);
@@ -266,12 +428,13 @@ export async function generateInvoicePrintPdf(
 export async function generateVoucherPrintPdf(
   voucher: PrintableVoucherPdfInput,
   business?: InvoiceBusinessProfile | null,
+  setupOverride?: Partial<InvoicePageSetup>,
 ): Promise<GeneratedPdfResult> {
   const [{ VoucherPrintView }] = await Promise.all([
     import('@/components/voucher-print-view'),
   ]);
   const profile = business || { name: 'Authorized Company' };
-  const setup = getStoredSetup('dgyard_voucher_page_setup_v1', profile);
+  const setup = getStoredSetup('dgyard_voucher_page_setup_v1', profile, setupOverride);
   const printableVoucher: PrintableVoucherData = {
     ...voucher,
     docCategory:
@@ -283,6 +446,8 @@ export async function generateVoucherPrintPdf(
   const view = createElement(VoucherPrintView, {
     voucher: printableVoucher,
     business: profile,
+    initialSetup: setup as Partial<InvoicePageSetup>,
+    disableStorageSync: true,
     onClose: () => undefined,
   });
   return renderComponentPdf(
@@ -318,14 +483,15 @@ export async function generateLedgerPrintPdf(
 
   const effectiveSetup = setup || savedSetup;
   const dimensions = getPageDimensions(effectiveSetup);
+  const frameWidthPx = Math.max(720, Math.round((dimensions.widthMm - dimensions.marginMm * 2) * MM_TO_CSS_PX));
   const frame = document.createElement('iframe');
   frame.title = 'Ledger PDF render';
   frame.style.cssText = [
     'position:fixed',
     'left:0',
     'top:0',
-    `width:${dimensions.widthMm * MM_TO_CSS_PX}px`,
-    'height:1000px',
+    `width:${frameWidthPx}px`,
+    'height:1200px',
     'border:0',
     'opacity:0',
     'pointer-events:none',
@@ -343,8 +509,10 @@ export async function generateLedgerPrintPdf(
     const sheet = frame.contentDocument?.querySelector<HTMLElement>('.sheet');
     if (!sheet) throw new Error('Could not render the ledger print layout for PDF sharing.');
 
+    sheet.style.margin = '0';
+    sheet.style.boxShadow = 'none';
     const page = getPageDimensions(effectiveSetup, sheet.scrollHeight);
-    return await createPdf(sheet, `Ledger-${ledger.accountName}`, page);
+    return await createPdfFromElement(sheet, `Ledger-${ledger.accountName}`, page, frameWidthPx);
   } finally {
     frame.remove();
   }
