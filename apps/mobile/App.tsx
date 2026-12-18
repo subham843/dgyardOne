@@ -125,6 +125,80 @@ const MODULE_TITLES: Record<MobileModuleKey, string> = {
 
 const CORE_DOCK_TABS: MobileModuleKey[] = ['home', 'sales', 'products', 'orders', 'apps'];
 
+function canOpenMobileModule(
+  mod: MobileModuleKey,
+  activeUser: MobileSessionUser | null,
+): boolean {
+  if (!activeUser) return true;
+  const perms = activeUser.permissions;
+  switch (mod) {
+    case 'home':
+    case 'apps':
+    case 'notifications':
+    case 'settings':
+      return true;
+    case 'sales':
+    case 'quotations':
+    case 'challans':
+      return hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]);
+    case 'products':
+      return hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]);
+    case 'orders':
+      return hasAnyPermission(perms, [
+        PERMISSIONS.ORDERS_BOOK,
+        PERMISSIONS.ORDERS_VIEW_OWN,
+        PERMISSIONS.ORDERS_VIEW_ALL,
+      ]);
+    case 'purchases':
+      return hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]);
+    case 'inventory':
+      return perms.includes(PERMISSIONS.INVENTORY_VIEW);
+    case 'dealers':
+      return hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]);
+    case 'suppliers':
+      return perms.includes(PERMISSIONS.SUPPLIERS_VIEW);
+    case 'collections':
+      return hasAnyPermission(perms, [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.COLLECTIONS_CREATE]);
+    case 'khata':
+      return hasAnyPermission(perms, [
+        PERMISSIONS.COLLECTIONS_VIEW,
+        PERMISSIONS.DEALERS_VIEW,
+        PERMISSIONS.ACCOUNTING_VIEW,
+      ]);
+    case 'deliveries':
+      return perms.includes(PERMISSIONS.DELIVERY_VIEW);
+    case 'visits':
+      return hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]);
+    case 'attendance':
+      return activeUser.roleCode !== 'OWNER';
+    case 'payroll':
+      return hasAnyPermission(perms, [
+        PERMISSIONS.STAFF_VIEW,
+        PERMISSIONS.STAFF_MANAGE,
+        PERMISSIONS.ACCOUNTING_VIEW,
+        PERMISSIONS.ATTENDANCE_SELF,
+      ]);
+    case 'expenses':
+      return hasAnyPermission(perms, [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.ATTENDANCE_SELF]);
+    case 'accounts':
+    case 'daybook':
+      return perms.includes(PERMISSIONS.ACCOUNTING_VIEW);
+    case 'reports':
+      return hasAnyPermission(perms, [
+        PERMISSIONS.REPORTS_SALES,
+        PERMISSIONS.REPORTS_INVENTORY,
+        PERMISSIONS.REPORTS_FINANCIAL,
+        PERMISSIONS.REPORTS_STAFF,
+      ]);
+    case 'staff':
+      return hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE]);
+    case 'tracking':
+      return perms.includes(PERMISSIONS.LOCATION_VIEW_TEAM);
+    default:
+      return false;
+  }
+}
+
 function getAndroidTopInset(): number {
   if (Platform.OS !== 'android') return 0;
   return Math.max(StatusBar.currentHeight ?? 32, 28);
@@ -270,15 +344,19 @@ export default function App() {
     [user, online, isOfflineToken],
   );
 
-  const navigateTo = useCallback((next: MobileModuleKey) => {
-    setActiveModule((curr) => {
-      if (curr === next) return curr;
-      const filtered = historyRef.current.filter((m) => m !== next);
-      filtered.push(curr);
-      historyRef.current = filtered.slice(-15);
-      return next;
-    });
-  }, []);
+  const navigateTo = useCallback(
+    (next: MobileModuleKey) => {
+      const target = canOpenMobileModule(next, user) ? next : 'notifications';
+      setActiveModule((curr) => {
+        if (curr === target) return curr;
+        const filtered = historyRef.current.filter((m) => m !== target);
+        filtered.push(curr);
+        historyRef.current = filtered.slice(-15);
+        return target;
+      });
+    },
+    [user],
+  );
 
   const handleBackNavigation = useCallback((): boolean => {
     if (!user) return false;

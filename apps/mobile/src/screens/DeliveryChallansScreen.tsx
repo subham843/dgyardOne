@@ -248,7 +248,7 @@ export function DeliveryChallansScreen({
                   </View>
                 </View>
 
-                {canCreate && online && ch.status !== 'CANCELLED' && (
+                {online && ch.status !== 'CANCELLED' && (
                   <View style={[styles.rowBetween, { marginTop: 10, gap: 8 }]}>
                     <TouchableOpacity
                       onPress={() =>
@@ -308,7 +308,7 @@ export function DeliveryChallansScreen({
                     >
                       <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369A1' }}>Email PDF</Text>
                     </TouchableOpacity>
-                    {ch.status === 'OPEN' && (
+                    {canCreate && ch.status === 'OPEN' && (
                       <TouchableOpacity
                         onPress={() => void handleStatus(ch.id, 'DISPATCHED')}
                         disabled={busyId === ch.id}
@@ -317,7 +317,7 @@ export function DeliveryChallansScreen({
                         <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.sky }}>Mark Dispatched</Text>
                       </TouchableOpacity>
                     )}
-                    {ch.status === 'DISPATCHED' && (
+                    {canCreate && ch.status === 'DISPATCHED' && (
                       <TouchableOpacity
                         onPress={() => void handleStatus(ch.id, 'DELIVERED')}
                         disabled={busyId === ch.id}
@@ -326,19 +326,21 @@ export function DeliveryChallansScreen({
                         <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.emerald }}>Mark Delivered</Text>
                       </TouchableOpacity>
                     )}
-                    <TouchableOpacity
-                      onPress={() => void handleConvert(ch)}
-                      disabled={busyId === ch.id}
-                      style={[commonStyles.primaryBtn, { flex: 1, paddingVertical: 8 }]}
-                    >
-                      {busyId === ch.id ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
-                        <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
-                          Convert to Invoice
-                        </Text>
-                      )}
-                    </TouchableOpacity>
+                    {canCreate && (
+                      <TouchableOpacity
+                        onPress={() => void handleConvert(ch)}
+                        disabled={busyId === ch.id}
+                        style={[commonStyles.primaryBtn, { flex: 1, paddingVertical: 8 }]}
+                      >
+                        {busyId === ch.id ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                            Convert to Invoice
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    )}
                   </View>
                 )}
               </View>

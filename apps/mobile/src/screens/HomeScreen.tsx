@@ -435,7 +435,16 @@ export function HomeScreen({
         </View>
       )}
 
-      {summary?.trend && summary.trend.length > 0 && (
+      {summary?.trend &&
+        summary.trend.length > 0 &&
+        hasAnyPermission(perms, [
+          PERMISSIONS.SALES_VIEW,
+          PERMISSIONS.SALES_CREATE,
+          PERMISSIONS.COLLECTIONS_VIEW,
+          PERMISSIONS.ACCOUNTING_VIEW,
+          PERMISSIONS.REPORTS_SALES,
+          PERMISSIONS.REPORTS_FINANCIAL,
+        ]) && (
         <View style={commonStyles.card}>
           <View style={styles.trendHead}>
             <Text style={styles.trendTitle}>7-Day Sales vs Collections</Text>

@@ -164,9 +164,7 @@ export function AppsLauncherScreen({
       badge: 'ATN',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
-      visible:
-        user.roleCode !== 'OWNER' ||
-        hasAnyPermission(perms, [PERMISSIONS.ATTENDANCE_SELF, PERMISSIONS.ATTENDANCE_VIEW_ALL]),
+      visible: user.roleCode !== 'OWNER',
     },
     {
       key: 'payroll',
@@ -188,7 +186,7 @@ export function AppsLauncherScreen({
     },
     {
       key: 'expenses',
-      title: 'Expenses & Claims',
+      title: perms.includes(PERMISSIONS.EXPENSES_VIEW) ? 'Expenses & Claims' : 'Travel Claims',
       subtitle: perms.includes(PERMISSIONS.EXPENSES_VIEW)
         ? 'Staff & Business Expenses'
         : 'Submit & Track Travel Claims',

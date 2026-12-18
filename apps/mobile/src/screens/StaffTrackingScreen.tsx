@@ -121,11 +121,11 @@ export function StaffTrackingScreen({
 
   const allowedTabKeys: Array<'staff' | 'tracking' | 'holidays'> = [
     ...(canViewStaff ? (['staff'] as const) : []),
-    ...(canViewTeamGps || canShareSelfGps ? (['tracking'] as const) : []),
+    ...(canViewTeamGps ? (['tracking'] as const) : []),
     ...(canViewHolidays ? (['holidays'] as const) : []),
   ];
   const resolvedDefaultTab =
-    allowedTabKeys.includes(initialTab) ? initialTab : (allowedTabKeys[0] ?? 'tracking');
+    allowedTabKeys.includes(initialTab) ? initialTab : (allowedTabKeys[0] ?? 'staff');
 
   const [tab, setTab] = useState<'staff' | 'tracking' | 'holidays'>(resolvedDefaultTab);
   const [staff, setStaff] = useState<StaffRow[]>([]);
@@ -134,8 +134,8 @@ export function StaffTrackingScreen({
 
   const allowedTabs: Array<{ key: 'staff' | 'tracking' | 'holidays'; label: string }> = [
     ...(canViewStaff ? [{ key: 'staff' as const, label: `Staff (${staff.length})` }] : []),
-    ...(canViewTeamGps || canShareSelfGps
-      ? [{ key: 'tracking' as const, label: canViewTeamGps ? `GPS Track (${teamLocations.length})` : 'My GPS' }]
+    ...(canViewTeamGps
+      ? [{ key: 'tracking' as const, label: `GPS Track (${teamLocations.length})` }]
       : []),
     ...(canViewHolidays ? [{ key: 'holidays' as const, label: `Holidays (${holidays.length})` }] : []),
   ];
@@ -333,6 +333,17 @@ export function StaffTrackingScreen({
     }
   }
 
+  if (allowedTabKeys.length === 0) {
+    return (
+      <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
+        <EmptyNotice
+          title="Restricted Access"
+          subtitle="Staff directory and live GPS map are visible only to the Company Owner."
+        />
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
       {allowedTabs.length > 1 && (
@@ -425,7 +436,18 @@ export function StaffTrackingScreen({
             const outPhoto = attRec?.photos?.find((p) => p.photoType === 'CHECK_OUT' && p.photoDataUrl);
             const mapLat = t.latestLocation?.latitude ?? attRec?.checkInLat ?? null;
             const mapLng = t.latestLocation?.longitude ?? attRec?.checkInLng ?? null;
-            return (
+            if (allowedTabKeys.length === 0) {
+    return (
+      <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
+        <EmptyNotice
+          title="Restricted Access"
+          subtitle="Staff directory and live GPS map are visible only to the Company Owner."
+        />
+      </ScrollView>
+    );
+  }
+
+  return (
               <View key={t.memberId} style={commonStyles.card}>
                 <View style={styles.rowBetween}>
                   {inPhoto?.photoDataUrl ? (
@@ -553,7 +575,18 @@ export function StaffTrackingScreen({
             <View style={styles.chipWrap}>
               {WEEK_DAYS.map((day) => {
                 const active = weekOffDays.includes(day);
-                return (
+                if (allowedTabKeys.length === 0) {
+    return (
+      <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
+        <EmptyNotice
+          title="Restricted Access"
+          subtitle="Staff directory and live GPS map are visible only to the Company Owner."
+        />
+      </ScrollView>
+    );
+  }
+
+  return (
                   <TouchableOpacity
                     key={day}
                     onPress={() =>
