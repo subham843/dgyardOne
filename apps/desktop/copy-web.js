@@ -10,5 +10,11 @@ if (!fs.existsSync(srcDir)) {
 }
 
 fs.rmSync(destDir, { recursive: true, force: true });
-fs.cpSync(srcDir, destDir, { recursive: true });
+fs.cpSync(srcDir, destDir, {
+  recursive: true,
+  filter: (src) => {
+    const rel = path.relative(srcDir, src).replace(/\\/g, '/');
+    return !rel.startsWith('mobile-ota') && rel !== '_headers';
+  },
+});
 console.log('Copied static ERP web bundle into apps/desktop/web-dist');

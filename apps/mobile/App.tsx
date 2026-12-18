@@ -253,7 +253,7 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [updatePrompt, setUpdatePrompt] = useState<MobileUpdateCheckResult | null>(null);
-  const updateCheckedRef = useRef(false);
+  const updateCheckedAtRef = useRef<number>(0);
   const pushRegistrationDoneRef = useRef(false);
   const activeSessionScopeRef = useRef<string | null>(null);
   const [lottieSuccess, setLottieSuccess] = useState<{ title: string; subtitle?: string } | null>(
@@ -639,8 +639,8 @@ export default function App() {
       await refreshUnreadNotifications(user);
     })();
 
-    if (!updateCheckedRef.current) {
-      updateCheckedRef.current = true;
+    if (Date.now() - updateCheckedAtRef.current > 30 * 60 * 1000) {
+      updateCheckedAtRef.current = Date.now();
       void checkMobileUpdates().then((res) => {
         if (res.otaReady || res.apkUpdate) {
           setUpdatePrompt(res);
@@ -666,6 +666,14 @@ export default function App() {
             const fresh = await ensureMobileSessionFresh();
             if (!fresh) return;
             await registerDevicePushToken();
+            if (Date.now() - updateCheckedAtRef.current > 30 * 60 * 1000) {
+              updateCheckedAtRef.current = Date.now();
+              void checkMobileUpdates().then((res) => {
+                if (res.otaReady || res.apkUpdate) {
+                  setUpdatePrompt(res);
+                }
+              });
+            }
           }
           await refreshUnreadNotifications(user);
           await refreshAttendanceGate(user, false);
@@ -1165,7 +1173,7 @@ export default function App() {
               {updatePrompt?.otaReady
                 ? `Installed v${getCurrentMobileVersion()}. Tap below to reload and apply instant improvements.`
                 : updatePrompt?.apkUpdate?.releaseNotes ||
-                  `You are running v${updatePrompt?.currentVersion ?? '0.1.0'}. Download the latest CosmoTrack ERP APK build.`}
+                  `You are running v${updatePrompt?.currentVersion ?? '0.1.0'}. Download the latest D.G.Yard One APK build.`}
             </Text>
             <View style={styles.updateBtns}>
               {!updatePrompt?.apkUpdate?.forceUpdate && (
@@ -1204,7 +1212,7 @@ export default function App() {
 
       {exitToast && (
         <View style={styles.toastWrap}>
-          <Text style={styles.toastTxt}>Press Back again to exit CosmoTrack ERP</Text>
+          <Text style={styles.toastTxt}>Press Back again to exit D.G.Yard One</Text>
         </View>
       )}
 

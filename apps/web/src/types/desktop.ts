@@ -176,6 +176,17 @@ export interface DgyardDesktopBridge {
     close: () => Promise<{ ok: boolean }>;
     onMaximizedChanged: (cb: (maximized: boolean) => void) => () => void;
   };
+  ota?: {
+    getStatus: () => Promise<{
+      source: string;
+      activeVersion: string | null;
+      pendingVersion: string | null;
+      updateReady: boolean;
+    }>;
+    checkNow: () => Promise<{ updated: boolean; version?: string; error?: string }>;
+    applyAndReload: () => Promise<{ applied: boolean; version?: string }>;
+    onUpdateReady: (cb: (status: { updateReady: boolean; pendingVersion?: string | null }) => void) => () => void;
+  };
 }
 
 export interface DesktopDscCertificate {

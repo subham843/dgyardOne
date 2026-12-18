@@ -4,6 +4,7 @@ node_modules/
 .pnp.js
 
 # Builds
+apps/web/public/mobile-ota/
 dist/
 build/
 out/

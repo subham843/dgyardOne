@@ -57,4 +57,14 @@ contextBridge.exposeInMainWorld('dgyardDesktop', {
       return () => ipcRenderer.removeListener('dgyard:window:maximizedChanged', handler);
     },
   },
+  ota: {
+    getStatus: () => ipcRenderer.invoke('dgyard:ota:getStatus'),
+    checkNow: () => ipcRenderer.invoke('dgyard:ota:checkNow'),
+    applyAndReload: () => ipcRenderer.invoke('dgyard:ota:applyAndReload'),
+    onUpdateReady: (callback) => {
+      const handler = (_event, status) => callback(status);
+      ipcRenderer.on('dgyard:desktop:otaReady', handler);
+      return () => ipcRenderer.removeListener('dgyard:desktop:otaReady', handler);
+    },
+  },
 });

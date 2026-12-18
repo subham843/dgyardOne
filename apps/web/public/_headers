@@ -1,0 +1,9 @@
+/mobile-ota/*/manifest.json
+  Content-Type: application/json; charset=utf-8
+  Expo-Protocol-Version: 1
+  Expo-SFV-Version: 0
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/desktop-ota.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: no-cache, no-store, must-revalidate

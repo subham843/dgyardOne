@@ -8,6 +8,7 @@ const { DesktopLicenseStore } = require('./license-store');
 const { DesktopDataConfig } = require('./desktop-config');
 const { encryptCosmoBackup, decryptCosmoBackup } = require('./backup-crypto');
 const { listWindowsDscCertificates, signPdfBuffer } = require('./dsc-signer');
+const { DesktopWebOtaUpdater } = require('./desktop-web-updater');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -26,15 +27,16 @@ const MIME_TYPES = {
 let server = null;
 let mainWindow = null;
 
-function resolveWebRoot() {
+function resolveBundledWebRoot() {
   const bundled = path.join(__dirname, 'web-dist');
   if (fs.existsSync(bundled)) return bundled;
   return path.resolve(__dirname, '..', 'web', 'out');
 }
 
-function startStaticServer(rootDir) {
+function startStaticServer(getRootDir) {
   return new Promise((resolve, reject) => {
     const httpServer = http.createServer((req, res) => {
+      const rootDir = typeof getRootDir === 'function' ? getRootDir() : getRootDir;
       const reqUrl = (req.url || '/').split('?')[0];
       const decoded = decodeURIComponent(reqUrl);
       const safePath = path.normalize(decoded).replace(/^(\.\.[/\\])+/, '');
@@ -486,8 +488,29 @@ if (!gotLock) {
       return { ok: true };
     });
 
-    const webRoot = resolveWebRoot();
-    const started = await startStaticServer(webRoot);
+    const bundledWebRoot = resolveBundledWebRoot();
+    const otaUpdater = new DesktopWebOtaUpdater({
+      bundledDir: bundledWebRoot,
+      userDataDir: app.getPath('userData'),
+    });
+
+    ipcMain.handle('dgyard:ota:getStatus', () => otaUpdater.getStatus());
+    ipcMain.handle('dgyard:ota:checkNow', async () => {
+      const res = await otaUpdater.checkAndSync();
+      if (res.updated && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('dgyard:desktop:otaReady', otaUpdater.getStatus());
+      }
+      return { ...res, status: otaUpdater.getStatus() };
+    });
+    ipcMain.handle('dgyard:ota:applyAndReload', () => {
+      const applied = otaUpdater.applyPendingUpdate();
+      if (applied.applied && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.reloadIgnoringCache();
+      }
+      return { ...applied, status: otaUpdater.getStatus() };
+    });
+
+    const started = await startStaticServer(() => otaUpdater.getActiveWebRoot());
     server = started.server;
 
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
@@ -549,6 +572,20 @@ if (!gotLock) {
     });
 
     await mainWindow.loadURL(`http://127.0.0.1:${started.port}/`);
+
+    const runBackgroundOtaCheck = () => {
+      void otaUpdater.checkAndSync().then((res) => {
+        if (res.updated && mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('dgyard:desktop:otaReady', otaUpdater.getStatus());
+        }
+      });
+    };
+    const otaStartupTimer = setTimeout(runBackgroundOtaCheck, 4500);
+    const otaInterval = setInterval(runBackgroundOtaCheck, 30 * 60 * 1000);
+    mainWindow.once('closed', () => {
+      clearTimeout(otaStartupTimer);
+      clearInterval(otaInterval);
+    });
   });
 
   app.on('window-all-closed', () => {

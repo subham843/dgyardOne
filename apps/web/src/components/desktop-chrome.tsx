@@ -186,9 +186,10 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
     children,
   } = props;
 
-  const [appVersion, setAppVersion] = useState('0.3.7');
+  const [appVersion, setAppVersion] = useState('0.3.9');
   const [vaultLabel, setVaultLabel] = useState('Local Vault Ready');
   const [clockText, setClockText] = useState('');
+  const [otaReadyVersion, setOtaReadyVersion] = useState<string | null>(null);
 
   useEffect(() => {
     const wc = window.dgyardDesktop?.windowControls;
@@ -199,6 +200,23 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
           if (m?.appVersion) setAppVersion(m.appVersion);
         })
         .catch(() => {});
+    }
+    const ota = window.dgyardDesktop?.ota;
+    let unsubOta = () => {};
+    if (ota) {
+      void ota
+        .getStatus()
+        .then((st) => {
+          if (st?.updateReady && st.pendingVersion) {
+            setOtaReadyVersion(st.pendingVersion);
+          }
+        })
+        .catch(() => {});
+      unsubOta = ota.onUpdateReady((st) => {
+        if (st?.updateReady && st.pendingVersion) {
+          setOtaReadyVersion(st.pendingVersion);
+        }
+      });
     }
     const dc = window.dgyardDesktop?.dataCenter;
     if (dc) {
@@ -224,7 +242,10 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
     };
     updateClock();
     const timer = window.setInterval(updateClock, 30_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      unsubOta();
+    };
   }, [user.business.id]);
 
   const canCreateSales = userPermissions.includes(PERMISSIONS.SALES_CREATE);
@@ -335,6 +356,17 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
 
         {/* Right: Quick Toolbar + Connection + Bell + Native Window Controls */}
         <div className="desktop-no-drag flex items-center gap-1.5">
+          {otaReadyVersion && (
+            <button
+              type="button"
+              onClick={() => void window.dgyardDesktop?.ota?.applyAndReload()}
+              title={`Instant UI update (${otaReadyVersion}) downloaded — click to apply now`}
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white shadow-sm hover:bg-emerald-700 animate-pulse"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Update Ready • Reload</span>
+            </button>
+          )}
           <div className="hidden xl:flex items-center gap-1 pr-1">
             {canCreateSales && (
               <Link
