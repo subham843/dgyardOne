@@ -229,6 +229,44 @@ function computePageSlicesCss(
   return slices;
 }
 
+async function collectDocumentCssText(doc: Document): Promise<string> {
+  const chunks: string[] = [];
+  for (const sheet of Array.from(doc.styleSheets)) {
+    try {
+      const rules = sheet.cssRules;
+      if (rules) {
+        for (const rule of Array.from(rules)) {
+          chunks.push(rule.cssText);
+        }
+        continue;
+      }
+    } catch {
+      // Cross-origin or protected sheet; try same-origin fetch below if href is set
+    }
+    if (sheet.href) {
+      try {
+        const res = await fetch(sheet.href);
+        if (res.ok) {
+          chunks.push(await res.text());
+        }
+      } catch {
+        // Ignore unreadable external stylesheets
+      }
+    }
+  }
+  return chunks.join('\n');
+}
+
+function captureLiveImageSizes(source: HTMLElement): Array<{ width: number; height: number }> {
+  return Array.from(source.querySelectorAll('img')).map((img) => {
+    const rect = img.getBoundingClientRect();
+    return {
+      width: Math.round(rect.width * 100) / 100,
+      height: Math.round(rect.height * 100) / 100,
+    };
+  });
+}
+
 async function createPdfFromElement(
   source: HTMLElement,
   filename: string,
@@ -245,6 +283,10 @@ async function createPdfFromElement(
   const sourceHeightCss = Math.max(1, source.scrollHeight || sourceRect.height);
   const avoidRanges = collectAvoidBreakRanges(source);
   const contentWidthMm = Math.max(20, page.widthMm - page.marginMm * 2);
+  const [inlinedCss, liveImageSizes] = await Promise.all([
+    collectDocumentCssText(source.ownerDocument),
+    Promise.resolve(captureLiveImageSizes(source)),
+  ]);
 
   const canvas = await html2canvas(source, {
     backgroundColor: '#ffffff',
@@ -252,22 +294,76 @@ async function createPdfFromElement(
     useCORS: true,
     allowTaint: true,
     logging: false,
+    width: Math.ceil(sourceWidthCss),
+    height: Math.ceil(sourceHeightCss) + 2,
     windowWidth: Math.max(windowWidthPx, Math.ceil(sourceWidthCss)),
+    x: 0,
+    y: 0,
     scrollX: 0,
     scrollY: 0,
-    onclone: (clonedDoc) => {
+    onclone: (clonedDoc, clonedElement) => {
+      clonedDoc.documentElement.classList.remove('dgyard-desktop-mode');
+      clonedDoc.documentElement.style.height = 'auto';
+      clonedDoc.documentElement.style.overflow = 'visible';
+      clonedDoc.documentElement.style.background = '#ffffff';
+      if (clonedDoc.body) {
+        clonedDoc.body.style.height = 'auto';
+        clonedDoc.body.style.overflow = 'visible';
+        clonedDoc.body.style.margin = '0';
+        clonedDoc.body.style.padding = '0';
+        clonedDoc.body.style.opacity = '1';
+        clonedDoc.body.style.background = '#ffffff';
+        clonedDoc.body.style.backgroundImage = 'none';
+        clonedDoc.body.style.fontFamily = "'Segoe UI', Arial, Helvetica, sans-serif";
+      }
+
+      if (inlinedCss.trim()) {
+        Array.from(clonedDoc.querySelectorAll('link[rel="stylesheet"]')).forEach((linkEl) =>
+          linkEl.remove(),
+        );
+        const styleEl = clonedDoc.createElement('style');
+        styleEl.id = 'dgyard-pdf-inlined-css';
+        styleEl.textContent = `${inlinedCss}
+          .dgyard-bill-sheet, .dgyard-voucher-sheet, .dgyard-bill-sheet *:not(.font-mono), .dgyard-voucher-sheet *:not(.font-mono) {
+            font-family: 'Segoe UI', Arial, Helvetica, sans-serif !important;
+            font-variant-numeric: normal !important;
+            letter-spacing: 0 !important;
+            word-spacing: normal !important;
+          }`;
+        clonedDoc.head?.appendChild(styleEl);
+      }
+
       if (renderRootId) {
+        if (clonedDoc.body) {
+          Array.from(clonedDoc.body.children).forEach((child) => {
+            if (child.id !== renderRootId) {
+              (child as HTMLElement).style.display = 'none';
+            }
+          });
+        }
         const root = clonedDoc.getElementById(renderRootId);
         if (root) {
+          root.style.position = 'static';
+          root.style.left = '0';
+          root.style.top = '0';
           root.style.opacity = '1';
           root.style.visibility = 'visible';
           root.style.zIndex = '1';
+          root.style.margin = '0';
         }
       }
-      const clonedBody = clonedDoc.body;
-      if (clonedBody) {
-        clonedBody.style.opacity = '1';
-      }
+
+      const clonedImgs = Array.from(clonedElement.querySelectorAll('img'));
+      clonedImgs.forEach((img, idx) => {
+        const dims = liveImageSizes[idx];
+        if (dims && dims.width > 0 && dims.height > 0) {
+          img.style.width = `${dims.width}px`;
+          img.style.height = `${dims.height}px`;
+          img.style.maxWidth = `${dims.width}px`;
+          img.style.maxHeight = `${dims.height}px`;
+          img.style.objectFit = 'contain';
+        }
+      });
     },
   });
 
@@ -351,8 +447,8 @@ async function renderComponentPdf(
   const page = getPageDimensions(setup, 0);
   const contentWidthMm = page.widthMm - page.marginMm * 2;
   const contentWidthPx = Math.max(180, Math.round(contentWidthMm * MM_TO_CSS_PX));
-  // Keep Tailwind sm: (>= 640px) responsive multi-column print grids intact on A5 / wide-margin sheets.
-  const renderWidthPx = page.thermal ? contentWidthPx : Math.max(720, contentWidthPx);
+  // Keep Tailwind sm: (>= 640px) responsive multi-column print grids intact with comfortable column spacing.
+  const renderWidthPx = page.thermal ? contentWidthPx : Math.max(760, contentWidthPx);
   const windowWidthPx = page.thermal ? renderWidthPx : Math.max(1024, renderWidthPx);
 
   const host = document.createElement('div');
@@ -385,6 +481,7 @@ async function renderComponentPdf(
     sheet.style.width = `${renderWidthPx}px`;
     sheet.style.maxWidth = `${renderWidthPx}px`;
     sheet.style.boxSizing = 'border-box';
+    sheet.style.overflow = 'visible';
     sheet.style.margin = '0';
     sheet.style.boxShadow = 'none';
     sheet.style.borderRadius = '0';
@@ -392,7 +489,7 @@ async function renderComponentPdf(
       sheet.style.padding = '4px';
     } else {
       sheet.style.border = 'none';
-      sheet.style.padding = '0';
+      sheet.style.padding = '0 0 2px 0';
     }
 
     await waitForFrame();
