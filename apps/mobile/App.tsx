@@ -33,9 +33,16 @@ import {
 import {
   OFFLINE_MOBILE_TOKEN,
   clearStoredSession,
+  ensureMobileSessionFresh,
   getStoredSession,
   mobileApiFetch,
+  subscribeToSessionExpired,
+  subscribeToSessionUserUpdated,
 } from './src/lib/api';
+import {
+  cancelLocalAttendanceReminders,
+  syncLocalAttendanceReminders,
+} from './src/lib/attendance-reminders';
 import {
   applyOtaReload,
   checkMobileUpdates,
@@ -252,6 +259,7 @@ export default function App() {
   const [lottieSuccess, setLottieSuccess] = useState<{ title: string; subtitle?: string } | null>(
     null,
   );
+  const bootDoneRef = useRef(false);
   const syncInFlight = useRef(false);
 
   useEffect(() => {
@@ -389,7 +397,12 @@ export default function App() {
   }, [handleBackNavigation]);
 
   const refreshAttendanceGate = useCallback(
-    async (targetUser: MobileSessionUser | null, openCheckInLandFirst = false) => {
+    async (
+      targetUser: MobileSessionUser | null,
+      openCheckInLandFirst = false,
+      offlineOverride?: boolean,
+      onlineOverride?: boolean,
+    ) => {
       if (!isStaffAttendanceEligible(targetUser)) {
         setAttendancePhase({
           isStaff: false,
@@ -399,8 +412,16 @@ export default function App() {
           promptType: 'NONE',
         });
         setAttModalMode(null);
+        void cancelLocalAttendanceReminders(targetUser?.memberId);
         return;
       }
+
+      const sessionSnapshot = await getStoredSession();
+      const effectiveOffline =
+        offlineOverride !== undefined
+          ? offlineOverride
+          : sessionSnapshot.accessToken === OFFLINE_MOBILE_TOKEN;
+      const effectiveOnline = onlineOverride !== undefined ? onlineOverride : online;
 
       const [localMark, cachedBiz] = await Promise.all([
         getLocalAttendanceMark(targetUser!.memberId),
@@ -410,7 +431,7 @@ export default function App() {
       let end = cachedBiz?.workingHoursEnd || '20:00';
       let todayRecord: { checkInAt?: string | null; checkOutAt?: string | null } | null = null;
 
-      if (online && !isOfflineToken) {
+      if (effectiveOnline && !effectiveOffline && sessionSnapshot.accessToken) {
         try {
           const [attRes, prefRes] = await Promise.allSettled([
             mobileApiFetch<{
@@ -446,6 +467,13 @@ export default function App() {
       });
       setAttendancePhase(phase);
 
+      void syncLocalAttendanceReminders({
+        user: targetUser,
+        attendancePhase: phase,
+        shiftStart: start,
+        shiftEnd: end,
+      });
+
       if (phase.promptType === 'CHECK_IN' && !checkInDismissedRef.current) {
         if (openCheckInLandFirst) {
           setActiveModule('attendance');
@@ -456,7 +484,7 @@ export default function App() {
         setAttModalMode('CHECK_OUT');
       }
     },
-    [online, isOfflineToken],
+    [online],
   );
 
   const refreshSyncMeta = useCallback(async () => {
@@ -486,19 +514,76 @@ export default function App() {
     [user, isOfflineToken, refreshSyncMeta],
   );
 
+  const resetLocalSessionState = useCallback(() => {
+    void cancelLocalAttendanceReminders();
+    historyRef.current = [];
+    activeSessionScopeRef.current = null;
+    pushRegistrationDoneRef.current = false;
+    checkInDismissedRef.current = false;
+    checkOutShownRef.current = false;
+    syncInFlight.current = false;
+    setUnreadCount(0);
+    setAttModalMode(null);
+    setAttendancePhase({
+      isStaff: false,
+      checkedIn: false,
+      checkedOut: false,
+      workingHoursEnded: false,
+      promptType: 'NONE',
+    });
+    setUser(null);
+    setIsOfflineToken(false);
+    setActiveModule('home');
+  }, []);
+
   useEffect(() => {
+    const unsubExp = subscribeToSessionExpired(() => {
+      resetLocalSessionState();
+    });
+    const unsubUser = subscribeToSessionUserUpdated((updatedUser) => {
+      setUser(updatedUser);
+    });
+    return () => {
+      unsubExp();
+      unsubUser();
+    };
+  }, [resetLocalSessionState]);
+
+  useEffect(() => {
+    if (bootDoneRef.current) return;
+    bootDoneRef.current = true;
     void (async () => {
+      let restoredUser: MobileSessionUser | null = null;
+      let offline = false;
+      let netUp = true;
       try {
-        const session = await getStoredSession();
+        const [session, net] = await Promise.all([getStoredSession(), NetInfo.fetch()]);
+        netUp = Boolean(net.isConnected && net.isInternetReachable !== false);
+        setOnline(netUp);
+
         if (session.accessToken && session.user) {
+          offline = session.accessToken === OFFLINE_MOBILE_TOKEN;
           await ensureMobileTenantScope(`${session.user.business.id}:${session.user.memberId}`);
+          setIsOfflineToken(offline);
+          restoredUser = session.user;
           setUser(session.user);
-          setIsOfflineToken(session.accessToken === OFFLINE_MOBILE_TOKEN);
-          await refreshAttendanceGate(session.user, true);
         }
         await refreshSyncMeta();
       } finally {
         setBooting(false);
+      }
+
+      if (restoredUser) {
+        let activeUser = restoredUser;
+        if (!offline && netUp) {
+          const fresh = await ensureMobileSessionFresh();
+          const post = await getStoredSession();
+          if (!post.accessToken || !post.user) {
+            return;
+          }
+          activeUser = fresh ?? post.user;
+        }
+        await refreshAttendanceGate(activeUser, true, offline, netUp);
       }
     })();
   }, [refreshSyncMeta, refreshAttendanceGate]);
@@ -576,11 +661,15 @@ export default function App() {
     }, 15_000);
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        void refreshUnreadNotifications(user);
-        void refreshAttendanceGate(user, false);
-        if (online && !isOfflineToken) {
-          void registerDevicePushToken();
-        }
+        void (async () => {
+          if (online && !isOfflineToken) {
+            const fresh = await ensureMobileSessionFresh();
+            if (!fresh) return;
+            await registerDevicePushToken();
+          }
+          await refreshUnreadNotifications(user);
+          await refreshAttendanceGate(user, false);
+        })();
       }
     });
     return () => {
@@ -695,23 +784,7 @@ export default function App() {
     }
     await clearStoredSession();
     await clearTenantOfflineData();
-    historyRef.current = [];
-    activeSessionScopeRef.current = null;
-    pushRegistrationDoneRef.current = false;
-    checkInDismissedRef.current = false;
-    checkOutShownRef.current = false;
-    setUnreadCount(0);
-    setAttModalMode(null);
-    setAttendancePhase({
-      isStaff: false,
-      checkedIn: false,
-      checkedOut: false,
-      workingHoursEnded: false,
-      promptType: 'NONE',
-    });
-    setUser(null);
-    setIsOfflineToken(false);
-    setActiveModule('home');
+    resetLocalSessionState();
   }
 
   if (booting) {
@@ -724,10 +797,10 @@ export default function App() {
           />
           <LottieLoader size={48} />
           <Text style={{ marginTop: 10, fontSize: 16, fontWeight: '800', color: COLORS.text }}>
-            CosmoTrack ERP
+            D.G.Yard One
           </Text>
           <Text style={{ marginTop: 2, fontSize: 11, fontWeight: '700', color: COLORS.primary }}>
-            Power By D.G.Yard
+            Universal Business ERP
           </Text>
         </View>
       </GestureHandlerRootView>
@@ -739,18 +812,20 @@ export default function App() {
       <GestureHandlerRootView style={{ flex: 1 }}>
         <View style={[styles.root, { backgroundColor: '#F4F7FF' }]}>
           <LoginScreen
-            onLoggedIn={(u) => {
+            onLoggedIn={(u, isOffline = false) => {
               historyRef.current = [];
               activeSessionScopeRef.current = `${u.business.id}:${u.memberId}`;
               pushRegistrationDoneRef.current = false;
               checkInDismissedRef.current = false;
               checkOutShownRef.current = false;
+              syncInFlight.current = false;
               setUnreadCount(0);
-              void ensureMobileTenantScope(`${u.business.id}:${u.memberId}`).then(() => {
+              setIsOfflineToken(isOffline);
+              void ensureMobileTenantScope(`${u.business.id}:${u.memberId}`).then(async () => {
                 setUser(u);
                 setActiveModule('home');
-                void refreshSyncMeta();
-                void refreshAttendanceGate(u, true);
+                await refreshSyncMeta();
+                await refreshAttendanceGate(u, true, isOffline);
               });
             }}
           />

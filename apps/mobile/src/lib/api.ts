@@ -13,6 +13,43 @@ const DEFAULT_API_URL =
   'http://10.0.2.2:4000/api/v1';
 
 let memoryApiUrl: string | null = null;
+let refreshInFlight: Promise<string | null> | null = null;
+const sessionExpiredListeners = new Set<() => void>();
+const sessionUserUpdatedListeners = new Set<(user: MobileSessionUser) => void>();
+
+export function subscribeToSessionExpired(cb: () => void): () => void {
+  sessionExpiredListeners.add(cb);
+  return () => {
+    sessionExpiredListeners.delete(cb);
+  };
+}
+
+export function subscribeToSessionUserUpdated(cb: (user: MobileSessionUser) => void): () => void {
+  sessionUserUpdatedListeners.add(cb);
+  return () => {
+    sessionUserUpdatedListeners.delete(cb);
+  };
+}
+
+function emitSessionExpired() {
+  sessionExpiredListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+function emitSessionUserUpdated(user: MobileSessionUser) {
+  sessionUserUpdatedListeners.forEach((cb) => {
+    try {
+      cb(user);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
 
 export async function getApiBaseUrl(): Promise<string> {
   if (memoryApiUrl) return memoryApiUrl;
@@ -52,13 +89,16 @@ export async function getStoredSession(): Promise<{
 export async function saveStoredSession(
   accessToken: string,
   refreshToken: string,
-  user: MobileSessionUser,
+  user?: MobileSessionUser | null,
 ): Promise<void> {
-  await Promise.all([
+  const writes: Array<Promise<void>> = [
     SecureStore.setItemAsync(ACCESS_KEY, accessToken),
     SecureStore.setItemAsync(REFRESH_KEY, refreshToken),
-    SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)),
-  ]);
+  ];
+  if (user && typeof user === 'object') {
+    writes.push(SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)));
+  }
+  await Promise.all(writes);
 }
 
 export async function clearStoredSession(): Promise<void> {
@@ -82,25 +122,107 @@ export function isMobileNetworkError(err: unknown): boolean {
   );
 }
 
-async function tryRefresh(baseUrl: string, refreshToken: string): Promise<string | null> {
-  if (!refreshToken || refreshToken === OFFLINE_MOBILE_TOKEN) return null;
+function parseJwtExpiryMs(token: string | null): number | null {
+  if (!token || token === OFFLINE_MOBILE_TOKEN) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
   try {
-    const res = await fetch(`${baseUrl}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      accessToken: string;
-      refreshToken: string;
-      user: MobileSessionUser;
-    };
-    await saveStoredSession(data.accessToken, data.refreshToken, data.user);
-    return data.accessToken;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const atobFn = (globalThis as unknown as { atob?: (s: string) => string }).atob;
+    if (typeof atobFn !== 'function') return null;
+    const json = JSON.parse(atobFn(`${b64}${pad}`)) as { exp?: number };
+    return typeof json.exp === 'number' ? json.exp * 1000 : null;
   } catch {
     return null;
   }
+}
+
+async function performSingleFlightRefresh(
+  baseUrl: string,
+  failedAccessToken: string | null,
+): Promise<string | null> {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  refreshInFlight = (async () => {
+    try {
+      const latest = await getStoredSession();
+      if (!latest.refreshToken || latest.refreshToken === OFFLINE_MOBILE_TOKEN) {
+        return null;
+      }
+
+      // If a parallel call already rotated the token cleanly, reuse the new accessToken.
+      if (
+        failedAccessToken &&
+        latest.accessToken &&
+        latest.accessToken !== failedAccessToken &&
+        latest.accessToken !== OFFLINE_MOBILE_TOKEN
+      ) {
+        return latest.accessToken;
+      }
+
+      const res = await fetch(`${baseUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: latest.refreshToken }),
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        await clearStoredSession();
+        emitSessionExpired();
+        return null;
+      }
+
+      if (!res.ok) {
+        // Keep session intact on transient 5xx / server cold-start errors
+        return null;
+      }
+
+      const raw = await res.text();
+      if (!raw.trim()) return null;
+      const data = JSON.parse(raw) as {
+        accessToken?: string;
+        refreshToken?: string;
+        user?: MobileSessionUser;
+      };
+      if (!data.accessToken || !data.refreshToken) return null;
+
+      const resolvedUser = data.user ?? latest.user;
+      await saveStoredSession(data.accessToken, data.refreshToken, resolvedUser);
+      if (data.user) {
+        emitSessionUserUpdated(data.user);
+      }
+      return data.accessToken;
+    } catch {
+      // Never wipe session on transient network/offline failures
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+/**
+ * Proactively checks and refreshes an expired/soon-to-expire mobile JWT on cold boot
+ * or foreground resume before concurrent screens/polling fan out requests.
+ */
+export async function ensureMobileSessionFresh(): Promise<MobileSessionUser | null> {
+  const session = await getStoredSession();
+  if (!session.accessToken || !session.user) return null;
+  if (session.accessToken === OFFLINE_MOBILE_TOKEN) return session.user;
+
+  const expMs = parseJwtExpiryMs(session.accessToken);
+  const needsRefresh = expMs !== null && expMs - Date.now() < 180_000;
+  if (!needsRefresh) return session.user;
+
+  const baseUrl = await getApiBaseUrl();
+  await performSingleFlightRefresh(baseUrl, session.accessToken);
+  const updated = await getStoredSession();
+  return updated.user;
 }
 
 export async function mobileApiFetch<T>(
@@ -126,14 +248,12 @@ export async function mobileApiFetch<T>(
   });
 
   if (res.status === 401 && refreshToken && !path.startsWith('/auth/')) {
-    const nextToken = await tryRefresh(baseUrl, refreshToken);
+    const nextToken = await performSingleFlightRefresh(baseUrl, accessToken);
     if (nextToken) {
       res = await fetch(`${baseUrl}${path}`, {
         ...options,
         headers: buildHeaders(nextToken),
       });
-    } else {
-      await clearStoredSession();
     }
   }
 

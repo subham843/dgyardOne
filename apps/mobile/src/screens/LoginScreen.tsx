@@ -41,7 +41,7 @@ import type { MobileSessionUser } from '../lib/types';
 export function LoginScreen({
   onLoggedIn,
 }: {
-  onLoggedIn: (user: MobileSessionUser) => void;
+  onLoggedIn: (user: MobileSessionUser, isOffline?: boolean) => void;
 }) {
   const reduced = useReducedMotion();
   const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -122,7 +122,7 @@ export function LoginScreen({
       } catch {
         // Offline or limited role continues smoothly
       }
-      onLoggedIn(data.user);
+      onLoggedIn(data.user, false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       const canTryOffline =
@@ -135,7 +135,7 @@ export function LoginScreen({
             OFFLINE_MOBILE_TOKEN,
             offlineUser,
           );
-          onLoggedIn(offlineUser);
+          onLoggedIn(offlineUser, true);
           return;
         }
         setError('Offline login not cached yet. Connect once to sign in.');

@@ -444,16 +444,37 @@ export class AuthService {
       throw new UnauthorizedException('Session revoked or expired');
     }
 
-    // Rotate session token
+    const membership = await this.prisma.businessMember.findFirst({
+      where: {
+        id: payload.memberId,
+        profileId: payload.sub,
+        businessId: payload.businessId,
+        isActive: true,
+        business: { isActive: true },
+      },
+      include: {
+        business: true,
+        branch: true,
+        godown: true,
+        role: {
+          include: {
+            rolePermissions: { include: { permission: true } },
+          },
+        },
+      },
+    });
+
+    if (!membership) {
+      throw new UnauthorizedException('Business membership inactive or revoked');
+    }
+
+    // Rotate session token cleanly
     await this.prisma.userSession.update({
       where: { id: session.id },
       data: { revokedAt: new Date() },
     });
 
-    return this.issueTokensAndSession({
-      profileId: payload.sub,
-      memberId: payload.memberId,
-      businessId: payload.businessId,
+    return this.buildSessionResponse(session.profile, membership, {
       deviceName: session.deviceName ?? undefined,
       platform: session.platform ?? undefined,
       ipAddress,
@@ -486,11 +507,15 @@ export class AuthService {
   }) {
     const accessSecret = this.configService.get<string>('JWT_ACCESS_SECRET');
     const refreshSecret = this.configService.get<string>('JWT_REFRESH_SECRET');
-    const accessTtl = this.configService.get<string>('JWT_ACCESS_TTL') || '15m';
-    const refreshTtl = this.configService.get<string>('JWT_REFRESH_TTL') || '7d';
+    const accessTtl = this.configService.get<string>('JWT_ACCESS_TTL') || '30m';
+    const isPersistentDevice = params.platform === 'ANDROID' || params.platform === 'DESKTOP';
+    const refreshTtl = isPersistentDevice
+      ? '180d'
+      : this.configService.get<string>('JWT_REFRESH_TTL') || '30d';
 
     const sessionId = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const ttlDays = isPersistentDevice ? 180 : 30;
+    const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(

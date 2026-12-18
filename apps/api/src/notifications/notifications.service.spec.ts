@@ -2,6 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { AttendanceService } from '../attendance/attendance.service';
+import {
+  evaluateCheckInReminderWindow,
+  formatShiftTime12h,
+} from './notifications.scheduler';
 import { NotificationsService, OWNER_ONLY_NOTIFICATION_EVENTS } from './notifications.service';
 
 describe('NotificationsService & Attendance checkout alerts', () => {
@@ -448,5 +452,28 @@ describe('NotificationsService & Attendance checkout alerts', () => {
       { notIn: OWNER_ONLY_NOTIFICATION_EVENTS },
     );
     assert.equal((queries[1] as { where: { eventType?: unknown } }).where.eventType, undefined);
+  });
+
+  it('evaluates personalized upcoming check-in and single late check-in windows accurately', () => {
+    assert.equal(formatShiftTime12h('09:30'), '9:30 AM');
+    assert.equal(formatShiftTime12h('14:05'), '2:05 PM');
+
+    // Shift starts at 09:30 (570 mins): 09:15 (555 mins) triggers UPCOMING
+    assert.deepEqual(
+      evaluateCheckInReminderWindow({ nowMinutes: 555, shiftStartHHMM: '09:30' }),
+      { kind: 'UPCOMING', minutesUntilStart: 15 },
+    );
+
+    // 09:35 (5 mins past shiftStart, inside 15-min grace) -> NONE
+    assert.deepEqual(
+      evaluateCheckInReminderWindow({ nowMinutes: 575, shiftStartHHMM: '09:30' }),
+      { kind: 'NONE' },
+    );
+
+    // 09:46 (16 mins past shiftStart, past grace) -> LATE
+    assert.deepEqual(
+      evaluateCheckInReminderWindow({ nowMinutes: 586, shiftStartHHMM: '09:30' }),
+      { kind: 'LATE', minutesLate: 16 },
+    );
   });
 });

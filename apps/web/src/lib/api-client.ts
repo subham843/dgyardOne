@@ -13,6 +13,50 @@ const REFRESH_KEY = 'dgyard_refresh_token';
 const USER_KEY = 'dgyard_user_session';
 const PLATFORM_RETURN_KEY = 'dgyard_platform_return_session';
 export const OFFLINE_SESSION_TOKEN = 'OFFLINE_MODE';
+let webRefreshInFlight: Promise<string | null> | null = null;
+
+async function refreshWebAccessToken(
+  baseUrl: string,
+  failedToken: string | null,
+): Promise<string | null> {
+  if (webRefreshInFlight) return webRefreshInFlight;
+  webRefreshInFlight = (async () => {
+    try {
+      const current = getStoredTokens();
+      if (!current.refreshToken || current.refreshToken === OFFLINE_SESSION_TOKEN) return null;
+      if (
+        failedToken &&
+        current.accessToken &&
+        current.accessToken !== failedToken &&
+        current.accessToken !== OFFLINE_SESSION_TOKEN
+      ) {
+        return current.accessToken;
+      }
+      const refreshRes = await fetch(`${baseUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: current.refreshToken }),
+      });
+      if (refreshRes.status === 401 || refreshRes.status === 403) {
+        clearStoredSession();
+        return null;
+      }
+      if (!refreshRes.ok) return null;
+      const refreshed = (await refreshRes.json()) as {
+        accessToken: string;
+        refreshToken: string;
+        user?: unknown;
+      };
+      setStoredSession(refreshed.accessToken, refreshed.refreshToken, refreshed.user);
+      return refreshed.accessToken;
+    } catch {
+      return null;
+    } finally {
+      webRefreshInFlight = null;
+    }
+  })();
+  return webRefreshInFlight;
+}
 
 export interface PlatformReturnSession {
   accessToken: string;
@@ -146,21 +190,10 @@ export async function apiFetch<T>(
   if (res.status === 401) {
     const { refreshToken } = getStoredTokens();
     if (refreshToken && refreshToken !== OFFLINE_SESSION_TOKEN && !path.startsWith('/auth/')) {
-      const refreshRes = await fetch(`${baseUrl}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      });
-      if (refreshRes.ok) {
-        const refreshed = (await refreshRes.json()) as {
-          accessToken: string;
-          refreshToken: string;
-        };
-        setStoredSession(refreshed.accessToken, refreshed.refreshToken);
-        headers.set('Authorization', `Bearer ${refreshed.accessToken}`);
+      const nextToken = await refreshWebAccessToken(baseUrl, accessToken);
+      if (nextToken) {
+        headers.set('Authorization', `Bearer ${nextToken}`);
         res = await fetch(`${baseUrl}${path}`, { ...options, headers });
-      } else {
-        clearStoredSession();
       }
     }
   }
