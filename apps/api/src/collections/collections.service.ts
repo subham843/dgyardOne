@@ -298,6 +298,8 @@ export class CollectionsService {
     void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
       roleCodes: ['OWNER', 'ACCOUNTANT', 'SALES_MANAGER'],
+      excludeMemberId: user.memberId,
+      requiredAnyPermissions: [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.ACCOUNTING_VIEW],
       eventType: 'PAYMENT_COLLECTED',
       title: `Payment Received • ${payment.receiptNumber}`,
       body: `${dealer.shopName} paid ₹${Number(input.amount).toFixed(2)} via ${payment.paymentMode} (Collected by ${user.fullName || 'Staff'}).`,

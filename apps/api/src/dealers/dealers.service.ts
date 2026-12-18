@@ -394,8 +394,9 @@ export class DealersService {
 
     void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'SALES_MANAGER', 'ACCOUNTANT'],
-      excludeMemberId: user.memberId,
+      roleCodes: ['OWNER', 'SALES_MANAGER'],
+      excludeMemberIds: [user.memberId, input.assignedSalespersonId],
+      requiredAnyPermissions: [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE],
       eventType: 'DEALER_CREATED',
       title: `New Party Added • ${dealer.shopName}`,
       body: `${user.fullName || 'Staff'} added ${dealer.shopName}${dealer.mobile ? ` (${dealer.mobile})` : ''}.`,

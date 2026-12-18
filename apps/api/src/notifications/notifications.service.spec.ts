@@ -281,4 +281,149 @@ describe('NotificationsService & Attendance checkout alerts', () => {
       }
     }
   });
+
+  it('blocks stale cross-company push tokens when another company registered the device more recently', async () => {
+    const prevEnv = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON = '';
+
+    const deactivatedQueries: unknown[] = [];
+    const fetchCalls: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL) => {
+      fetchCalls.push(String(input));
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const prismaStub = {
+        businessMember: {
+          findMany: async () => [{ id: 'biz1-acc' }],
+        },
+        notification: {
+          createMany: async () => ({ count: 1 }),
+        },
+        devicePushToken: {
+          findMany: async (args: { where?: { businessId?: string } }) => {
+            if (args.where?.businessId === 'biz-1') {
+              return [
+                { token: 'ExponentPushToken[shared-phone]', memberId: 'biz1-acc' },
+                { token: 'ExponentPushToken[biz1-only]', memberId: 'biz1-acc' },
+              ];
+            }
+            return [
+              { token: 'ExponentPushToken[shared-phone]', businessId: 'biz-2', memberId: 'biz2-owner' },
+              { token: 'ExponentPushToken[shared-phone]', businessId: 'biz-1', memberId: 'biz1-acc' },
+              { token: 'ExponentPushToken[biz1-only]', businessId: 'biz-1', memberId: 'biz1-acc' },
+            ];
+          },
+          updateMany: async (args: unknown) => {
+            deactivatedQueries.push(args);
+            return { count: 1 };
+          },
+        },
+      } as never;
+
+      const svc = new NotificationsService(prismaStub);
+      await svc.notifyRoles({
+        businessId: 'biz-1',
+        roleCodes: ['ACCOUNTANT'],
+        eventType: 'SALES_INVOICE_CREATED',
+        title: 'New Sales Bill',
+        body: 'Invoice generated',
+      });
+
+      await new Promise((r) => setTimeout(r, 25));
+
+      assert.equal(deactivatedQueries.length, 1);
+      assert.deepEqual(deactivatedQueries[0], {
+        where: {
+          businessId: 'biz-1',
+          token: { in: ['ExponentPushToken[shared-phone]'] },
+          isActive: true,
+        },
+        data: { isActive: false },
+      });
+      assert.equal(fetchCalls.length, 1);
+    } finally {
+      globalThis.fetch = origFetch;
+      if (prevEnv === undefined) {
+        delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+      } else {
+        process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevEnv;
+      }
+    }
+  });
+
+  it('filters notifyRoles recipients by permissions and multi-member exclusions', async () => {
+    const createdRows: Array<Record<string, unknown>> = [];
+    const prismaStub = {
+      businessMember: {
+        findMany: async () => [
+          {
+            id: 'owner-1',
+            role: { code: 'OWNER', rolePermissions: [] },
+          },
+          {
+            id: 'acc-with-perm',
+            role: {
+              code: 'ACCOUNTANT',
+              rolePermissions: [{ permission: { code: 'sales:view' } }],
+            },
+          },
+          {
+            id: 'acc-without-perm',
+            role: {
+              code: 'ACCOUNTANT',
+              rolePermissions: [{ permission: { code: 'expenses:view' } }],
+            },
+          },
+        ],
+      },
+      notification: {
+        createMany: async (args: { data: Array<Record<string, unknown>> }) => {
+          createdRows.push(...args.data);
+          return { count: args.data.length };
+        },
+      },
+      devicePushToken: {
+        findMany: async () => [],
+      },
+    } as never;
+
+    const svc = new NotificationsService(prismaStub);
+    const res = await svc.notifyRoles({
+      businessId: 'biz-1',
+      roleCodes: ['OWNER', 'ACCOUNTANT'],
+      excludeMemberIds: ['actor-1', 'booked-by-1'],
+      requiredAnyPermissions: ['sales:view'],
+      eventType: 'SALES_INVOICE_CREATED',
+      title: 'New Sales Bill',
+      body: 'Bill posted',
+    });
+
+    assert.equal(res.count, 2);
+    assert.deepEqual(
+      createdRows.map((r) => r.memberId),
+      ['owner-1', 'acc-with-perm'],
+    );
+  });
+
+  it('supports unregistering all active tokens for a member when device token is unavailable', async () => {
+    const updateCalls: unknown[] = [];
+    const prismaStub = {
+      devicePushToken: {
+        updateMany: async (args: unknown) => {
+          updateCalls.push(args);
+          return { count: 2 };
+        },
+      },
+    } as never;
+
+    const svc = new NotificationsService(prismaStub);
+    await svc.unregisterPushToken('mem-9', undefined, true);
+    assert.deepEqual(updateCalls[0], {
+      where: { memberId: 'mem-9', isActive: true },
+      data: { isActive: false },
+    });
+  });
 });

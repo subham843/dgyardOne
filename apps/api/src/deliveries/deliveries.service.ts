@@ -306,6 +306,8 @@ export class DeliveriesService {
     void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
       roleCodes: ['OWNER', 'STORE_MANAGER', 'SALES_MANAGER'],
+      excludeMemberIds: [user.memberId, nextAssignedStaffId],
+      requiredAnyPermissions: [PERMISSIONS.DELIVERY_VIEW, PERMISSIONS.DELIVERY_MANAGE],
       eventType: 'DELIVERY_UPDATED',
       title: `Delivery Update • ${existing.salesInvoice.invoiceNumber}`,
       body: `${existing.salesInvoice.dealer.shopName}: ${modeSummary} — Status: ${effectiveStatus.replaceAll('_', ' ')}.`,

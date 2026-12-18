@@ -206,8 +206,13 @@ export class ExpensesService {
 
     void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'ACCOUNTANT', 'STORE_MANAGER'],
+      roleCodes: ['OWNER', 'ACCOUNTANT'],
       excludeMemberId: user.memberId,
+      requiredAnyPermissions: [
+        PERMISSIONS.EXPENSES_VIEW,
+        PERMISSIONS.EXPENSES_MANAGE,
+        PERMISSIONS.ACCOUNTING_VIEW,
+      ],
       eventType: 'EXPENSE_CREATED',
       title: `New Expense • ₹${Number(created.amount).toFixed(2)}`,
       body: `${user.fullName || 'Staff'} recorded ${created.category} (₹${Number(created.amount).toFixed(2)} via ${created.paymentMode}).`,
@@ -264,8 +269,9 @@ export class ExpensesService {
 
     void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'ACCOUNTANT', 'SALES_MANAGER'],
+      roleCodes: ['OWNER', 'ACCOUNTANT'],
       excludeMemberId: user.memberId,
+      requiredAnyPermissions: [PERMISSIONS.EXPENSES_MANAGE, PERMISSIONS.EXPENSES_VIEW],
       eventType: 'STAFF_EXPENSE_CLAIM',
       title: `Staff Expense Claim • ₹${Number(created.amount).toFixed(2)}`,
       body: `${user.fullName || 'Staff'} claimed ${created.category} (₹${Number(created.amount).toFixed(2)}).`,

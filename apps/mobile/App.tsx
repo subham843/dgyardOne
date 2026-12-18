@@ -174,15 +174,21 @@ export default function App() {
   const [updatePrompt, setUpdatePrompt] = useState<MobileUpdateCheckResult | null>(null);
   const updateCheckedRef = useRef(false);
   const pushRegistrationDoneRef = useRef(false);
+  const activeSessionScopeRef = useRef<string | null>(null);
   const [lottieSuccess, setLottieSuccess] = useState<{ title: string; subtitle?: string } | null>(
     null,
   );
   const syncInFlight = useRef(false);
 
+  useEffect(() => {
+    activeSessionScopeRef.current = user ? `${user.business.id}:${user.memberId}` : null;
+  }, [user?.business?.id, user?.memberId]);
+
   const refreshUnreadNotifications = useCallback(
     async (targetUser?: MobileSessionUser | null) => {
       const activeUser = targetUser ?? user;
       if (!activeUser || !online || isOfflineToken) return;
+      const reqScope = `${activeUser.business.id}:${activeUser.memberId}`;
       try {
         const rows = await mobileApiFetch<
           Array<{
@@ -196,6 +202,7 @@ export default function App() {
             createdAt: string;
           }>
         >('/notifications');
+        if (activeSessionScopeRef.current !== reqScope) return;
         if (!Array.isArray(rows)) return;
 
         const unread = rows.filter((n) => !n.readAt);
@@ -611,9 +618,11 @@ export default function App() {
     await clearStoredSession();
     await clearTenantOfflineData();
     historyRef.current = [];
+    activeSessionScopeRef.current = null;
     pushRegistrationDoneRef.current = false;
     checkInDismissedRef.current = false;
     checkOutShownRef.current = false;
+    setUnreadCount(0);
     setAttModalMode(null);
     setAttendancePhase({
       isStaff: false,
@@ -654,8 +663,11 @@ export default function App() {
           <LoginScreen
             onLoggedIn={(u) => {
               historyRef.current = [];
+              activeSessionScopeRef.current = `${u.business.id}:${u.memberId}`;
+              pushRegistrationDoneRef.current = false;
               checkInDismissedRef.current = false;
               checkOutShownRef.current = false;
+              setUnreadCount(0);
               void ensureMobileTenantScope(`${u.business.id}:${u.memberId}`).then(() => {
                 setUser(u);
                 setActiveModule('home');

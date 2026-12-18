@@ -121,6 +121,8 @@ export class AuthService {
       void this.notificationsService?.notifyRoles({
         businessId: membership.businessId,
         roleCodes: ['OWNER', 'SALES_MANAGER'],
+        excludeMemberId: membership.id,
+        requiredAnyPermissions: [PERMISSIONS.STAFF_VIEW, PERMISSIONS.ATTENDANCE_VIEW_ALL],
         eventType: 'STAFF_LOGIN',
         title: `Staff Login • ${profile.fullName}`,
         body: `${profile.fullName} (${membership.role.name}) logged in via ${platformLabel}.`,

@@ -661,14 +661,38 @@ export class SalesService {
       },
     });
 
+    const linkedOrder = input.salesOrderId
+      ? await this.prisma.salesOrder.findFirst({
+          where: { id: input.salesOrderId, businessId: user.businessId },
+          select: { bookedById: true, orderNumber: true },
+        })
+      : null;
+
     void this.notificationsService?.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'ACCOUNTANT', 'STORE_MANAGER', 'SALES_MANAGER'],
+      roleCodes: ['OWNER', 'ACCOUNTANT'],
+      excludeMemberIds: [user.memberId, linkedOrder?.bookedById],
+      requiredAnyPermissions: [
+        PERMISSIONS.SALES_VIEW,
+        PERMISSIONS.SALES_CREATE,
+        PERMISSIONS.ACCOUNTING_VIEW,
+      ],
       eventType: 'SALES_INVOICE_CREATED',
       title: `New Sales Bill • ${invoice.invoiceNumber}`,
       body: `${dealer.shopName} billed ₹${Number(totalAmount).toFixed(2)} by ${user.fullName || 'Staff'}.`,
       targetScreen: 'sales',
     });
+
+    if (linkedOrder?.bookedById && linkedOrder.bookedById !== user.memberId) {
+      void this.notificationsService?.notifySafe({
+        businessId: user.businessId,
+        memberId: linkedOrder.bookedById,
+        eventType: 'ORDER_BILLED',
+        title: `Order Billed • ${invoice.invoiceNumber}`,
+        body: `Invoice ${invoice.invoiceNumber} generated for order ${linkedOrder.orderNumber} (${dealer.shopName}, ₹${Number(totalAmount).toFixed(2)}).`,
+        targetScreen: 'sales',
+      });
+    }
 
     return negativeStockWarnings.length
       ? {

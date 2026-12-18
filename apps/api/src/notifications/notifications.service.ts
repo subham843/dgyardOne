@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { UserRoleCode } from '@dgyard/shared';
+import type { PermissionCode, UserRoleCode } from '@dgyard/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
 interface FirebaseServiceAccount {
@@ -74,19 +74,65 @@ export class NotificationsService {
     imageUrl?: string | null;
     targetScreen?: string | null;
     excludeMemberId?: string | null;
+    excludeMemberIds?: Array<string | null | undefined>;
+    requiredAnyPermissions?: PermissionCode[];
   }) {
     try {
-      const recipients = await this.prisma.businessMember.findMany({
+      const excludedIds = Array.from(
+        new Set(
+          [params.excludeMemberId, ...(params.excludeMemberIds ?? [])].filter(
+            (id): id is string => Boolean(id && id.trim()),
+          ),
+        ),
+      );
+      const requiredPerms = params.requiredAnyPermissions ?? [];
+
+      const recipients = (await this.prisma.businessMember.findMany({
         where: {
           businessId: params.businessId,
           isActive: true,
+          profile: { isActive: true },
           role: { code: { in: params.roleCodes } },
-          ...(params.excludeMemberId ? { id: { not: params.excludeMemberId } } : {}),
+          ...(excludedIds.length === 1
+            ? { id: { not: excludedIds[0] } }
+            : excludedIds.length > 1
+              ? { id: { notIn: excludedIds } }
+              : {}),
         },
-        select: { id: true },
-      });
+        select:
+          requiredPerms.length > 0
+            ? {
+                id: true,
+                role: {
+                  select: {
+                    code: true,
+                    rolePermissions: {
+                      select: { permission: { select: { code: true } } },
+                    },
+                  },
+                },
+              }
+            : { id: true },
+      })) as Array<{
+        id: string;
+        role?: {
+          code?: string;
+          rolePermissions?: Array<{ permission: { code: string } }>;
+        };
+      }>;
 
-      const memberIds = Array.from(new Set(recipients.map((r) => r.id)));
+      const permittedRecipients =
+        requiredPerms.length > 0
+          ? recipients.filter((r) => {
+              if (!r.role || r.role.code === 'OWNER') return true;
+              const permSet = new Set(
+                r.role.rolePermissions?.map((rp) => rp.permission.code) ?? [],
+              );
+              return requiredPerms.some((p) => permSet.has(p));
+            })
+          : recipients;
+
+      const memberIds = Array.from(new Set(permittedRecipients.map((r) => r.id)));
       if (memberIds.length === 0) return { count: 0 };
 
       const notificationRows = memberIds.map((memberId) => ({
@@ -187,7 +233,7 @@ export class NotificationsService {
 
     if (params.audience === 'ALL') {
       const members = await this.prisma.businessMember.findMany({
-        where: { businessId: params.businessId, isActive: true },
+        where: { businessId: params.businessId, isActive: true, profile: { isActive: true } },
         select: { id: true },
       });
       recipientIds = members.map((m) => m.id);
@@ -199,6 +245,7 @@ export class NotificationsService {
         where: {
           businessId: params.businessId,
           isActive: true,
+          profile: { isActive: true },
           role: { code: { in: params.roleCodes } },
         },
         select: { id: true },
@@ -212,6 +259,7 @@ export class NotificationsService {
         where: {
           businessId: params.businessId,
           isActive: true,
+          profile: { isActive: true },
           id: { in: params.memberIds },
         },
         select: { id: true },
@@ -302,9 +350,17 @@ export class NotificationsService {
     });
   }
 
-  async unregisterPushToken(memberId: string, token: string) {
+  async unregisterPushToken(memberId: string, token?: string, allForMember?: boolean) {
+    const cleanToken = token?.trim();
+    if (allForMember || !cleanToken) {
+      await this.prisma.devicePushToken.updateMany({
+        where: { memberId, isActive: true },
+        data: { isActive: false },
+      });
+      return { success: true };
+    }
     await this.prisma.devicePushToken.updateMany({
-      where: { memberId, token: token.trim() },
+      where: { memberId, token: cleanToken },
       data: { isActive: false },
     });
     return { success: true };
@@ -563,19 +619,75 @@ export class NotificationsService {
           businessId,
           isActive: true,
           ...(memberIds ? { memberId: { in: memberIds } } : {}),
+          member: {
+            isActive: true,
+            businessId,
+            profile: { isActive: true },
+          },
         },
         select: { token: true, memberId: true },
+        orderBy: { updatedAt: 'desc' },
       });
 
+      const candidateTokens = Array.from(
+        new Set(rows.map((r) => r.token.trim()).filter((t) => Boolean(t))),
+      );
+      if (candidateTokens.length === 0) return;
+
+      // Cross-company guard: if the same physical device token was registered more recently
+      // under a different company/member, never send notifications from the previous company.
+      const latestOwners = (await this.prisma.devicePushToken.findMany({
+        where: { token: { in: candidateTokens }, isActive: true },
+        select: { token: true, businessId: true, memberId: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' },
+      })) as Array<{
+        token: string;
+        businessId?: string;
+        memberId?: string;
+      }>;
+
+      const latestOwnerByToken = new Map<string, { businessId?: string; memberId?: string }>();
+      for (const owner of latestOwners) {
+        const clean = owner.token.trim();
+        if (!clean || latestOwnerByToken.has(clean)) continue;
+        latestOwnerByToken.set(clean, {
+          businessId: owner.businessId,
+          memberId: owner.memberId,
+        });
+      }
+
+      const staleCrossTenantTokens: string[] = [];
       const byToken = new Map<string, string | undefined>();
       for (const r of rows) {
         const clean = r.token.trim();
         if (!clean || byToken.has(clean)) continue;
+        const latestOwner = latestOwnerByToken.get(clean);
+        if (latestOwner?.businessId && latestOwner.businessId !== businessId) {
+          staleCrossTenantTokens.push(clean);
+          continue;
+        }
+        if (latestOwner?.memberId && memberIds && !memberIds.includes(latestOwner.memberId)) {
+          continue;
+        }
         const notifId =
           (r.memberId ? payload.notificationIdByMember?.[r.memberId] : undefined) ??
           payload.notificationId;
         byToken.set(clean, notifId);
       }
+
+      if (staleCrossTenantTokens.length > 0) {
+        void this.prisma.devicePushToken
+          .updateMany({
+            where: {
+              businessId,
+              token: { in: staleCrossTenantTokens },
+              isActive: true,
+            },
+            data: { isActive: false },
+          })
+          .catch(() => {});
+      }
+
       if (byToken.size === 0) return;
 
       const allTargets = Array.from(byToken.entries()).map(([token, notificationId]) => ({
@@ -610,9 +722,13 @@ export class NotificationsService {
     });
   }
 
-  async markRead(businessId: string, id: string) {
+  async markRead(businessId: string, memberId: string, id: string) {
     const existing = await this.prisma.notification.findFirst({
-      where: { id, businessId },
+      where: {
+        id,
+        businessId,
+        OR: [{ memberId: null }, { memberId }],
+      },
     });
     if (!existing) throw new NotFoundException('Notification not found');
     return this.prisma.notification.update({

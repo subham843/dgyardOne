@@ -2,8 +2,11 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
 import { mobileApiFetch } from './api';
 import type { MobileModuleKey } from './types';
+
+const PUSH_TOKEN_STORAGE_KEY = 'dgyard_mobile_push_token';
 
 export interface PushRegistrationStatus {
   state: 'ACTIVE' | 'PERMISSION_DENIED' | 'UNSUPPORTED_DEVICE' | 'NEEDS_FIREBASE_FCM' | 'ERROR';
@@ -254,6 +257,7 @@ export async function registerDevicePushToken(): Promise<string | null> {
     }
 
     activeRegisteredToken = token;
+    await SecureStore.setItemAsync(PUSH_TOKEN_STORAGE_KEY, token).catch(() => {});
     await mobileApiFetch('/notifications/push-token', {
       method: 'POST',
       body: JSON.stringify({
@@ -292,13 +296,28 @@ export async function registerDevicePushToken(): Promise<string | null> {
 }
 
 export async function unregisterDevicePushToken() {
-  if (!activeRegisteredToken) return;
-  const token = activeRegisteredToken;
+  let token = activeRegisteredToken;
+  if (!token) {
+    token = await SecureStore.getItemAsync(PUSH_TOKEN_STORAGE_KEY).catch(() => null);
+  }
+  if (!token && Platform.OS !== 'web') {
+    try {
+      const deviceRes = await Notifications.getDevicePushTokenAsync();
+      if (typeof deviceRes?.data === 'string' && deviceRes.data.length > 0) {
+        token = deviceRes.data;
+      }
+    } catch {
+      // Fall back to member-level deactivation below
+    }
+  }
   activeRegisteredToken = null;
+  recentDeliveredIds.clear();
+  recentDeliveredSigs.clear();
+  await SecureStore.deleteItemAsync(PUSH_TOKEN_STORAGE_KEY).catch(() => {});
   try {
     await mobileApiFetch('/notifications/push-token/remove', {
       method: 'POST',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify(token ? { token } : { allForMember: true }),
     });
   } catch {
     // Best-effort cleanup during logout

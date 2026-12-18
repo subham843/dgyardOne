@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PaymentMode, type Prisma } from '@prisma/client';
 import {
+  PERMISSIONS,
   applyBillDiscount,
   buildSkuSuggestion,
   calculateLineTotals,
@@ -957,6 +958,12 @@ export class PurchasesService {
     void this.notificationsService?.notifyRoles({
       businessId,
       roleCodes: ['OWNER', 'ACCOUNTANT', 'STORE_MANAGER'],
+      excludeMemberId: memberId,
+      requiredAnyPermissions: [
+        PERMISSIONS.PURCHASE_VIEW,
+        PERMISSIONS.PURCHASE_MANAGE,
+        PERMISSIONS.INVENTORY_RECEIVE,
+      ],
       eventType: 'PURCHASE_BILL_CREATED',
       title: `Purchase Bill • ${bill.billNumber}`,
       body: `Supplier invoice ${bill.supplierInvoiceNumber || bill.billNumber} posted for ₹${Number(totalAmount).toFixed(2)}.`,

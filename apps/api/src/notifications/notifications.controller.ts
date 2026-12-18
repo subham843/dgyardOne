@@ -27,9 +27,14 @@ const pushTokenSchema = z.object({
   deviceName: z.string().max(120).optional(),
 });
 
-const removePushTokenSchema = z.object({
-  token: z.string().min(8).max(400),
-});
+const removePushTokenSchema = z
+  .object({
+    token: z.string().min(8).max(400).optional(),
+    allForMember: z.boolean().optional(),
+  })
+  .refine((value) => Boolean(value.token || value.allForMember), {
+    message: 'Either token or allForMember must be provided',
+  });
 
 const sendCustomNotificationSchema = z.object({
   audience: z.enum(['ALL', 'ROLES', 'MEMBERS']),
@@ -221,13 +226,17 @@ export class NotificationsController {
     @Body(new ZodValidationPipe(removePushTokenSchema))
     body: z.infer<typeof removePushTokenSchema>,
   ) {
-    return this.notificationsService.unregisterPushToken(user.memberId, body.token);
+    return this.notificationsService.unregisterPushToken(
+      user.memberId,
+      body.token,
+      body.allForMember,
+    );
   }
 
   @Patch(':id/read')
   @RequirePermissions(PERMISSIONS.NOTIFICATIONS_VIEW)
   markRead(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.notificationsService.markRead(user.businessId, id);
+    return this.notificationsService.markRead(user.businessId, user.memberId, id);
   }
 
   @Post('mark-all-read')

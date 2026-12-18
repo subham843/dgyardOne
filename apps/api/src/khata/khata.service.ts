@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PaymentMode, type Prisma } from '@prisma/client';
+import { PERMISSIONS } from '@dgyard/shared';
 import * as crypto from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
@@ -445,6 +446,8 @@ export class KhataService {
       void this.notificationsService?.notifyRoles({
         businessId: user.businessId,
         roleCodes: ['OWNER', 'ACCOUNTANT', 'SALES_MANAGER'],
+        excludeMemberId: user.memberId,
+        requiredAnyPermissions: [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.ACCOUNTING_VIEW],
         eventType: 'PAYMENT_REMINDER_LOGGED',
         title: `Payment Reminder Sent • ${dealer.shopName}`,
         body: `Pending ₹${dueAmt.toFixed(2)} reminder logged for ${dealer.shopName}.`,
@@ -528,6 +531,7 @@ export class KhataService {
           void this.notificationsService?.notifyRoles({
             businessId: biz.id,
             roleCodes: ['OWNER', 'ACCOUNTANT', 'SALES_MANAGER'],
+            requiredAnyPermissions: [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.ACCOUNTING_VIEW],
             eventType: 'AUTO_OVERDUE_REMINDERS',
             title: `Auto Reminders Logged • ${dispatchedCount} Overdue Parties`,
             body: `Daily scheduler logged payment reminders for ${dispatchedCount} overdue customer(s) in ${biz.name}.`,

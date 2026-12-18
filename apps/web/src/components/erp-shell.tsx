@@ -214,6 +214,7 @@ export function ErpShell({
     targetScreen?: string | null;
   } | null>(null);
   const seenNotifIdsRef = React.useRef<Set<string> | null>(null);
+  const activeNotifScopeRef = React.useRef<string | null>(null);
   const [notifications, setNotifications] = useState<
     Array<{
       id: string;
@@ -277,9 +278,18 @@ export function ErpShell({
     }
   }, []);
 
+  useEffect(() => {
+    const nextScope = user ? `${user.business.id}:${user.memberId}` : null;
+    activeNotifScopeRef.current = nextScope;
+    seenNotifIdsRef.current = null;
+    setNotifications([]);
+    setLiveToast(null);
+  }, [user?.business?.id, user?.memberId]);
+
   const loadNotifications = React.useCallback(async () => {
     if (!user || isOfflineSessionToken()) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const reqScope = `${user.business.id}:${user.memberId}`;
     try {
       const rows = await apiFetch<
         Array<{
@@ -292,6 +302,7 @@ export function ErpShell({
           createdAt: string;
         }>
       >('/notifications');
+      if (activeNotifScopeRef.current !== reqScope) return;
       const list = Array.isArray(rows) ? rows : [];
       setNotifications(list);
 
