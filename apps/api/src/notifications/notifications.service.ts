@@ -19,6 +19,16 @@ export interface NotificationPayload {
   targetScreen?: string | null;
 }
 
+export const OWNER_ONLY_NOTIFICATION_EVENTS = [
+  'STAFF_LOGIN',
+  'STAFF_CHECK_IN',
+  'STAFF_CHECK_OUT',
+  'LOCATION_SHARING_STOPPED',
+  'DEALER_VISIT_STARTED',
+  'DEALER_VISIT_COMPLETED',
+  'SUBSCRIPTION_EXPIRY_ALERT',
+];
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -711,23 +721,27 @@ export class NotificationsService {
     }
   }
 
-  listForUser(businessId: string, memberId: string) {
+  listForUser(businessId: string, memberId: string, roleCode?: string) {
+    const restrictOwnerOnly = Boolean(roleCode && roleCode !== 'OWNER');
     return this.prisma.notification.findMany({
       where: {
         businessId,
         OR: [{ memberId: null }, { memberId }],
+        ...(restrictOwnerOnly ? { eventType: { notIn: OWNER_ONLY_NOTIFICATION_EVENTS } } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
   }
 
-  async markRead(businessId: string, memberId: string, id: string) {
+  async markRead(businessId: string, memberId: string, id: string, roleCode?: string) {
+    const restrictOwnerOnly = Boolean(roleCode && roleCode !== 'OWNER');
     const existing = await this.prisma.notification.findFirst({
       where: {
         id,
         businessId,
         OR: [{ memberId: null }, { memberId }],
+        ...(restrictOwnerOnly ? { eventType: { notIn: OWNER_ONLY_NOTIFICATION_EVENTS } } : {}),
       },
     });
     if (!existing) throw new NotFoundException('Notification not found');
@@ -737,12 +751,14 @@ export class NotificationsService {
     });
   }
 
-  async markAllRead(businessId: string, memberId: string) {
+  async markAllRead(businessId: string, memberId: string, roleCode?: string) {
+    const restrictOwnerOnly = Boolean(roleCode && roleCode !== 'OWNER');
     await this.prisma.notification.updateMany({
       where: {
         businessId,
         readAt: null,
         OR: [{ memberId: null }, { memberId }],
+        ...(restrictOwnerOnly ? { eventType: { notIn: OWNER_ONLY_NOTIFICATION_EVENTS } } : {}),
       },
       data: { readAt: new Date() },
     });

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  hasAnyPermission,
   PERMISSIONS,
   ROLE_METADATA,
   USER_ROLES,
@@ -57,6 +58,10 @@ const WEEKDAY_SHORT: Record<WeekDay, string> = {
 
 export default function StaffPage() {
   const { user } = useAuth();
+  const canView = hasAnyPermission(user?.permissions ?? [], [
+    PERMISSIONS.STAFF_VIEW,
+    PERMISSIONS.STAFF_MANAGE,
+  ]);
   const canManage = user?.permissions.includes(PERMISSIONS.STAFF_MANAGE) ?? false;
 
   const [staff, setStaff] = useState<StaffMemberRow[]>([]);
@@ -107,6 +112,10 @@ export default function StaffPage() {
   }, []);
 
   const loadStaff = useCallback(async () => {
+    if (!canView) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -119,7 +128,7 @@ export default function StaffPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canView]);
 
   useEffect(() => {
     void loadStaff();
@@ -293,6 +302,19 @@ export default function StaffPage() {
   const deletableIds = staff
     .filter((m) => m.role.code !== 'OWNER' && m.id !== user?.memberId)
     .map((m) => m.id);
+
+  if (!canView) {
+    return (
+      <ErpShell
+        title="Staff, Shifts & Salary Profiles"
+        subtitle="Restricted to authorized administrators"
+      >
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
+          Staff directory and salary profiles are visible only to the Company Owner.
+        </div>
+      </ErpShell>
+    );
+  }
 
   return (
     <ErpShell

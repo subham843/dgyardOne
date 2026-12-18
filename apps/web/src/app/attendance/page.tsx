@@ -192,6 +192,7 @@ function SelfieThumbnail({
 
 export default function AttendancePage() {
   const { user } = useAuth();
+  const canViewTeamAttendance = user?.permissions.includes(PERMISSIONS.ATTENDANCE_VIEW_ALL) ?? false;
   const canCorrect = user?.permissions.includes(PERMISSIONS.ATTENDANCE_CORRECT) ?? false;
   const canManageHolidays = user?.permissions.includes(PERMISSIONS.SETTINGS_MANAGE) ?? false;
 
@@ -421,6 +422,65 @@ export default function AttendancePage() {
   }
 
   const s = data?.summary;
+
+  if (!canViewTeamAttendance) {
+    return (
+      <ErpShell title="My Attendance" subtitle="Your daily check-in and check-out history">
+        {error && (
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <p className="text-xs text-slate-500">
+            Use the Home dashboard Check-In / Check-Out banner to mark today&apos;s attendance.
+          </p>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          />
+        </div>
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3">Check-In</th>
+                <th className="px-4 py-3">Check-Out</th>
+                <th className="px-4 py-3">Worked</th>
+                <th className="px-4 py-3">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(data?.records ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                    No attendance record for {date}.
+                  </td>
+                </tr>
+              ) : (
+                data?.records.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-3 text-slate-700">{date}</td>
+                    <td className="px-4 py-3 text-slate-700">
+                      {r.checkInAt ? new Date(r.checkInAt).toLocaleTimeString('en-IN') : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">
+                      {r.checkOutAt ? new Date(r.checkOutAt).toLocaleTimeString('en-IN') : 'On Duty'}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">{formatMinutes(r.workedMinutes)}</td>
+                    <td className="px-4 py-3 font-semibold text-slate-800">{r.status}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </ErpShell>
+    );
+  }
 
   return (
     <ErpShell

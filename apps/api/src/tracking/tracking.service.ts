@@ -32,7 +32,7 @@ export class TrackingService {
     if (!locationConsent) {
       await this.notifications.notifyRoles({
         businessId: user.businessId,
-        roleCodes: ['OWNER', 'SALES_MANAGER'],
+        roleCodes: ['OWNER'],
         excludeMemberId: user.memberId,
         eventType: 'LOCATION_SHARING_STOPPED',
         title: `Location Sharing Stopped • ${user.fullName}`,

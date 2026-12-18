@@ -178,7 +178,7 @@ export const WEB_SIDEBAR_ITEMS: SidebarNavItem[] = [
     label: 'Attendance',
     href: '/attendance',
     group: 'TEAM',
-    anyOfPermissions: [PERMISSIONS.ATTENDANCE_VIEW_ALL, PERMISSIONS.ATTENDANCE_SELF],
+    anyOfPermissions: [PERMISSIONS.ATTENDANCE_VIEW_ALL],
   },
   {
     key: 'live-tracking',

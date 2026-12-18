@@ -20,6 +20,12 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    return this.dashboardService.getSummary(user.businessId, preset, from, to);
+    return this.dashboardService.getSummary(
+      user.businessId,
+      preset,
+      from,
+      to,
+      user.permissions,
+    );
   }
 }

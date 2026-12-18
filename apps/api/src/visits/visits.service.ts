@@ -39,7 +39,7 @@ export class VisitsService {
 
     await this.notifications.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'SALES_MANAGER'],
+      roleCodes: ['OWNER'],
       excludeMemberId: user.memberId,
       eventType: 'DEALER_VISIT_STARTED',
       title: `Dealer Visit Started • ${dealer.shopName}`,
@@ -82,7 +82,7 @@ export class VisitsService {
 
     void this.notifications.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'SALES_MANAGER'],
+      roleCodes: ['OWNER'],
       excludeMemberId: user.memberId,
       eventType: 'DEALER_VISIT_COMPLETED',
       title: `Dealer Visit Done • ${updated.dealer.shopName}`,

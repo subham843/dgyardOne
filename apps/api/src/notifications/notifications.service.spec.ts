@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { AttendanceService } from '../attendance/attendance.service';
-import { NotificationsService } from './notifications.service';
+import { NotificationsService, OWNER_ONLY_NOTIFICATION_EVENTS } from './notifications.service';
 
 describe('NotificationsService & Attendance checkout alerts', () => {
   it('deactivates old member ownership when registering a shared device token', async () => {
@@ -425,5 +425,28 @@ describe('NotificationsService & Attendance checkout alerts', () => {
       where: { memberId: 'mem-9', isActive: true },
       data: { isActive: false },
     });
+  });
+
+  it('excludes staff-monitoring events for non-OWNER roles in listForUser', async () => {
+    const queries: unknown[] = [];
+    const prismaStub = {
+      notification: {
+        findMany: async (args: unknown) => {
+          queries.push(args);
+          return [];
+        },
+      },
+    } as never;
+
+    const svc = new NotificationsService(prismaStub);
+    await svc.listForUser('biz-1', 'mem-staff', 'SALES_MANAGER');
+    await svc.listForUser('biz-1', 'mem-owner', 'OWNER');
+
+    assert.equal(queries.length, 2);
+    assert.deepEqual(
+      (queries[0] as { where: { eventType?: unknown } }).where.eventType,
+      { notIn: OWNER_ONLY_NOTIFICATION_EVENTS },
+    );
+    assert.equal((queries[1] as { where: { eventType?: unknown } }).where.eventType, undefined);
   });
 });

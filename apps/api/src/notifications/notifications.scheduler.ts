@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { getIstDateString } from '@dgyard/shared';
+import { getIstDateString, PERMISSIONS } from '@dgyard/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from './notifications.service';
 
@@ -91,6 +91,7 @@ export class NotificationsScheduler {
         await this.notificationsService.notifyRoles({
           businessId: biz.id,
           roleCodes: ['OWNER', 'STORE_MANAGER'],
+          requiredAnyPermissions: [PERMISSIONS.INVENTORY_VIEW],
           eventType: 'DAILY_STOCK_ALERT',
           title: 'Daily Stock & Expiry Alert',
           body: `${lowStockCount} product(s) at low stock and ${expiringCount} batch(es) near expiry within 30 days.`,

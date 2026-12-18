@@ -170,8 +170,12 @@ export function AppsLauncherScreen({
     },
     {
       key: 'payroll',
-      title: 'Payroll',
-      subtitle: 'Salaries, Bonus, OT & Slips',
+      title: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE, PERMISSIONS.ACCOUNTING_VIEW])
+        ? 'Payroll'
+        : 'My Payslips',
+      subtitle: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE, PERMISSIONS.ACCOUNTING_VIEW])
+        ? 'Salaries, Bonus, OT & Slips'
+        : 'Monthly Salary Slips',
       badge: 'SAL',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
@@ -200,7 +204,7 @@ export function AppsLauncherScreen({
       badge: 'GPS',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
-      visible: hasAnyPermission(perms, [PERMISSIONS.LOCATION_VIEW_TEAM, PERMISSIONS.LOCATION_SHARE_SELF]),
+      visible: perms.includes(PERMISSIONS.LOCATION_VIEW_TEAM),
     },
   ];
   const operationsModules = operationsRaw.filter((m) => m.visible);

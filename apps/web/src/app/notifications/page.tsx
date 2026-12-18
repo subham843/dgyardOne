@@ -88,7 +88,6 @@ export default function NotificationsPage() {
   const canSendCustom = hasAnyPermission(user?.permissions ?? [], [
     PERMISSIONS.SETTINGS_MANAGE,
     PERMISSIONS.STAFF_MANAGE,
-    PERMISSIONS.ORDERS_APPROVE,
   ]);
 
   const [items, setItems] = useState<NotificationRow[]>([]);

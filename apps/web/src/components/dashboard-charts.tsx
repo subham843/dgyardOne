@@ -148,6 +148,7 @@ export function CashflowHealthCard({
   todayAttendance,
   totalActiveStaff,
   staffOnDuty,
+  showAttendanceStats = true,
 }: {
   totalSales: number;
   totalCollection: number;
@@ -155,6 +156,7 @@ export function CashflowHealthCard({
   todayAttendance: number;
   totalActiveStaff: number;
   staffOnDuty: number;
+  showAttendanceStats?: boolean;
 }) {
   const attendancePct =
     totalActiveStaff > 0 ? Math.min(100, Math.round((todayAttendance / totalActiveStaff) * 100)) : 0;
@@ -171,7 +173,7 @@ export function CashflowHealthCard({
     <div className="ios-glass-card flex flex-col justify-between rounded-3xl p-5">
       <div>
         <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          Team &amp; Liquidity Pulse
+          {showAttendanceStats ? 'Team & Liquidity Pulse' : 'Liquidity Pulse'}
         </div>
         <h3 className="mt-0.5 text-base font-extrabold tracking-tight text-slate-900">
           Operational Health
@@ -179,51 +181,53 @@ export function CashflowHealthCard({
       </div>
 
       {/* Animated SVG Attendance Ring */}
-      <div className="my-4 flex items-center gap-4 rounded-2xl border border-slate-100 bg-slate-50/75 p-3.5">
-        <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
-          <svg className="h-20 w-20 -rotate-90" viewBox="0 0 84 84">
-            <circle
-              cx="42"
-              cy="42"
-              r={radius}
-              fill="none"
-              stroke="#e2e8f0"
-              strokeWidth="8"
-            />
-            <motion.circle
-              cx="42"
-              cy="42"
-              r={radius}
-              fill="none"
-              stroke="url(#dgyardRingGrad)"
-              strokeWidth="8"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              initial={{ strokeDashoffset: circumference }}
-              animate={{ strokeDashoffset: strokeOffset }}
-              transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-            />
-            <defs>
-              <linearGradient id="dgyardRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#4f46e5" />
-                <stop offset="100%" stopColor="#10b981" />
-              </linearGradient>
-            </defs>
-          </svg>
-          <span className="absolute text-xs font-extrabold tabular-nums text-slate-900">
-            {attendancePct}%
-          </span>
-        </div>
-        <div className="min-w-0">
-          <div className="text-xs font-bold text-slate-800">Staff Presence Today</div>
-          <div className="mt-0.5 text-lg font-extrabold tabular-nums text-indigo-700">
-            {todayAttendance} / {totalActiveStaff}
+      {showAttendanceStats && (
+        <div className="my-4 flex items-center gap-4 rounded-2xl border border-slate-100 bg-slate-50/75 p-3.5">
+          <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
+            <svg className="h-20 w-20 -rotate-90" viewBox="0 0 84 84">
+              <circle
+                cx="42"
+                cy="42"
+                r={radius}
+                fill="none"
+                stroke="#e2e8f0"
+                strokeWidth="8"
+              />
+              <motion.circle
+                cx="42"
+                cy="42"
+                r={radius}
+                fill="none"
+                stroke="url(#dgyardRingGrad)"
+                strokeWidth="8"
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                initial={{ strokeDashoffset: circumference }}
+                animate={{ strokeDashoffset: strokeOffset }}
+                transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
+              />
+              <defs>
+                <linearGradient id="dgyardRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#4f46e5" />
+                  <stop offset="100%" stopColor="#10b981" />
+                </linearGradient>
+              </defs>
+            </svg>
+            <span className="absolute text-xs font-extrabold tabular-nums text-slate-900">
+              {attendancePct}%
+            </span>
           </div>
-          <div className="text-[11px] font-medium text-emerald-600">
-            {staffOnDuty} actively on duty
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-slate-800">Staff Presence Today</div>
+            <div className="mt-0.5 text-lg font-extrabold tabular-nums text-indigo-700">
+              {todayAttendance} / {totalActiveStaff}
+            </div>
+            <div className="text-[11px] font-medium text-emerald-600">
+              {staffOnDuty} actively on duty
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Animated Progress Bars */}
       <div className="space-y-3">

@@ -4,6 +4,7 @@ import {
   ALL_PERMISSIONS,
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSIONS,
+  WEB_SIDEBAR_ITEMS,
   calculateLineTotals,
   hasAllPermissions,
   hasAnyPermission,
@@ -29,6 +30,21 @@ describe('RBAC permissions matrix', () => {
       hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]),
       true,
     );
+  });
+
+  it('prevents non-Owner staff roles from seeing team attendance, staff map, or HR monitoring', () => {
+    for (const role of ['ACCOUNTANT', 'SALES_MANAGER', 'TELECALLER', 'SALES_REP', 'STORE_MANAGER'] as const) {
+      const perms = DEFAULT_ROLE_PERMISSIONS[role];
+      assert.equal(perms.includes(PERMISSIONS.STAFF_VIEW), false, `${role} should not view staff`);
+      assert.equal(perms.includes(PERMISSIONS.ATTENDANCE_VIEW_ALL), false, `${role} should not view all attendance`);
+      assert.equal(perms.includes(PERMISSIONS.LOCATION_VIEW_TEAM), false, `${role} should not view team map`);
+      assert.equal(perms.includes(PERMISSIONS.VISITS_VIEW_ALL), false, `${role} should not view all visits`);
+    }
+
+    const attNav = WEB_SIDEBAR_ITEMS.find((item) => item.key === 'attendance');
+    assert.deepEqual(attNav?.anyOfPermissions, [PERMISSIONS.ATTENDANCE_VIEW_ALL]);
+    const mapNav = WEB_SIDEBAR_ITEMS.find((item) => item.key === 'live-tracking');
+    assert.deepEqual(mapNav?.anyOfPermissions, [PERMISSIONS.LOCATION_VIEW_TEAM]);
   });
 });
 

@@ -142,7 +142,7 @@ export class NotificationsController {
   @Get()
   @RequirePermissions(PERMISSIONS.NOTIFICATIONS_VIEW)
   list(@CurrentUser() user: AuthenticatedUser) {
-    return this.notificationsService.listForUser(user.businessId, user.memberId);
+    return this.notificationsService.listForUser(user.businessId, user.memberId, user.roleCode);
   }
 
   @Post('upload-image')
@@ -156,10 +156,9 @@ export class NotificationsController {
       !hasAnyPermission(user.permissions, [
         PERMISSIONS.SETTINGS_MANAGE,
         PERMISSIONS.STAFF_MANAGE,
-        PERMISSIONS.ORDERS_APPROVE,
       ])
     ) {
-      throw new ForbiddenException('Only Owner or Managers can upload notification images');
+      throw new ForbiddenException('Only Company Owner or Admin can upload notification images');
     }
 
     const saved = await this.notificationsService.saveNotificationMedia(
@@ -185,10 +184,9 @@ export class NotificationsController {
       !hasAnyPermission(user.permissions, [
         PERMISSIONS.SETTINGS_MANAGE,
         PERMISSIONS.STAFF_MANAGE,
-        PERMISSIONS.ORDERS_APPROVE,
       ])
     ) {
-      throw new ForbiddenException('Only Owner or Managers can send custom notifications');
+      throw new ForbiddenException('Only Company Owner or Admin can send custom notifications');
     }
 
     return this.notificationsService.sendCustomNotification({
@@ -236,12 +234,12 @@ export class NotificationsController {
   @Patch(':id/read')
   @RequirePermissions(PERMISSIONS.NOTIFICATIONS_VIEW)
   markRead(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.notificationsService.markRead(user.businessId, user.memberId, id);
+    return this.notificationsService.markRead(user.businessId, user.memberId, id, user.roleCode);
   }
 
   @Post('mark-all-read')
   @RequirePermissions(PERMISSIONS.NOTIFICATIONS_VIEW)
   markAllRead(@CurrentUser() user: AuthenticatedUser) {
-    return this.notificationsService.markAllRead(user.businessId, user.memberId);
+    return this.notificationsService.markAllRead(user.businessId, user.memberId, user.roleCode);
   }
 }

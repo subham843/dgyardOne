@@ -181,9 +181,8 @@ export class AttendanceService {
 
     await this.notifications.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'SALES_MANAGER'],
+      roleCodes: ['OWNER'],
       excludeMemberId: user.memberId,
-      requiredAnyPermissions: [PERMISSIONS.ATTENDANCE_VIEW_ALL, PERMISSIONS.STAFF_VIEW],
       eventType: 'STAFF_CHECK_IN',
       title: `Staff Check-In (${status}) • ${user.fullName}`,
       body: `${user.fullName} checked in at ${istTime}.`,
@@ -289,9 +288,8 @@ export class AttendanceService {
 
     await this.notifications.notifyRoles({
       businessId: user.businessId,
-      roleCodes: ['OWNER', 'SALES_MANAGER'],
+      roleCodes: ['OWNER'],
       excludeMemberId: user.memberId,
-      requiredAnyPermissions: [PERMISSIONS.ATTENDANCE_VIEW_ALL, PERMISSIONS.STAFF_VIEW],
       eventType: 'STAFF_CHECK_OUT',
       title: `Staff Check-Out • ${user.fullName}`,
       body: `${user.fullName} checked out at ${istTime} (Worked ${workedLabel}).`,

@@ -24,7 +24,9 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  PERMISSIONS,
   getIstDateString,
+  hasAnyPermission,
   isStaffAttendanceEligible,
   resolveStaffAttendancePhase,
   type StaffAttendancePhase,
@@ -282,54 +284,120 @@ export default function DashboardPage() {
   }, [loadSummary]);
 
   const k = summary?.kpis;
+  const userPerms = user?.permissions ?? [];
+  const canViewSales = hasAnyPermission(userPerms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]);
+  const canCreateSale = userPerms.includes(PERMISSIONS.SALES_CREATE);
+  const canViewCollections = hasAnyPermission(userPerms, [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.COLLECTIONS_CREATE]);
+  const canViewDealers = hasAnyPermission(userPerms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]);
+  const canViewInventory = userPerms.includes(PERMISSIONS.INVENTORY_VIEW);
+  const canViewOrders = hasAnyPermission(userPerms, [PERMISSIONS.ORDERS_BOOK, PERMISSIONS.ORDERS_VIEW_ALL, PERMISSIONS.ORDERS_VIEW_OWN]);
+  const canBookOrder = userPerms.includes(PERMISSIONS.ORDERS_BOOK);
+  const canViewPurchases = userPerms.includes(PERMISSIONS.PURCHASE_VIEW);
+  const canViewSuppliers = userPerms.includes(PERMISSIONS.SUPPLIERS_VIEW);
+  const canViewProducts = userPerms.includes(PERMISSIONS.PRODUCTS_VIEW);
+  const canViewDeliveries = userPerms.includes(PERMISSIONS.DELIVERY_VIEW);
+  const canViewTeamAttendance = userPerms.includes(PERMISSIONS.ATTENDANCE_VIEW_ALL);
+  const canViewVisits = hasAnyPermission(userPerms, [PERMISSIONS.VISITS_VIEW_ALL, PERMISSIONS.VISITS_SELF]);
+  const canViewReports = hasAnyPermission(userPerms, [
+    PERMISSIONS.REPORTS_SALES,
+    PERMISSIONS.REPORTS_INVENTORY,
+    PERMISSIONS.REPORTS_FINANCIAL,
+    PERMISSIONS.REPORTS_STAFF,
+  ]);
+  const canViewTrends = hasAnyPermission(userPerms, [
+    PERMISSIONS.SALES_VIEW,
+    PERMISSIONS.COLLECTIONS_VIEW,
+    PERMISSIONS.ACCOUNTING_VIEW,
+    PERMISSIONS.REPORTS_SALES,
+    PERMISSIONS.REPORTS_FINANCIAL,
+  ]);
+  const canViewCashflow = hasAnyPermission(userPerms, [
+    PERMISSIONS.ACCOUNTING_VIEW,
+    PERMISSIONS.REPORTS_FINANCIAL,
+    PERMISSIONS.ATTENDANCE_VIEW_ALL,
+  ]);
 
   const primaryCards = k
     ? [
-        {
-          label: 'Total Sales',
-          rawValue: k.totalSales,
-          href: '/sales',
-          tone: 'text-slate-900',
-          iconBg: 'bg-indigo-50 text-indigo-600',
-          icon: TrendingUp,
-        },
-        {
-          label: 'Collections',
-          rawValue: k.totalCollection,
-          href: '/collections',
-          tone: 'text-emerald-700',
-          iconBg: 'bg-emerald-50 text-emerald-600',
-          icon: Wallet,
-        },
-        {
-          label: 'Dealer Receivables',
-          rawValue: k.dealerOutstanding,
-          href: '/dealers',
-          tone: 'text-amber-700',
-          iconBg: 'bg-amber-50 text-amber-600',
-          icon: Store,
-        },
-        {
-          label: 'Stock Value',
-          rawValue: k.totalStockValue,
-          href: '/inventory',
-          tone: 'text-slate-900',
-          iconBg: 'bg-cyan-50 text-cyan-600',
-          icon: Boxes,
-        },
+        ...(canViewSales
+          ? [
+              {
+                label: 'Total Sales',
+                rawValue: k.totalSales,
+                href: '/sales',
+                tone: 'text-slate-900',
+                iconBg: 'bg-indigo-50 text-indigo-600',
+                icon: TrendingUp,
+              },
+            ]
+          : []),
+        ...(canViewCollections
+          ? [
+              {
+                label: 'Collections',
+                rawValue: k.totalCollection,
+                href: '/collections',
+                tone: 'text-emerald-700',
+                iconBg: 'bg-emerald-50 text-emerald-600',
+                icon: Wallet,
+              },
+            ]
+          : []),
+        ...(canViewDealers
+          ? [
+              {
+                label: userPerms.includes(PERMISSIONS.DEALERS_VIEW)
+                  ? 'Dealer Receivables'
+                  : 'Customer Dues',
+                rawValue: k.dealerOutstanding,
+                href: '/dealers',
+                tone: 'text-amber-700',
+                iconBg: 'bg-amber-50 text-amber-600',
+                icon: Store,
+              },
+            ]
+          : []),
+        ...(canViewInventory
+          ? [
+              {
+                label: 'Stock Value',
+                rawValue: k.totalStockValue,
+                href: '/inventory',
+                tone: 'text-slate-900',
+                iconBg: 'bg-cyan-50 text-cyan-600',
+                icon: Boxes,
+              },
+            ]
+          : []),
       ]
     : [];
 
   const actionChips = k
     ? [
-        { label: 'Orders', value: String(k.totalOrders), href: '/orders', icon: ShoppingBag, badge: k.pendingOrdersCount > 0 ? `${k.pendingOrdersCount} Pending` : null, tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
-        { label: 'Purchases', value: formatInr(k.totalPurchase), href: '/purchases', icon: ShoppingCart, badge: null, tone: 'text-sky-700 bg-sky-50 border-sky-200' },
-        { label: 'Supplier Payable', value: formatInr(k.supplierOutstanding), href: '/suppliers', icon: Receipt, badge: null, tone: 'text-rose-700 bg-rose-50 border-rose-200' },
-        { label: 'Low Stock', value: String(k.lowStockProductsCount), href: '/inventory', icon: AlertTriangle, badge: null, tone: k.lowStockProductsCount > 0 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-slate-600 bg-slate-50 border-slate-200' },
-        { label: 'Near Expiry', value: String(k.nearExpiryProductsCount), href: '/inventory', icon: CalendarClock, badge: null, tone: k.nearExpiryProductsCount > 0 ? 'text-rose-800 bg-rose-50 border-rose-200' : 'text-slate-600 bg-slate-50 border-slate-200' },
-        { label: 'Deliveries Pending', value: String(k.pendingDeliveriesCount), href: '/deliveries', icon: Truck, badge: null, tone: 'text-orange-800 bg-orange-50 border-orange-200' },
-        { label: 'Staff Attendance', value: `${k.todayStaffAttendance}/${k.totalActiveStaff}`, href: '/attendance', icon: Users, badge: `${k.staffCurrentlyOnDuty} On Duty`, tone: 'text-violet-800 bg-violet-50 border-violet-200' },
-        { label: 'Dealer Visits', value: String(k.dealerVisitsCount), href: '/visits', icon: Compass, badge: null, tone: 'text-teal-800 bg-teal-50 border-teal-200' },
+        ...(canViewOrders
+          ? [{ label: 'Orders', value: String(k.totalOrders), href: '/orders', icon: ShoppingBag, badge: k.pendingOrdersCount > 0 ? `${k.pendingOrdersCount} Pending` : null, tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' }]
+          : []),
+        ...(canViewPurchases
+          ? [{ label: 'Purchases', value: formatInr(k.totalPurchase), href: '/purchases', icon: ShoppingCart, badge: null, tone: 'text-sky-700 bg-sky-50 border-sky-200' }]
+          : []),
+        ...(canViewSuppliers
+          ? [{ label: 'Supplier Payable', value: formatInr(k.supplierOutstanding), href: '/suppliers', icon: Receipt, badge: null, tone: 'text-rose-700 bg-rose-50 border-rose-200' }]
+          : []),
+        ...(canViewInventory
+          ? [
+              { label: 'Low Stock', value: String(k.lowStockProductsCount), href: '/inventory', icon: AlertTriangle, badge: null, tone: k.lowStockProductsCount > 0 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-slate-600 bg-slate-50 border-slate-200' },
+              { label: 'Near Expiry', value: String(k.nearExpiryProductsCount), href: '/inventory', icon: CalendarClock, badge: null, tone: k.nearExpiryProductsCount > 0 ? 'text-rose-800 bg-rose-50 border-rose-200' : 'text-slate-600 bg-slate-50 border-slate-200' },
+            ]
+          : []),
+        ...(canViewDeliveries
+          ? [{ label: 'Deliveries Pending', value: String(k.pendingDeliveriesCount), href: '/deliveries', icon: Truck, badge: null, tone: 'text-orange-800 bg-orange-50 border-orange-200' }]
+          : []),
+        ...(canViewTeamAttendance
+          ? [{ label: 'Staff Attendance', value: `${k.todayStaffAttendance}/${k.totalActiveStaff}`, href: '/attendance', icon: Users, badge: `${k.staffCurrentlyOnDuty} On Duty`, tone: 'text-violet-800 bg-violet-50 border-violet-200' }]
+          : []),
+        ...(canViewVisits
+          ? [{ label: 'Dealer Visits', value: String(k.dealerVisitsCount), href: '/visits', icon: Compass, badge: null, tone: 'text-teal-800 bg-teal-50 border-teal-200' }]
+          : []),
       ]
     : [];
 
@@ -354,37 +422,60 @@ export default function DashboardPage() {
             <h2 className="mt-2.5 text-xl font-bold tracking-tight sm:text-2xl">
               {loading || !k
                 ? 'Loading business overview...'
-                : `${formatInr(k.totalSales)} Sales • ${formatInr(k.totalCollection)} Collected`}
+                : canViewSales
+                  ? `${formatInr(k.totalSales)} Sales • ${formatInr(k.totalCollection)} Collected`
+                  : `Welcome, ${user?.fullName || 'Team'} (${user?.roleName || 'Staff'})`}
             </h2>
             <p className="mt-1 text-xs text-slate-300">
               {loading || !k
                 ? 'Syncing live billing, inventory, and field performance.'
-                : `${k.pendingOrdersCount} pending order(s), ${k.pendingDeliveriesCount} pending delivery(s), and ${k.lowStockProductsCount} low-stock alert(s).`}
+                : [
+                    canViewOrders ? `${k.pendingOrdersCount} pending order(s)` : null,
+                    canViewDeliveries ? `${k.pendingDeliveriesCount} pending delivery(s)` : null,
+                    canViewInventory ? `${k.lowStockProductsCount} low-stock alert(s)` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || `${user?.business.name || 'Workspace'} active`}
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Link
-              href="/sales"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-indigo-50"
-            >
-              <span>New Sale Invoice</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-indigo-600" />
-            </Link>
-            <Link
-              href="/purchases"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-white/25"
-            >
-              <span>Smart Bill Scan</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-            <Link
-              href="/products"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-white/25"
-            >
-              <span>Products &amp; Brands</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
+            {canCreateSale && (
+              <Link
+                href="/sales"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-indigo-50"
+              >
+                <span>New Sale Invoice</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-indigo-600" />
+              </Link>
+            )}
+            {!canCreateSale && canBookOrder && (
+              <Link
+                href="/order-booking"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-indigo-50"
+              >
+                <span>Book New Order</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-indigo-600" />
+              </Link>
+            )}
+            {canViewPurchases && (
+              <Link
+                href="/purchases"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-white/25"
+              >
+                <span>Smart Bill Scan</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+            {canViewProducts && (
+              <Link
+                href="/products"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-white/25"
+              >
+                <span>Products &amp; Brands</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
           </div>
         </div>
       </motion.div>
@@ -459,12 +550,14 @@ export default function DashboardPage() {
                 {attPhase.promptType === 'CHECK_OUT' ? 'Check Out Now' : 'Check In Now'}
               </button>
             )}
-            <Link
-              href="/attendance"
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Attendance Page
-            </Link>
+            {canViewTeamAttendance && (
+              <Link
+                href="/attendance"
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Attendance Page
+              </Link>
+            )}
           </div>
         </div>
       )}
@@ -563,31 +656,41 @@ export default function DashboardPage() {
           </div>
 
           {/* Animated Charts & Operational Health Row */}
-          {k && (
+          {k && (canViewTrends || canViewCashflow) && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div className="lg:col-span-2">
-                <RevenueTrendChart trend={summary?.trend ?? []} />
-              </div>
-              <CashflowHealthCard
-                totalSales={k.totalSales}
-                totalCollection={k.totalCollection}
-                dealerOutstanding={k.dealerOutstanding}
-                todayAttendance={k.todayStaffAttendance}
-                totalActiveStaff={k.totalActiveStaff}
-                staffOnDuty={k.staffCurrentlyOnDuty}
-              />
+              {canViewTrends && (
+                <div className={canViewCashflow ? 'lg:col-span-2' : 'lg:col-span-3'}>
+                  <RevenueTrendChart trend={summary?.trend ?? []} />
+                </div>
+              )}
+              {canViewCashflow && (
+                <div className={canViewTrends ? '' : 'lg:col-span-3'}>
+                  <CashflowHealthCard
+                    totalSales={k.totalSales}
+                    totalCollection={k.totalCollection}
+                    dealerOutstanding={k.dealerOutstanding}
+                    todayAttendance={k.todayStaffAttendance}
+                    totalActiveStaff={k.totalActiveStaff}
+                    staffOnDuty={k.staffCurrentlyOnDuty}
+                    showAttendanceStats={canViewTeamAttendance}
+                  />
+                </div>
+              )}
             </div>
           )}
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-4 shadow-sm backdrop-blur-xl">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Operations &amp; Alerts
-              </h3>
-              <Link href="/reports" className="text-xs font-semibold text-indigo-600 hover:underline">
-                View All Reports →
-              </Link>
-            </div>
+          {actionChips.length > 0 && (
+            <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-4 shadow-sm backdrop-blur-xl">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Operations &amp; Alerts
+                </h3>
+                {canViewReports && (
+                  <Link href="/reports" className="text-xs font-semibold text-indigo-600 hover:underline">
+                    View All Reports →
+                  </Link>
+                )}
+              </div>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {actionChips.map((chip, idx) => {
                 const ChipIcon = chip.icon;
@@ -626,6 +729,7 @@ export default function DashboardPage() {
               })}
             </div>
           </div>
+          )}
         </div>
       )}
 

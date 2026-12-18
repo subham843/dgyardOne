@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { PERMISSIONS } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { apiFetch } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-context';
 
 interface TeamMemberLocation {
   memberId: string;
@@ -34,12 +36,15 @@ interface TeamMemberLocation {
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
 export default function TrackingPage() {
+  const { user } = useAuth();
+  const canViewTeam = user?.permissions.includes(PERMISSIONS.LOCATION_VIEW_TEAM) ?? false;
   const [date, setDate] = useState(todayStr());
   const [team, setTeam] = useState<TeamMemberLocation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadTeam = useCallback(async () => {
+    if (!canViewTeam) return;
     setError(null);
     try {
       const data = await apiFetch<TeamMemberLocation[]>(`/tracking/team?date=${date}`);
@@ -48,11 +53,21 @@ export default function TrackingPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load staff locations');
     }
-  }, [date, selectedId]);
+  }, [canViewTeam, date, selectedId]);
 
   useEffect(() => {
     void loadTeam();
   }, [loadTeam]);
+
+  if (!canViewTeam) {
+    return (
+      <ErpShell title="Live Staff Tracking" subtitle="Restricted to authorized administrators">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
+          Team live GPS tracking is available only to the Company Owner / authorized managers.
+        </div>
+      </ErpShell>
+    );
+  }
 
   const selected = team.find((t) => t.memberId === selectedId) ?? null;
   const loc = selected?.latestLocation;

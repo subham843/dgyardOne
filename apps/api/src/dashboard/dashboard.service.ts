@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { hasAnyPermission, PERMISSIONS } from '@dgyard/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   resolveDashboardDateRange,
@@ -14,7 +15,13 @@ export class DashboardService {
     preset: DashboardRangePreset = 'today',
     customFrom?: string,
     customTo?: string,
+    permissions?: string[],
   ) {
+    const canViewTeamAttendance =
+      !permissions || permissions.includes(PERMISSIONS.ATTENDANCE_VIEW_ALL);
+    const canViewVisits =
+      !permissions ||
+      hasAnyPermission(permissions, [PERMISSIONS.VISITS_VIEW_ALL, PERMISSIONS.VISITS_SELF]);
     const { from, to } = resolveDashboardDateRange(preset, customFrom, customTo);
     const todayRange = resolveDashboardDateRange('today');
     const nearExpiryCutoff = new Date();
@@ -248,10 +255,10 @@ export class DashboardService {
         totalStockValue: Number(totalStockValue.toFixed(2)),
         lowStockProductsCount,
         nearExpiryProductsCount: nearExpiryBatchesCount,
-        todayStaffAttendance: presentTodayCount,
-        totalActiveStaff: totalStaffCount,
-        staffCurrentlyOnDuty: onDutyCount,
-        dealerVisitsCount: todayVisitsCount,
+        todayStaffAttendance: canViewTeamAttendance ? presentTodayCount : 0,
+        totalActiveStaff: canViewTeamAttendance ? totalStaffCount : 0,
+        staffCurrentlyOnDuty: canViewTeamAttendance ? onDutyCount : 0,
+        dealerVisitsCount: canViewVisits ? todayVisitsCount : 0,
         pendingOrdersCount,
         pendingDeliveriesCount,
       },
