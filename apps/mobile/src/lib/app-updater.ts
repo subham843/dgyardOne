@@ -28,7 +28,7 @@ export interface MobileUpdateCheckResult {
 }
 
 export function getCurrentMobileVersion(): string {
-  return Constants.expoConfig?.version || '0.2.13';
+  return Constants.expoConfig?.version || '0.2.15';
 }
 
 export function compareVersions(a: string, b: string): number {

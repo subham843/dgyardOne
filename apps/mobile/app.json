@@ -2,11 +2,11 @@
   "expo": {
     "name": "D.G.Yard One",
     "slug": "dgyard-cosmetic-erp",
-    "version": "0.2.14",
+    "version": "0.2.15",
     "runtimeVersion": "2",
     "updates": {
       "enabled": true,
-      "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/1/manifest.json",
+      "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/manifest.json",
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
     },
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.dgyard.erp",
-      "versionCode": 16,
+      "versionCode": 17,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

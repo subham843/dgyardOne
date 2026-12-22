@@ -1180,7 +1180,7 @@ export default function App() {
               {updatePrompt?.otaReady
                 ? `Installed v${getCurrentMobileVersion()}. Tap below to reload and apply instant improvements.`
                 : updatePrompt?.storeUpdate?.releaseNotes ||
-                  `You are running v${updatePrompt?.currentVersion ?? '0.2.13'}. Update D.G.Yard One from Google Play Store for the latest improvements.`}
+                  `You are running v${updatePrompt?.currentVersion ?? getCurrentMobileVersion()}. Update D.G.Yard One from Google Play Store for the latest improvements.`}
             </Text>
             <View style={styles.updateBtns}>
               {!updatePrompt?.storeUpdate?.forceUpdate && (
