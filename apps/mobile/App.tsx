@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
@@ -24,6 +25,7 @@ import {
   type StaffAttendancePhase,
 } from '@dgyard/shared';
 import { AttendancePromptModal } from './src/components/AttendancePromptModal';
+import { InAppSelfieCameraHost } from './src/components/SelfieCameraModal';
 import {
   LottieLoader,
   LottieSuccessBanner,
@@ -241,6 +243,7 @@ export default function App() {
   });
   const [workingHours, setWorkingHours] = useState({ start: '09:00', end: '20:00' });
   const [attModalMode, setAttModalMode] = useState<'CHECK_IN' | 'CHECK_OUT' | null>(null);
+  const [selfieCameraOpen, setSelfieCameraOpen] = useState(false);
   const checkInDismissedRef = useRef(false);
   const checkOutShownRef = useRef(false);
 
@@ -548,6 +551,10 @@ export default function App() {
       unsubUser();
     };
   }, [resetLocalSessionState]);
+
+  useEffect(() => {
+    void ImagePicker.getPendingResultAsync().catch(() => null);
+  }, []);
 
   useEffect(() => {
     if (bootDoneRef.current) return;
@@ -1115,7 +1122,7 @@ export default function App() {
 
       {attModalMode && (
         <AttendancePromptModal
-          visible
+          visible={!selfieCameraOpen}
           mode={attModalMode}
           staffName={user.fullName}
           workingHoursStart={workingHours.start}
@@ -1243,6 +1250,7 @@ export default function App() {
         </View>
       </View>
     </View>
+    <InAppSelfieCameraHost onOpenChange={setSelfieCameraOpen} />
     </GestureHandlerRootView>
   );
 }

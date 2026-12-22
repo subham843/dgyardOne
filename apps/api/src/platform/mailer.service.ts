@@ -20,7 +20,7 @@ export class MailerService {
   async sendLicenseEmail(payload: LicenseEmailPayload): Promise<{ sent: boolean; provider: string }> {
     const portalBase =
       process.env.STOREFRONT_PUBLIC_URL?.replace(/\/+$/, '') ||
-      'https://dgyard-one.dgyard.workers.dev';
+      'https://dgyard.com/dgyardone';
     const activateUrl = `${portalBase}/activate?licenseKey=${encodeURIComponent(
       payload.licenseKey,
     )}&email=${encodeURIComponent(payload.toEmail)}`;

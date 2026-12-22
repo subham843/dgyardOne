@@ -1,7 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const srcDir = path.resolve(__dirname, '..', 'web', 'out');
+const outRoot = path.resolve(__dirname, '..', 'web', 'out');
+const desktopSubDir = path.join(outRoot, 'desktop-web');
+const srcDir = fs.existsSync(desktopSubDir) ? desktopSubDir : outRoot;
 const destDir = path.resolve(__dirname, 'web-dist');
 
 if (!fs.existsSync(srcDir)) {
@@ -17,4 +19,4 @@ fs.cpSync(srcDir, destDir, {
     return !rel.startsWith('mobile-ota') && rel !== '_headers';
   },
 });
-console.log('Copied static ERP web bundle into apps/desktop/web-dist');
+console.log(`Copied static ERP web bundle (${path.basename(srcDir)}) into apps/desktop/web-dist`);

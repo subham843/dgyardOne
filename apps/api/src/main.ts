@@ -32,10 +32,17 @@ async function bootstrap() {
   const { httpAdapter: nestHttpAdapter } = app.get(HttpAdapterHost);
   app.useGlobalFilters(new DbConnectivityExceptionFilter(nestHttpAdapter));
 
-  const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000')
+  const defaultOrigins = [
+    'http://localhost:3000',
+    'https://dgyard.com',
+    'https://www.dgyard.com',
+    'https://dgyard-one.dgyard.workers.dev',
+  ];
+  const configuredOrigins = (process.env.CORS_ORIGINS || '')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
+  const corsOrigins = Array.from(new Set([...defaultOrigins, ...configuredOrigins]));
 
   app.enableCors({
     origin: (origin, callback) => {

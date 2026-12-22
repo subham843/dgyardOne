@@ -7,6 +7,7 @@ import { BulkImportModal } from '@/components/bulk-import-modal';
 import { TallyLedgerView } from '@/components/TallyLedgerView';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { withBasePath } from '@/lib/base-path';
 import {
   runBulkDeleteRequest,
   toggleSelectAllIds,
@@ -857,7 +858,7 @@ export default function DealersPage() {
                             const res = await apiFetch<{ path: string }>(`/khata/portal-link/${d.id}`, {
                               method: 'POST',
                             });
-                            const url = `${window.location.origin}${res.path}`;
+                            const url = `${window.location.origin}${withBasePath(res.path)}`;
                             await navigator.clipboard.writeText(url);
                             setNotice(`Customer Portal link copied for ${d.shopName}`);
                           } catch (err) {

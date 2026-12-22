@@ -2,8 +2,8 @@
   "expo": {
     "name": "D.G.Yard One",
     "slug": "dgyard-cosmetic-erp",
-    "version": "0.2.11",
-    "runtimeVersion": "1",
+    "version": "0.2.12",
+    "runtimeVersion": "2",
     "updates": {
       "enabled": true,
       "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/1/manifest.json",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.dgyard.erp",
-      "versionCode": 13,
+      "versionCode": 14,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -60,6 +60,13 @@
         "expo-image-picker",
         {
           "cameraPermission": "D.G.Yard One captures compressed attendance check-in/out selfies."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "D.G.Yard One uses the front camera inside the app for attendance check-in and check-out selfies.",
+          "recordAudioAndroid": false
         }
       ]
     ],

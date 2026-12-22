@@ -37,12 +37,39 @@ export class PlatformService {
   }
 
   async getStorefront() {
-    const [plans, moduleRates, config] = await Promise.all([
+    const [plans, moduleRates, config, mobileReleaseSetting] = await Promise.all([
       this.prisma.storefrontPlan.findMany({ orderBy: { planTier: 'asc' } }),
       this.prisma.storefrontModuleRate.findMany(),
       this.prisma.storefrontConfig.findUnique({ where: { id: 'main' } }),
+      this.prisma.appSetting
+        .findFirst({
+          where: { key: 'MOBILE_APP_RELEASE' },
+          orderBy: { updatedAt: 'desc' },
+        })
+        .catch(() => null),
     ]);
     const moduleRatesByKey = new Map(moduleRates.map((rate) => [rate.moduleKey, rate]));
+    const releaseVal = (mobileReleaseSetting?.value ?? {}) as Record<string, unknown>;
+    const releaseApkUrl =
+      typeof releaseVal.apkUrl === 'string' && releaseVal.apkUrl.trim()
+        ? releaseVal.apkUrl.trim()
+        : null;
+
+    const baseConfig = config ?? {
+      id: 'main',
+      supportPhone: '8298955009',
+      supportEmail: 'info@dgyard.com',
+      whatsappPhone: '8298955009',
+      upiId: null,
+      manualPaymentInstructions: null,
+      vendorLegalName: 'D.G.Yard Solutions',
+      vendorGstin: null,
+      vendorAddress: null,
+      gstPercent: 18,
+      windowsDownloadUrl: null,
+      androidDownloadUrl: null,
+      playStoreUrl: null,
+    };
 
     return {
       plans: plans.map((plan) => ({
@@ -61,19 +88,9 @@ export class PlatformService {
           isActive: rate?.isActive ?? true,
         };
       }),
-      config: config ?? {
-        id: 'main',
-        supportPhone: '8298955009',
-        supportEmail: 'info@dgyard.com',
-        whatsappPhone: '8298955009',
-        upiId: null,
-        manualPaymentInstructions: null,
-        vendorLegalName: 'D.G.Yard Solutions',
-        vendorGstin: null,
-        vendorAddress: null,
-        gstPercent: 18,
-        windowsDownloadUrl: null,
-        androidDownloadUrl: null,
+      config: {
+        ...baseConfig,
+        androidDownloadUrl: baseConfig.androidDownloadUrl || releaseApkUrl,
       },
       razorpayEnabled: Boolean(
         process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET,
@@ -117,6 +134,7 @@ export class PlatformService {
       gstPercent?: number;
       windowsDownloadUrl?: string | null;
       androidDownloadUrl?: string | null;
+      playStoreUrl?: string | null;
     };
   }) {
     const validModuleKeys = new Set(WEB_SIDEBAR_ITEMS.map((module) => module.key));

@@ -144,6 +144,19 @@ function formatPrice(price: number) {
   return price > 0 ? `₹${price.toLocaleString('en-IN')}` : 'Contact Sales';
 }
 
+const DEFAULT_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.dgyard.erp';
+
+function GooglePlayBadgeIcon({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <path fill="#34A853" d="M3.6 2.3a1.6 1.6 0 0 0-.6 1.3v16.8c0 .5.2 1 .6 1.3l.1.1 9.4-9.4v-.2L3.7 2.2l-.1.1Z" />
+      <path fill="#FBBC04" d="m16.2 15.5-3.1-3.1v-.2l3.1-3.1.1.1 3.7 2.1c1 .6 1 1.6 0 2.2l-3.7 2.1-.1-.1Z" />
+      <path fill="#EA4335" d="m16.3 15.4-3.2-3.2-9.5 9.5c.4.4 1 .4 1.7 0l11-6.3Z" />
+      <path fill="#4285F4" d="M16.3 8.6 5.3 2.3c-.7-.4-1.3-.4-1.7 0l9.5 9.5 3.2-3.2Z" />
+    </svg>
+  );
+}
+
 export default function HomePage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
@@ -153,6 +166,7 @@ export default function HomePage() {
   const [storefrontError, setStorefrontError] = useState<string | null>(null);
   const [cycle, setCycle] = useState<PriceCycle>('YEARLY');
   const [activeIndustry, setActiveIndustry] = useState<string>('pharma');
+  const [showMobileModal, setShowMobileModal] = useState(false);
 
   // 7-Day Free Trial Modal
   const [showTrialModal, setShowTrialModal] = useState(false);
@@ -213,6 +227,13 @@ export default function HomePage() {
   const selectedIndustry =
     INDUSTRY_SHOWCASES.find((i) => i.id === activeIndustry) ?? INDUSTRY_SHOWCASES[0];
   const supportPhone = storefront?.config.supportPhone || '8298955009';
+  const whatsappPhoneRaw = (storefront?.config.whatsappPhone || supportPhone).replace(/\D/g, '');
+  const whatsappIntl = whatsappPhoneRaw.length === 10 ? `91${whatsappPhoneRaw}` : whatsappPhoneRaw;
+  const androidDownloadUrl = storefront?.config.androidDownloadUrl?.trim() || null;
+  const playStoreUrl = storefront?.config.playStoreUrl?.trim() || DEFAULT_PLAY_STORE_URL;
+  const whatsappApkUrl = `https://wa.me/${whatsappIntl}?text=${encodeURIComponent(
+    'Hi, please share the latest D.G.Yard One Android Mobile App (.apk) download link.',
+  )}`;
 
   async function handleStartTrial(e: React.FormEvent) {
     e.preventDefault();
@@ -289,6 +310,45 @@ export default function HomePage() {
                 className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-6 py-3.5 text-sm font-semibold text-[#1D1D1F] transition hover:bg-slate-50"
               >
                 See Plans &amp; Pricing
+              </a>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2.5 text-xs">
+              {androidDownloadUrl ? (
+                <a
+                  href={androidDownloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                  Download Mobile App (.apk)
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowMobileModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                  Download Mobile App (.apk)
+                </button>
+              )}
+              <a
+                href={playStoreUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50"
+              >
+                <GooglePlayBadgeIcon className="h-3.5 w-3.5" />
+                Google Play Store
+              </a>
+              <a
+                href="#downloads"
+                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 font-semibold text-slate-600 transition hover:text-[#1D1D1F]"
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                Windows (.exe)
               </a>
             </div>
 
@@ -724,10 +784,12 @@ export default function HomePage() {
                 Install the Windows desktop app for offline billing and safe backups, or connect
                 your field team using the Android app.
               </p>
-              <div className="mt-6 flex flex-wrap gap-3">
+              <div className="mt-6 flex flex-wrap items-center gap-3">
                 {storefront?.config.windowsDownloadUrl ? (
                   <a
                     href={storefront.config.windowsDownloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-xs font-semibold text-[#1D1D1F] transition hover:bg-slate-100"
                   >
                     <Monitor className="h-4 w-4 text-indigo-600" />
@@ -743,15 +805,40 @@ export default function HomePage() {
                     Get Windows App (.exe)
                   </button>
                 )}
-                {storefront?.config.androidDownloadUrl && (
+                {androidDownloadUrl ? (
                   <a
-                    href={storefront.config.androidDownloadUrl}
-                    className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-5 py-3 text-xs font-semibold text-white transition hover:bg-white/20"
+                    href={androidDownloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full bg-indigo-500 px-5 py-3 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-400"
                   >
                     <Smartphone className="h-4 w-4" />
-                    Download Android APK
+                    Download Mobile App (.apk)
                   </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowMobileModal(true)}
+                    className="inline-flex items-center gap-2 rounded-full bg-indigo-500 px-5 py-3 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-400"
+                  >
+                    <Smartphone className="h-4 w-4" />
+                    Download Mobile App (.apk)
+                  </button>
                 )}
+                <a
+                  href={playStoreUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2.5 rounded-full border border-white/25 bg-black/50 px-5 py-2.5 text-left text-white transition hover:bg-white/15"
+                >
+                  <GooglePlayBadgeIcon className="h-5 w-5 shrink-0" />
+                  <span className="leading-tight">
+                    <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-300">
+                      Get it on
+                    </span>
+                    <span className="block text-xs font-bold text-white">Google Play</span>
+                  </span>
+                </a>
                 <Link
                   href="/activate"
                   className="inline-flex items-center gap-2 rounded-full border border-white/25 px-5 py-3 text-xs font-semibold text-white transition hover:bg-white/10"
@@ -781,6 +868,81 @@ export default function HomePage() {
       </section>
 
       <StorefrontFooter />
+
+      {/* Mobile App Download Modal (when direct APK URL is not configured yet) */}
+      <AnimatePresence>
+        {showMobileModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    D.G.Yard One Android App
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Install via Google Play Store or request the direct APK installer.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileModal(false)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <a
+                  href={playStoreUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center justify-between rounded-2xl bg-[#1D1D1F] px-4 py-3.5 text-white transition hover:bg-slate-800"
+                >
+                  <div className="flex items-center gap-3">
+                    <GooglePlayBadgeIcon className="h-6 w-6 shrink-0" />
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                        Get it on
+                      </div>
+                      <div className="text-sm font-bold">Google Play Store</div>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-slate-300" />
+                </a>
+
+                <a
+                  href={whatsappApkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-emerald-900 transition hover:bg-emerald-100"
+                >
+                  <div className="flex items-center gap-3">
+                    <Download className="h-5 w-5 text-emerald-600" />
+                    <div>
+                      <div className="text-xs font-bold">Get Latest Direct APK via WhatsApp</div>
+                      <div className="text-[11px] text-emerald-700">
+                        Instant installer link on WhatsApp ({supportPhone})
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-emerald-700" />
+                </a>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 7-Day Free Trial Modal */}
       <AnimatePresence>

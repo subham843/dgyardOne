@@ -1905,6 +1905,7 @@ model StorefrontConfig {
   gstPercent                Int      @default(18) @map("gst_percent")
   windowsDownloadUrl        String?  @map("windows_download_url")
   androidDownloadUrl        String?  @map("android_download_url")
+  playStoreUrl              String?  @map("play_store_url")
   updatedAt                 DateTime @updatedAt @map("updated_at")
 
   @@map("storefront_config")

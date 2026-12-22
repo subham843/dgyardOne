@@ -63,6 +63,7 @@ import {
 } from '@/lib/api-client';
 import { getSnapshotCounts } from '@/lib/local-db';
 import { useAuth } from '@/lib/auth-context';
+import { stripBasePath, withBasePath } from '@/lib/base-path';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
 import {
   DesktopWorkstationFrame,
@@ -469,8 +470,8 @@ export function ErpShell({
   useEffect(() => {
     if (!loading && !user) {
       if (typeof window !== 'undefined' && !window.dgyardDesktop?.isDesktop) {
-        if (!window.location.pathname.startsWith('/login')) {
-          window.location.replace('/login/');
+        if (!stripBasePath(window.location.pathname).startsWith('/login')) {
+          window.location.replace(withBasePath('/login/'));
         }
       } else {
         router.replace('/login/');
@@ -586,7 +587,7 @@ export function ErpShell({
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
         <img
-          src="/dgyard-one-logo.png"
+          src={withBasePath('/dgyard-one-logo.png')}
           alt="D.G.Yard One"
           className="h-14 w-14 rounded-2xl object-cover shadow-xl shadow-indigo-500/20 animate-pulse"
         />
@@ -629,7 +630,7 @@ export function ErpShell({
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Link href="/dashboard" className="shrink-0 group">
             <img
-              src="/dgyard-one-logo.png"
+              src={withBasePath('/dgyard-one-logo.png')}
               alt="D.G.Yard One"
               className="h-10 w-10 rounded-2xl object-cover shadow-md shadow-indigo-500/15 transition-transform duration-200 group-hover:scale-105"
             />

@@ -4,10 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const outDir = path.resolve(__dirname, '..', 'out');
+const outDir = path.resolve(process.argv[2] || path.resolve(__dirname, '..', 'out'));
 
 if (!fs.existsSync(outDir)) {
-  console.error('[generate-desktop-ota] Missing apps/web/out directory.');
+  console.error(`[generate-desktop-ota] Missing directory: ${outDir}`);
   process.exit(1);
 }
 
@@ -20,7 +20,6 @@ function walk(dir) {
     const full = path.join(dir, entry.name);
     const rel = `/${path.relative(outDir, full).replace(/\\/g, '/')}`;
     if (entry.isDirectory()) {
-      // Desktop does not need Mobile Expo OTA bundles inside its cache
       if (rel === '/mobile-ota') continue;
       walk(full);
     } else if (entry.isFile()) {

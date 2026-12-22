@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ArrowRight, Menu, Sparkles, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { withBasePath } from '@/lib/base-path';
 
 export function StorefrontHeader({
   onStartTrial,
@@ -46,7 +47,7 @@ export function StorefrontHeader({
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5">
             <img
-              src="/dgyard-one-logo.png"
+              src={withBasePath('/dgyard-one-logo.png')}
               alt="D.G.Yard One"
               className="h-8 w-8 rounded-xl object-cover shadow-sm"
             />
@@ -143,13 +144,14 @@ export function StorefrontFooter() {
     <footer className="border-t border-slate-200/80 bg-[#F5F5F7] px-4 py-8 text-xs text-slate-500 print:hidden sm:px-6">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
-          <img src="/dgyard-one-logo.png" alt="D.G.Yard One" className="h-6 w-6 rounded-lg object-cover" />
+          <img src={withBasePath('/dgyard-one-logo.png')} alt="D.G.Yard One" className="h-6 w-6 rounded-lg object-cover" />
           <span className="font-semibold text-[#1D1D1F]">D.G.Yard One</span>
           <span className="text-slate-400">·</span>
           <span>Simple Billing, Stock &amp; Accounts</span>
         </div>
         <div className="flex flex-wrap gap-5 font-medium text-slate-600">
           <Link href="/#pricing" className="hover:text-[#1D1D1F]">Pricing</Link>
+          <Link href="/#downloads" className="hover:text-[#1D1D1F]">Download Apps</Link>
           <Link href="/purchase" className="hover:text-[#1D1D1F]">Buy Software</Link>
           <Link href="/activate" className="hover:text-[#1D1D1F]">Activate Key</Link>
           <Link href="/orders/track" className="hover:text-[#1D1D1F]">Track Order</Link>

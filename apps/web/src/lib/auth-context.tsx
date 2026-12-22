@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { PermissionCode, SubscriptionHealth, UserRoleCode } from '@dgyard/shared';
+import { withBasePath } from './base-path';
 import {
   OFFLINE_SESSION_TOKEN,
   apiFetch,
@@ -268,7 +269,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop) {
         router.replace(redirectTo);
       } else if (typeof window !== 'undefined') {
-        window.location.assign(redirectTo);
+        window.location.assign(withBasePath(redirectTo));
       } else {
         router.replace(redirectTo);
       }
@@ -353,7 +354,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== 'undefined' && window.dgyardDesktop?.isDesktop) {
       router.replace('/dgyardone');
     } else if (typeof window !== 'undefined') {
-      window.location.assign('/dgyardone/');
+      window.location.assign(withBasePath('/dgyardone/'));
     } else {
       router.replace('/dgyardone');
     }
@@ -438,7 +439,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       router.replace(normalizedTarget);
     } else if (typeof window !== 'undefined') {
-      window.location.replace(normalizedTarget);
+      window.location.replace(withBasePath(normalizedTarget));
     } else {
       setUser(null);
       router.replace(normalizedTarget);

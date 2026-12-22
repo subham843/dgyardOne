@@ -39,6 +39,7 @@ export interface StorefrontConfig {
   gstPercent: number;
   windowsDownloadUrl: string | null;
   androidDownloadUrl: string | null;
+  playStoreUrl?: string | null;
 }
 
 export interface StorefrontResponse {

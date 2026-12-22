@@ -22,6 +22,7 @@ import {
   type IndustryProfileCode,
 } from '@dgyard/shared';
 import { useAuth } from '@/lib/auth-context';
+import { withBasePath } from '@/lib/base-path';
 import { resetLocalBrowserCacheAndRehydrate } from '@/lib/local-db';
 import { createDesktopOfflineCompany } from '@/lib/offline-company';
 import type { DesktopCompanyEntry } from '@/types/desktop';
@@ -117,7 +118,7 @@ export default function LoginPage() {
         <header className="desktop-drag-region flex h-10 shrink-0 items-center justify-between border-b border-slate-300/80 bg-[#F2F4F8]/95 pl-4 pr-0 backdrop-blur-2xl">
           <div className="flex items-center gap-2">
             <img
-              src="/dgyard-one-logo.png"
+              src={withBasePath('/dgyard-one-logo.png')}
               alt="D.G.Yard One"
               className="h-5 w-5 rounded-md object-cover shadow-sm"
             />
@@ -139,7 +140,7 @@ export default function LoginPage() {
               <div>
                 <div className="flex items-center gap-3">
                   <img
-                    src="/dgyard-one-logo.png"
+                    src={withBasePath('/dgyard-one-logo.png')}
                     alt="D.G.Yard One"
                     className="h-12 w-12 rounded-[14px] object-cover shadow-md ring-1 ring-black/10"
                   />
@@ -429,7 +430,7 @@ export default function LoginPage() {
             />
             <div className="relative rounded-[22px] border border-white bg-white p-1 shadow-[0_14px_30px_-8px_rgba(79,70,229,0.22)]">
               <img
-                src="/dgyard-one-logo.png"
+                src={withBasePath('/dgyard-one-logo.png')}
                 alt="D.G.Yard One"
                 className="h-16 w-16 rounded-[18px] object-cover"
               />

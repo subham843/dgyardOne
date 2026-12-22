@@ -9,6 +9,7 @@ import {
   type ScannedPurchaseBillItem,
 } from '@dgyard/shared';
 import { apiFetch } from './api-client';
+import { withBasePath } from './base-path';
 
 export interface ScannedProductFields {
   name: string;
@@ -168,7 +169,7 @@ export async function extractLocalPdfText(
 ): Promise<{ text: string; usedOcr: boolean; pageCount: number }> {
   onStatus?.('Reading PDF locally with PDF.js...');
   const pdfjs = await import('pdfjs-dist');
-  pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+  pdfjs.GlobalWorkerOptions.workerSrc = withBasePath('/pdf.worker.min.mjs');
 
   const buffer = await file.arrayBuffer();
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });

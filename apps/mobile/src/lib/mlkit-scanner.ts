@@ -119,7 +119,8 @@ async function pickOrCaptureScanUri(source: 'camera' | 'gallery'): Promise<strin
     }
     const res = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
-      quality: 0.9,
+      quality: 0.75,
+      allowsEditing: false,
     });
     return res.canceled ? null : (res.assets[0]?.uri ?? null);
   }

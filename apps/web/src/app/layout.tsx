@@ -4,19 +4,20 @@ import '@fontsource-variable/jetbrains-mono';
 import './globals.css';
 import { MotionRootProvider } from '@/components/motion-primitives';
 import { AuthProvider } from '@/lib/auth-context';
+import { withBasePath } from '@/lib/base-path';
 
 export const metadata: Metadata = {
   title: 'D.G.Yard One — Good business runs in order',
   description:
     'Billing, stock, accounts and team operations in one dependable workspace for growing Indian businesses.',
-  manifest: '/manifest.webmanifest',
+  manifest: withBasePath('/manifest.webmanifest'),
   icons: {
     icon: [
-      { url: '/favicon.ico' },
-      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { url: withBasePath('/favicon.ico') },
+      { url: withBasePath('/icon-192.png'), sizes: '192x192', type: 'image/png' },
+      { url: withBasePath('/icon-512.png'), sizes: '512x512', type: 'image/png' },
     ],
-    apple: '/apple-icon.png',
+    apple: withBasePath('/apple-icon.png'),
   },
 };
 

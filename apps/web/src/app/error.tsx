@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { withBasePath } from '@/lib/base-path';
 
 const CHUNK_RELOAD_KEY = 'dgyard_chunk_reload_once';
 
@@ -54,7 +55,7 @@ export default function AppErrorBoundary({
           <button
             type="button"
             onClick={() => {
-              if (typeof window !== 'undefined') window.location.replace('/login/');
+              if (typeof window !== 'undefined') window.location.replace(withBasePath('/login/'));
             }}
             className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >

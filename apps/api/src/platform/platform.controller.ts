@@ -115,6 +115,7 @@ const storefrontSchema = z.object({
     gstPercent: z.number().int().min(0).max(40).optional(),
     windowsDownloadUrl: z.string().max(400).nullable().optional(),
     androidDownloadUrl: z.string().max(400).nullable().optional(),
+    playStoreUrl: z.string().max(400).nullable().optional(),
   }),
 });
 

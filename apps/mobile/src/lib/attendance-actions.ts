@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { getIstDateString } from '@dgyard/shared';
+import { requestInAppSelfie } from '../components/SelfieCameraModal';
 import { getStoredSession, mobileApiFetch } from './api';
 import {
   enqueueOfflineAction,
@@ -18,39 +18,54 @@ export interface AttendanceCaptureResult {
   message: string;
 }
 
+async function resolveCurrentAttendanceCoords(): Promise<{
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+}> {
+  const locPerm = await Location.requestForegroundPermissionsAsync();
+  if (locPerm.status !== 'granted') {
+    throw new Error('Location permission is required for Check-In / Check-Out.');
+  }
+  let pos: Location.LocationObject | null = null;
+  try {
+    pos = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.High,
+    });
+  } catch {
+    try {
+      pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+    } catch {
+      pos = await Location.getLastKnownPositionAsync();
+    }
+  }
+  if (!pos) {
+    throw new Error('Unable to read GPS coordinates. Please enable device Location and retry.');
+  }
+  return {
+    latitude: pos.coords.latitude,
+    longitude: pos.coords.longitude,
+    accuracy: pos.coords.accuracy ?? undefined,
+  };
+}
+
 export async function performSelfieGpsAttendance(
   type: 'CHECK_IN' | 'CHECK_OUT',
   memberId?: string,
 ): Promise<AttendanceCaptureResult> {
   const resolvedMemberId = memberId || (await getStoredSession()).user?.memberId || '';
-  const locPerm = await Location.requestForegroundPermissionsAsync();
-  if (locPerm.status !== 'granted') {
-    throw new Error('Location permission is required for Check-In / Check-Out.');
-  }
-  const pos = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.High,
-  });
-  const coords = {
-    latitude: pos.coords.latitude,
-    longitude: pos.coords.longitude,
-    accuracy: pos.coords.accuracy ?? undefined,
-  };
+  const coords = await resolveCurrentAttendanceCoords();
 
-  const camPerm = await ImagePicker.requestCameraPermissionsAsync();
-  if (camPerm.status !== 'granted') {
-    throw new Error('Camera permission is required for selfie attendance.');
-  }
-
-  const shot = await ImagePicker.launchCameraAsync({
-    cameraType: ImagePicker.CameraType.front,
-    quality: 0.7,
-    allowsEditing: false,
-  });
-  if (shot.canceled || !shot.assets[0]) {
+  // Uses in-app CameraX / AVFoundation front camera instead of launching an external camera
+  // intent, preventing Android 14 low-memory process kills & singleTask auto-close bugs.
+  const capturedUri = await requestInAppSelfie(type);
+  if (!capturedUri) {
     throw new Error('Selfie capture cancelled.');
   }
 
-  const compressed = await compressAttendancePhoto(shot.assets[0].uri);
+  const compressed = await compressAttendancePhoto(capturedUri);
   const payload = {
     latitude: coords.latitude,
     longitude: coords.longitude,

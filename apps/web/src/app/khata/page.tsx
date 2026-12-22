@@ -6,6 +6,7 @@ import { PAYMENT_MODES, type PaymentMode } from '@dgyard/shared';
 import { ErpShell } from '@/components/erp-shell';
 import { TallyCombobox, type TallyOption } from '@/components/tally-combobox';
 import { apiFetch } from '@/lib/api-client';
+import { withBasePath } from '@/lib/base-path';
 
 interface DealerBal {
   id: string;
@@ -149,7 +150,7 @@ export default function KhataPage() {
     setError(null);
     setSuccess(null);
     try {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const origin = typeof window !== 'undefined' ? `${window.location.origin}${withBasePath('/')}`.replace(/\/+$/, '') : '';
       const res = await apiFetch<{ whatsappUrl: string; message: string }>('/khata/reminders/send', {
         method: 'POST',
         body: JSON.stringify({
@@ -175,7 +176,7 @@ export default function KhataPage() {
         method: 'POST',
       });
       const fullUrl =
-        typeof window !== 'undefined' ? `${window.location.origin}${res.path}` : res.path;
+        typeof window !== 'undefined' ? `${window.location.origin}${withBasePath(res.path)}` : withBasePath(res.path);
       await navigator.clipboard.writeText(fullUrl);
       setSuccess(`Customer Statement link copied for ${dealer.shopName}!`);
       await loadSummary();

@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { PERMISSIONS, WEB_SIDEBAR_GROUPS, WEB_SIDEBAR_ITEMS } from '@dgyard/shared';
+import { withBasePath } from '@/lib/base-path';
 import type { DesktopLicenseStatus } from '@/types/desktop';
 
 type WebNavItem = (typeof WEB_SIDEBAR_ITEMS)[number];
@@ -288,7 +289,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
         <div className="desktop-no-drag flex min-w-0 items-center gap-2.5">
           <Link href="/dashboard" className="flex items-center gap-2 group">
             <img
-              src="/dgyard-one-logo.png"
+              src={withBasePath('/dgyard-one-logo.png')}
               alt="D.G.Yard One"
               className="h-6 w-6 rounded-lg object-cover shadow-sm ring-1 ring-black/10"
             />
