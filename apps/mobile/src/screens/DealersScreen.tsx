@@ -26,6 +26,7 @@ import {
   type MobileTallyLedger,
 } from '../components/TallyLedgerModal';
 import { mobileApiFetch } from '../lib/api';
+import { requestForegroundLocationWithDisclosure } from '../lib/location-permission';
 import {
   enqueueOfflineAction,
   generateClientRequestId,
@@ -185,8 +186,10 @@ export function DealersScreen({
   async function captureGpsForForm() {
     setError(null);
     try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status !== 'granted') {
+      const granted = await requestForegroundLocationWithDisclosure(
+        'to capture the customer or dealer shop GPS coordinates',
+      );
+      if (!granted) {
         setError('Location permission denied. Enable GPS to capture shop location.');
         return;
       }
@@ -210,8 +213,10 @@ export function DealersScreen({
     setSuccess(null);
     setBusy(true);
     try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status !== 'granted') {
+      const granted = await requestForegroundLocationWithDisclosure(
+        'to lock the verified customer or dealer shop GPS coordinates',
+      );
+      if (!granted) {
         setError('Location permission denied. Enable GPS to lock dealer location.');
         return;
       }

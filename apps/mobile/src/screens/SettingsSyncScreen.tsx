@@ -18,6 +18,8 @@ import { SegmentedControl, StatusPill } from '../components/IosUi';
 import { mobileApiFetch } from '../lib/api';
 import { setMobileSessionPrintFormat } from '../lib/pdf-share';
 import {
+  ACCOUNT_DELETION_URL,
+  PRIVACY_POLICY_URL,
   applyOtaReload,
   checkMobileUpdates,
   getCurrentMobileVersion,
@@ -83,7 +85,7 @@ export function SettingsSyncScreen({
   const [pushStatus, setPushStatus] = useState<PushRegistrationStatus>(() =>
     getPushRegistrationStatus(),
   );
-  const [availableApkUrl, setAvailableApkUrl] = useState<string | null>(null);
+  const [availableStoreUrl, setAvailableStoreUrl] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -358,16 +360,16 @@ export function SettingsSyncScreen({
                   setCheckingUpdate(true);
                   setErr(null);
                   setMsg(null);
-                  setAvailableApkUrl(null);
+                  setAvailableStoreUrl(null);
                   try {
                     const res = await checkMobileUpdates();
                     if (res.otaReady) {
                       setMsg('New update downloaded. Restarting app...');
                       await applyOtaReload();
-                    } else if (res.apkUpdate) {
-                      setAvailableApkUrl(res.apkUpdate.apkUrl);
+                    } else if (res.storeUpdate) {
+                      setAvailableStoreUrl(res.storeUpdate.storeUrl);
                       setMsg(
-                        `Version ${res.apkUpdate.latestVersion} is available! ${res.apkUpdate.releaseNotes ?? ''}`.trim(),
+                        `Version ${res.storeUpdate.latestVersion} is available on Google Play! ${res.storeUpdate.releaseNotes ?? ''}`.trim(),
                       );
                     } else {
                       setMsg(`You are using the latest version (v${res.currentVersion}).`);
@@ -382,12 +384,12 @@ export function SettingsSyncScreen({
                   {checkingUpdate ? 'Checking...' : 'Check for Update'}
                 </Text>
               </TouchableOpacity>
-              {availableApkUrl && (
+              {availableStoreUrl && (
                 <TouchableOpacity
-                  onPress={() => void Linking.openURL(availableApkUrl)}
+                  onPress={() => void Linking.openURL(availableStoreUrl)}
                   style={[commonStyles.outlineBtn, { flex: 1 }]}
                 >
-                  <Text style={commonStyles.outlineBtnText}>Download Update</Text>
+                  <Text style={commonStyles.outlineBtnText}>Update on Play Store</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -395,11 +397,27 @@ export function SettingsSyncScreen({
 
           {/* Privacy & Security Summary */}
           <View style={commonStyles.card}>
-            <Text style={commonStyles.cardTitle}>Security &amp; Data Privacy</Text>
+            <Text style={commonStyles.cardTitle}>Security, Privacy &amp; Data Deletion</Text>
             <Text style={styles.sub}>
               Your account session, field attendance and business entries are encrypted in transit and
               stored securely within your organization workspace.
             </Text>
+            <View style={[styles.rowGap, { marginTop: 12 }]}>
+              <TouchableOpacity
+                onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)}
+                style={[commonStyles.outlineBtn, { flex: 1 }]}
+              >
+                <Text style={commonStyles.outlineBtnText}>Privacy Policy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => void Linking.openURL(ACCOUNT_DELETION_URL)}
+                style={[commonStyles.outlineBtn, { flex: 1, borderColor: '#FECDD3' }]}
+              >
+                <Text style={[commonStyles.outlineBtnText, { color: COLORS.rose }]}>
+                  Delete Account / Data
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       )}

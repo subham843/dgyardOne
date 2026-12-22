@@ -2,7 +2,7 @@
   "expo": {
     "name": "D.G.Yard One",
     "slug": "dgyard-cosmetic-erp",
-    "version": "0.2.12",
+    "version": "0.2.13",
     "runtimeVersion": "2",
     "updates": {
       "enabled": true,
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.dgyard.erp",
-      "versionCode": 14,
+      "versionCode": 15,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -30,8 +30,6 @@
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION",
         "POST_NOTIFICATIONS"
       ]
     },
@@ -52,8 +50,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "D.G.Yard One uses GPS for attendance check-in/out and field visit verification.",
-          "locationAlwaysAndWhenInUsePermission": "D.G.Yard One shares duty location during working hours (09:00-20:00 IST) when consented."
+          "locationWhenInUsePermission": "D.G.Yard One uses foreground GPS only when you mark attendance Check-In/Out, verify field visits, or lock a customer shop location."
         }
       ],
       [

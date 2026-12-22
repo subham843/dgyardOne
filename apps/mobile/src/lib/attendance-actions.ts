@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { getIstDateString } from '@dgyard/shared';
 import { requestInAppSelfie } from '../components/SelfieCameraModal';
+import { requestForegroundLocationWithDisclosure } from './location-permission';
 import { getStoredSession, mobileApiFetch } from './api';
 import {
   enqueueOfflineAction,
@@ -23,8 +24,10 @@ async function resolveCurrentAttendanceCoords(): Promise<{
   longitude: number;
   accuracy?: number;
 }> {
-  const locPerm = await Location.requestForegroundPermissionsAsync();
-  if (locPerm.status !== 'granted') {
+  const granted = await requestForegroundLocationWithDisclosure(
+    'to record and verify your attendance Check-In / Check-Out coordinates',
+  );
+  if (!granted) {
     throw new Error('Location permission is required for Check-In / Check-Out.');
   }
   let pos: Location.LocationObject | null = null;

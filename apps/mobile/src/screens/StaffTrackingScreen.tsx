@@ -23,6 +23,7 @@ import {
 } from '@dgyard/shared';
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { mobileApiFetch } from '../lib/api';
+import { requestForegroundLocationWithDisclosure } from '../lib/location-permission';
 import { enqueueOfflineAction } from '../lib/offline-db';
 import { COLORS, RADIUS, commonStyles, formatShortDate } from '../lib/theme';
 
@@ -293,8 +294,10 @@ export function StaffTrackingScreen({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status !== 'granted') {
+      const granted = await requestForegroundLocationWithDisclosure(
+        'to record your active duty shift location check-in',
+      );
+      if (!granted) {
         setErrorMsg('Location permission is required for duty GPS ping.');
         return;
       }

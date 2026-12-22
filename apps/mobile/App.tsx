@@ -338,7 +338,7 @@ export default function App() {
           )
         ) {
           void checkMobileUpdates().then((res) => {
-            if (res.otaReady || res.apkUpdate) {
+            if (res.otaReady || res.storeUpdate) {
               setUpdatePrompt(res);
             }
           });
@@ -611,7 +611,7 @@ export default function App() {
         info.title?.toLowerCase().includes('app update')
       ) {
         void checkMobileUpdates().then((res) => {
-          if (res.otaReady || res.apkUpdate) {
+          if (res.otaReady || res.storeUpdate) {
             setUpdatePrompt(res);
           }
         });
@@ -649,7 +649,7 @@ export default function App() {
     if (Date.now() - updateCheckedAtRef.current > 30 * 60 * 1000) {
       updateCheckedAtRef.current = Date.now();
       void checkMobileUpdates().then((res) => {
-        if (res.otaReady || res.apkUpdate) {
+        if (res.otaReady || res.storeUpdate) {
           setUpdatePrompt(res);
         }
       });
@@ -676,7 +676,7 @@ export default function App() {
             if (Date.now() - updateCheckedAtRef.current > 30 * 60 * 1000) {
               updateCheckedAtRef.current = Date.now();
               void checkMobileUpdates().then((res) => {
-                if (res.otaReady || res.apkUpdate) {
+                if (res.otaReady || res.storeUpdate) {
                   setUpdatePrompt(res);
                 }
               });
@@ -1163,7 +1163,7 @@ export default function App() {
         transparent
         animationType="fade"
         onRequestClose={() => {
-          if (!updatePrompt?.apkUpdate?.forceUpdate) setUpdatePrompt(null);
+          if (!updatePrompt?.storeUpdate?.forceUpdate) setUpdatePrompt(null);
         }}
       >
         <View style={styles.updateBackdrop}>
@@ -1174,16 +1174,16 @@ export default function App() {
             <Text style={styles.updateTitle}>
               {updatePrompt?.otaReady
                 ? 'New UI & Fixes Downloaded'
-                : `Version ${updatePrompt?.apkUpdate?.latestVersion ?? ''} Ready`}
+                : `Version ${updatePrompt?.storeUpdate?.latestVersion ?? ''} Ready`}
             </Text>
             <Text style={styles.updateSub}>
               {updatePrompt?.otaReady
                 ? `Installed v${getCurrentMobileVersion()}. Tap below to reload and apply instant improvements.`
-                : updatePrompt?.apkUpdate?.releaseNotes ||
-                  `You are running v${updatePrompt?.currentVersion ?? '0.1.0'}. Download the latest D.G.Yard One APK build.`}
+                : updatePrompt?.storeUpdate?.releaseNotes ||
+                  `You are running v${updatePrompt?.currentVersion ?? '0.2.13'}. Update D.G.Yard One from Google Play Store for the latest improvements.`}
             </Text>
             <View style={styles.updateBtns}>
-              {!updatePrompt?.apkUpdate?.forceUpdate && (
+              {!updatePrompt?.storeUpdate?.forceUpdate && (
                 <TouchableOpacity
                   onPress={() => setUpdatePrompt(null)}
                   style={styles.updateLaterBtn}
@@ -1195,8 +1195,8 @@ export default function App() {
                 onPress={() => {
                   if (updatePrompt?.otaReady) {
                     void applyOtaReload();
-                  } else if (updatePrompt?.apkUpdate?.apkUrl) {
-                    void Linking.openURL(updatePrompt.apkUpdate.apkUrl);
+                  } else if (updatePrompt?.storeUpdate?.storeUrl) {
+                    void Linking.openURL(updatePrompt.storeUpdate.storeUrl);
                   } else {
                     setUpdatePrompt(null);
                     navigateTo('settings');
@@ -1207,8 +1207,8 @@ export default function App() {
                 <Text style={styles.updateNowTxt}>
                   {updatePrompt?.otaReady
                     ? 'Restart App'
-                    : updatePrompt?.apkUpdate?.apkUrl
-                      ? 'Download APK'
+                    : updatePrompt?.storeUpdate?.storeUrl
+                      ? 'Update on Google Play'
                       : 'Open Settings'}
                 </Text>
               </TouchableOpacity>

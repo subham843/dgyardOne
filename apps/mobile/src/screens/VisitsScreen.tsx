@@ -11,6 +11,7 @@ import {
 import * as Location from 'expo-location';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { mobileApiFetch } from '../lib/api';
+import { requestForegroundLocationWithDisclosure } from '../lib/location-permission';
 import { enqueueOfflineAction, getCachedDealers } from '../lib/offline-db';
 import { isDeviceOnline } from '../lib/sync-engine';
 import { COLORS, commonStyles } from '../lib/theme';
@@ -142,8 +143,10 @@ export function VisitsScreen({
 
   async function captureCoords(): Promise<{ latitude?: number; longitude?: number }> {
     try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status !== 'granted') return {};
+      const granted = await requestForegroundLocationWithDisclosure(
+        'to verify field visit Check-In and Check-Out coordinates at customer locations',
+      );
+      if (!granted) return {};
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });

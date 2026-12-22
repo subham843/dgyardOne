@@ -2,10 +2,15 @@ import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { mobileApiFetch } from './api';
 
+export const PLAY_STORE_APP_URL =
+  'https://play.google.com/store/apps/details?id=com.dgyard.erp';
+export const PRIVACY_POLICY_URL = 'https://dgyard.com/dgyardone/privacy/';
+export const ACCOUNT_DELETION_URL =
+  'https://dgyard.com/dgyardone/privacy/#delete-account';
+
 export interface AppReleaseInfo {
   latestVersion: string;
   minVersion: string | null;
-  apkUrl: string | null;
   releaseNotes: string | null;
   forceUpdate: boolean;
   updatedAt: string | null;
@@ -14,16 +19,16 @@ export interface AppReleaseInfo {
 export interface MobileUpdateCheckResult {
   currentVersion: string;
   otaReady: boolean;
-  apkUpdate: {
+  storeUpdate: {
     latestVersion: string;
-    apkUrl: string | null;
+    storeUrl: string;
     releaseNotes: string | null;
     forceUpdate: boolean;
   } | null;
 }
 
 export function getCurrentMobileVersion(): string {
-  return Constants.expoConfig?.version || '0.1.0';
+  return Constants.expoConfig?.version || '0.2.13';
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -57,16 +62,16 @@ export async function checkMobileUpdates(): Promise<MobileUpdateCheckResult> {
     // OTA check skipped safely in dev / offline / self-hosted builds
   }
 
-  let apkUpdate: MobileUpdateCheckResult['apkUpdate'] = null;
+  let storeUpdate: MobileUpdateCheckResult['storeUpdate'] = null;
   try {
     const release = await mobileApiFetch<AppReleaseInfo>('/business/app-release');
     if (release?.latestVersion && compareVersions(release.latestVersion, currentVersion) > 0) {
       const belowMin = Boolean(
         release.minVersion && compareVersions(release.minVersion, currentVersion) > 0,
       );
-      apkUpdate = {
+      storeUpdate = {
         latestVersion: release.latestVersion,
-        apkUrl: release.apkUrl,
+        storeUrl: PLAY_STORE_APP_URL,
         releaseNotes: release.releaseNotes,
         forceUpdate: Boolean(release.forceUpdate || belowMin),
       };
@@ -75,7 +80,7 @@ export async function checkMobileUpdates(): Promise<MobileUpdateCheckResult> {
     // Ignore transient release check failure
   }
 
-  return { currentVersion, otaReady, apkUpdate };
+  return { currentVersion, otaReady, storeUpdate };
 }
 
 export async function applyOtaReload(): Promise<void> {
