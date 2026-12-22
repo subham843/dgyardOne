@@ -17,6 +17,11 @@ ios/
 *.msi
 *.blockmap
 *.AppImage
+*.aab
+*.apk
+*.jks
+*.keystore
+keystore.properties
 
 # Environment & Secrets
 .env

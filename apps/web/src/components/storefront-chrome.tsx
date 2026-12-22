@@ -155,6 +155,7 @@ export function StorefrontFooter() {
           <Link href="/purchase" className="hover:text-[#1D1D1F]">Buy Software</Link>
           <Link href="/activate" className="hover:text-[#1D1D1F]">Activate Key</Link>
           <Link href="/orders/track" className="hover:text-[#1D1D1F]">Track Order</Link>
+          <Link href="/privacy" className="hover:text-[#1D1D1F]">Privacy Policy</Link>
           <Link href="/login" className="hover:text-[#1D1D1F]">Customer Login</Link>
           <Link href="/portal" className="hover:text-[#1D1D1F]">License Portal</Link>
         </div>

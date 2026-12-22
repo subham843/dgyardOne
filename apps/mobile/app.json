@@ -59,7 +59,8 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "D.G.Yard One captures compressed attendance check-in/out selfies."
+          "cameraPermission": "D.G.Yard One captures compressed attendance check-in/out selfies.",
+          "microphonePermission": false
         }
       ],
       [
