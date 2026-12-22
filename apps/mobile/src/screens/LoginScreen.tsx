@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StatusBar,
@@ -30,6 +31,7 @@ import {
   mobileApiFetch,
   saveStoredSession,
 } from '../lib/api';
+import { PRIVACY_POLICY_URL } from '../lib/app-updater';
 import {
   ensureMobileTenantScope,
   saveOfflineAuthVerifier,
@@ -45,9 +47,22 @@ export function LoginScreen({
 }) {
   const reduced = useReducedMotion();
   const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const fullNameInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const regMobileInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const regEmailInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const regPassInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [companyName, setCompanyName] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [regMobile, setRegMobile] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,6 +108,31 @@ export function LoginScreen({
     transform: [{ scale: haloScale.value }],
   }));
 
+  async function completeCloudSignIn(loginId: string, loginSecret: string) {
+    const data = await mobileApiFetch<{
+      accessToken: string;
+      refreshToken: string;
+      user: MobileSessionUser;
+    }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: loginId,
+        password: loginSecret,
+        platform: 'ANDROID',
+        deviceName: `D.G.Yard One Mobile (Android ${Platform.Version})`,
+      }),
+    });
+    await saveStoredSession(data.accessToken, data.refreshToken, data.user);
+    await ensureMobileTenantScope(`${data.user.business.id}:${data.user.memberId}`);
+    await saveOfflineAuthVerifier(loginId, loginSecret, data.user);
+    try {
+      await pullMastersToCache(false);
+    } catch {
+      // Offline or limited role continues smoothly
+    }
+    onLoggedIn(data.user, false);
+  }
+
   async function handleLogin() {
     if (!identifier.trim() || !password) {
       setError('Enter mobile/email and password.');
@@ -101,28 +141,7 @@ export function LoginScreen({
     setLoading(true);
     setError(null);
     try {
-      const data = await mobileApiFetch<{
-        accessToken: string;
-        refreshToken: string;
-        user: MobileSessionUser;
-      }>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          identifier: identifier.trim(),
-          password,
-          platform: 'ANDROID',
-          deviceName: `D.G.Yard One Mobile (Android ${Platform.Version})`,
-        }),
-      });
-      await saveStoredSession(data.accessToken, data.refreshToken, data.user);
-      await ensureMobileTenantScope(`${data.user.business.id}:${data.user.memberId}`);
-      await saveOfflineAuthVerifier(identifier.trim(), password, data.user);
-      try {
-        await pullMastersToCache(false);
-      } catch {
-        // Offline or limited role continues smoothly
-      }
-      onLoggedIn(data.user, false);
+      await completeCloudSignIn(identifier.trim(), password);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       const canTryOffline =
@@ -142,6 +161,56 @@ export function LoginScreen({
       } else {
         setError(msg || 'Invalid credentials.');
       }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRegister() {
+    const cleanBiz = companyName.trim();
+    const cleanName = fullName.trim();
+    const cleanMobile = regMobile.trim();
+    const cleanEmail = regEmail.trim().toLowerCase();
+
+    if (cleanBiz.length < 2) {
+      setError('Enter your Business / Shop name.');
+      return;
+    }
+    if (cleanName.length < 2) {
+      setError('Enter your full name.');
+      return;
+    }
+    if (cleanMobile.length < 8) {
+      setError('Enter a valid mobile number.');
+      return;
+    }
+    if (!cleanEmail.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (regPassword.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      await mobileApiFetch<{ trialStarted: boolean }>('/storefront/trial', {
+        method: 'POST',
+        body: JSON.stringify({
+          companyName: cleanBiz,
+          customerName: cleanName,
+          customerMobile: cleanMobile,
+          customerEmail: cleanEmail,
+          password: regPassword,
+          planTier: 'CLOUD',
+        }),
+      });
+      await completeCloudSignIn(cleanMobile, regPassword);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setError(msg || 'Unable to create workspace right now. Please check internet connection.');
     } finally {
       setLoading(false);
     }
@@ -192,6 +261,33 @@ export function LoginScreen({
         <View style={styles.glassCard}>
           <View style={styles.glassSpecularTop} pointerEvents="none" />
 
+          <View style={styles.modeSwitch}>
+            <TouchableOpacity
+              disabled={loading}
+              onPress={() => {
+                setError(null);
+                setMode('login');
+              }}
+              style={[styles.modeTab, mode === 'login' && styles.modeTabActive]}
+            >
+              <Text style={[styles.modeTabTxt, mode === 'login' && styles.modeTabTxtActive]}>
+                Sign In
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              disabled={loading}
+              onPress={() => {
+                setError(null);
+                setMode('register');
+              }}
+              style={[styles.modeTab, mode === 'register' && styles.modeTabActive]}
+            >
+              <Text style={[styles.modeTabTxt, mode === 'register' && styles.modeTabTxtActive]}>
+                New User? Register
+              </Text>
+            </TouchableOpacity>
+          </View>
+
           {error ? (
             <Animated.View
               entering={reduced ? undefined : FadeIn.duration(200)}
@@ -201,64 +297,178 @@ export function LoginScreen({
             </Animated.View>
           ) : null}
 
-          <View style={styles.inputBox}>
-            <TextInput
-              value={identifier}
-              onChangeText={setIdentifier}
-              editable={!loading}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="default"
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => passwordInputRef.current?.focus()}
-              placeholder="Mobile or Email"
-              placeholderTextColor="#94A3B8"
-              style={styles.glassInput}
-            />
-          </View>
+          {mode === 'login' ? (
+            <>
+              <View style={styles.inputBox}>
+                <TextInput
+                  value={identifier}
+                  onChangeText={setIdentifier}
+                  editable={!loading}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="default"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => passwordInputRef.current?.focus()}
+                  placeholder="Mobile or Email"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.glassInput}
+                />
+              </View>
 
-          <View style={[styles.inputBox, styles.passwordRow]}>
-            <TextInput
-              ref={passwordInputRef}
-              value={password}
-              onChangeText={setPassword}
-              editable={!loading}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="done"
-              onSubmitEditing={() => void handleLogin()}
-              placeholder="Password"
-              placeholderTextColor="#94A3B8"
-              style={[styles.glassInput, { flex: 1 }]}
-            />
-            <TouchableOpacity
-              onPress={() => setShowPassword((v) => !v)}
-              style={styles.eyeGlassBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Text style={styles.eyeTxt}>{showPassword ? 'Hide' : 'Show'}</Text>
-            </TouchableOpacity>
-          </View>
+              <View style={[styles.inputBox, styles.passwordRow]}>
+                <TextInput
+                  ref={passwordInputRef}
+                  value={password}
+                  onChangeText={setPassword}
+                  editable={!loading}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleLogin()}
+                  placeholder="Password"
+                  placeholderTextColor="#94A3B8"
+                  style={[styles.glassInput, { flex: 1 }]}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword((v) => !v)}
+                  style={styles.eyeGlassBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={styles.eyeTxt}>{showPassword ? 'Hide' : 'Show'}</Text>
+                </TouchableOpacity>
+              </View>
 
-          <PressableScale
-            disabled={loading}
-            onPress={() => void handleLogin()}
-            style={[styles.ctaBtn, { opacity: loading ? 0.72 : 1 }]}
-          >
-            <View style={styles.ctaSpecular} pointerEvents="none" />
-            {loading ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.ctaTxt}>Sign In  →</Text>
-            )}
-          </PressableScale>
+              <PressableScale
+                disabled={loading}
+                onPress={() => void handleLogin()}
+                style={[styles.ctaBtn, { opacity: loading ? 0.72 : 1 }]}
+              >
+                <View style={styles.ctaSpecular} pointerEvents="none" />
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.ctaTxt}>Sign In  →</Text>
+                )}
+              </PressableScale>
+            </>
+          ) : (
+            <>
+              <Text style={styles.trialNote}>
+                Start your 7-day free business workspace — no payment required.
+              </Text>
+
+              <View style={styles.inputBox}>
+                <TextInput
+                  value={companyName}
+                  onChangeText={setCompanyName}
+                  editable={!loading}
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => fullNameInputRef.current?.focus()}
+                  placeholder="Business / Shop Name"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.glassInput}
+                />
+              </View>
+
+              <View style={styles.inputBox}>
+                <TextInput
+                  ref={fullNameInputRef}
+                  value={fullName}
+                  onChangeText={setFullName}
+                  editable={!loading}
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => regMobileInputRef.current?.focus()}
+                  placeholder="Your Full Name"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.glassInput}
+                />
+              </View>
+
+              <View style={styles.inputBox}>
+                <TextInput
+                  ref={regMobileInputRef}
+                  value={regMobile}
+                  onChangeText={setRegMobile}
+                  editable={!loading}
+                  keyboardType="phone-pad"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => regEmailInputRef.current?.focus()}
+                  placeholder="Mobile Number"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.glassInput}
+                />
+              </View>
+
+              <View style={styles.inputBox}>
+                <TextInput
+                  ref={regEmailInputRef}
+                  value={regEmail}
+                  onChangeText={setRegEmail}
+                  editable={!loading}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => regPassInputRef.current?.focus()}
+                  placeholder="Email Address"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.glassInput}
+                />
+              </View>
+
+              <View style={[styles.inputBox, styles.passwordRow]}>
+                <TextInput
+                  ref={regPassInputRef}
+                  value={regPassword}
+                  onChangeText={setRegPassword}
+                  editable={!loading}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleRegister()}
+                  placeholder="Create Password (min 6 chars)"
+                  placeholderTextColor="#94A3B8"
+                  style={[styles.glassInput, { flex: 1 }]}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword((v) => !v)}
+                  style={styles.eyeGlassBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={styles.eyeTxt}>{showPassword ? 'Hide' : 'Show'}</Text>
+                </TouchableOpacity>
+              </View>
+
+              <PressableScale
+                disabled={loading}
+                onPress={() => void handleRegister()}
+                style={[styles.ctaBtn, { opacity: loading ? 0.72 : 1 }]}
+              >
+                <View style={styles.ctaSpecular} pointerEvents="none" />
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.ctaTxt}>Create Free Workspace  →</Text>
+                )}
+              </PressableScale>
+            </>
+          )}
         </View>
 
         <View style={styles.quietFooter}>
           <View style={styles.quietDot} />
           <Text style={styles.quietTxt}>Secure Cloud Workspace</Text>
+          <Text style={styles.quietTxt}>•</Text>
+          <TouchableOpacity onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)}>
+            <Text style={styles.privacyLink}>Privacy Policy</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -489,5 +699,47 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#64748B',
     letterSpacing: 0.3,
+  },
+  privacyLink: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4F46E5',
+    textDecorationLine: 'underline',
+  },
+  modeSwitch: {
+    flexDirection: 'row',
+    backgroundColor: '#EEF2FF',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  modeTab: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 11,
+    alignItems: 'center',
+  },
+  modeTabActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  modeTabTxt: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  modeTabTxtActive: {
+    color: '#4F46E5',
+  },
+  trialNote: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
+    textAlign: 'center',
+    lineHeight: 16,
   },
 });
