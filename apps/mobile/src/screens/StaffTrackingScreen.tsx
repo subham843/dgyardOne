@@ -541,7 +541,7 @@ export function StaffTrackingScreen({
         </>
       )}
 
-      <Modal visible={staffModalOpen} transparent animationType="slide">
+      <Modal visible={staffModalOpen} transparent animationType="none">
         <View style={styles.modalBackdrop}>
           <ScrollView contentContainerStyle={styles.modalCard}>
             <Text style={styles.name}>{editingId ? 'Edit Staff Shift & Salary' : 'Add Staff Account'}</Text>
@@ -622,7 +622,7 @@ export function StaffTrackingScreen({
           </ScrollView>
         </View>
       </Modal>
-      <Modal visible={Boolean(previewPhoto)} transparent animationType="fade">
+      <Modal visible={Boolean(previewPhoto)} transparent animationType="none">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.name}>{previewPhoto?.staffName}</Text>

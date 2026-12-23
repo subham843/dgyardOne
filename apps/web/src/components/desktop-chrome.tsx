@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -282,9 +281,9 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
       : 'Workstation Active';
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#E9EDF4] text-slate-900 print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
-      {/* APPLE-STYLE UNIFIED FRAMELESS WINDOW TITLEBAR */}
-      <header className="desktop-drag-region z-40 flex h-10 shrink-0 items-center justify-between gap-3 border-b border-slate-300/80 bg-[#F2F4F8]/95 pl-3 pr-0 backdrop-blur-2xl select-none print:hidden">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#EFECE5] text-[#171A18] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
+      {/* CLEAN WORKSTATION TITLEBAR */}
+      <header className="desktop-drag-region z-40 flex h-10 shrink-0 items-center justify-between gap-3 border-b border-[#DCD7CC] bg-[#F3F1EB] pl-3 pr-0 select-none print:hidden">
         {/* Left: Brand Identity + Company Switcher Capsule */}
         <div className="desktop-no-drag flex min-w-0 items-center gap-2.5">
           <Link href="/dashboard" className="flex items-center gap-2 group">
@@ -293,21 +292,21 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
               alt="D.G.Yard One"
               className="h-6 w-6 rounded-lg object-cover shadow-sm ring-1 ring-black/10"
             />
-            <span className="text-[12.5px] font-bold tracking-tight text-slate-900">
+            <span className="text-[12.5px] font-bold tracking-tight text-[#171A18]">
               D.G.Yard One
             </span>
           </Link>
 
-          <span className="h-3.5 w-px bg-slate-300" />
+          <span className="h-3.5 w-px bg-[#D4CFC3]" />
 
           {!user.business.id.startsWith('offline-') && !isOfflineSession ? (
             <button
               type="button"
               onClick={onOpenCompanyModal}
               title="Switch or Create Company"
-              className="inline-flex max-w-[210px] items-center gap-1.5 rounded-md border border-slate-300/80 bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-slate-700 shadow-[0_1px_1px_rgba(0,0,0,0.03)] hover:border-[#0071E3]/50 hover:text-[#0071E3]"
+              className="inline-flex max-w-[210px] items-center gap-1.5 rounded-md border border-[#D4CFC3] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#171A18] hover:border-[#163A32] hover:text-[#163A32]"
             >
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#0071E3]" />
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#163A32]" />
               <span className="truncate">{user.business.name}</span>
               <ChevronDown className="h-3 w-3 shrink-0 opacity-65" />
             </button>
@@ -343,7 +342,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
           <button
             type="button"
             onClick={onOpenPalette}
-            className="flex w-[240px] lg:w-[340px] items-center justify-between gap-2 rounded-lg border border-slate-300/90 bg-white/95 px-3 py-1 text-[11.5px] text-slate-500 shadow-[inset_0_1px_1px_rgba(0,0,0,0.03)] transition-all hover:border-[#0071E3]/60 hover:text-slate-800"
+            className="flex w-[240px] lg:w-[340px] items-center justify-between gap-2 rounded-lg border border-[#D4CFC3] bg-white px-3 py-1 text-[11.5px] text-slate-500 hover:border-[#163A32] hover:text-[#171A18]"
           >
             <span className="flex items-center gap-2 truncate">
               <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -362,7 +361,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
               type="button"
               onClick={() => void window.dgyardDesktop?.ota?.applyAndReload()}
               title={`Instant UI update (${otaReadyVersion}) downloaded — click to apply now`}
-              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white shadow-sm hover:bg-emerald-700 animate-pulse"
+              className="inline-flex items-center gap-1 rounded-md bg-[#C85A32] px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-[#B04823]"
             >
               <RefreshCw className="h-3 w-3" />
               <span>Update Ready • Reload</span>
@@ -372,7 +371,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
             {canCreateSales && (
               <Link
                 href="/sales"
-                className="inline-flex items-center gap-1 rounded-md bg-[#0071E3] px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm hover:bg-[#0062C4]"
+                className="inline-flex items-center gap-1 rounded-md bg-[#163A32] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0D2620]"
               >
                 <Plus className="h-3 w-3" />
                 <span>Bill</span>
@@ -416,7 +415,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
               disabled={syncing || !isOnline}
               onClick={onRunSync}
               title="Sync Now"
-              className="rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-[#0071E3] disabled:opacity-40"
+              className="rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-[#163A32] disabled:opacity-40"
             >
               <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
             </button>
@@ -447,7 +446,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
             type="button"
             disabled={returningToAdmin}
             onClick={onReturnToPlatformAdmin}
-            className="rounded-md bg-[#0071E3] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#0062C4] disabled:opacity-60"
+            className="rounded-md bg-[#163A32] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#0D2620] disabled:opacity-60"
           >
             {returningToAdmin ? 'Returning...' : 'Back to DGYARDONE Admin'}
           </button>
@@ -456,20 +455,20 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
 
       {/* MIDDLE SPLIT-PANE SOFTWARE WORKSPACE */}
       <div className="flex min-h-0 flex-1 overflow-hidden print:block print:overflow-visible">
-        {/* LEFT APPLE FINDER VIBRANCY SIDEBAR */}
-        <aside className="flex w-[244px] shrink-0 flex-col border-r border-slate-300/80 bg-[#E8ECF3]/95 select-none print:hidden">
+        {/* LEFT WORKSTATION SIDEBAR (WARM STONE) */}
+        <aside className="flex w-[244px] shrink-0 flex-col border-r border-[#DCD7CC] bg-[#F1EFE9] select-none print:hidden">
           {/* Quick Function Launch Dock */}
           {quickDock.length > 0 && (
-            <div className="grid grid-cols-2 gap-1.5 border-b border-slate-300/70 p-2.5">
+            <div className="grid grid-cols-2 gap-1.5 border-b border-[#DCD7CC] p-2.5">
               {quickDock.map((d) => (
                 <button
                   key={d.href}
                   type="button"
                   onClick={() => onNavigate(d.href)}
-                  className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition-all ${
+                  className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left ${
                     pathname === d.href || pathname === `${d.href}/`
-                      ? 'border-[#0071E3] bg-[#0071E3] text-white shadow-sm'
-                      : 'border-slate-300/75 bg-white/85 text-slate-700 hover:border-[#0071E3]/45 hover:bg-white'
+                      ? 'border-[#163A32] bg-[#163A32] text-white'
+                      : 'border-[#D4CFC3] bg-white text-[#171A18] hover:border-[#163A32]/50'
                   }`}
                 >
                   <span className="truncate text-[11px] font-semibold">{d.label}</span>
@@ -534,10 +533,10 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
                                 writeSavedSidebarScroll(desktopNavRef.current.scrollTop);
                               }
                             }}
-                            className={`flex h-8 items-center justify-between rounded-lg px-2.5 text-[12.5px] font-medium transition-colors ${
+                            className={`flex h-8 items-center justify-between rounded-lg px-2.5 text-[12.5px] font-medium ${
                               active
-                                ? 'bg-[#0071E3] text-white shadow-[0_1px_2px_rgba(0,113,227,0.35)]'
-                                : 'text-slate-700 hover:bg-white/65 hover:text-slate-950'
+                                ? 'bg-[#163A32] text-white'
+                                : 'text-[#333834] hover:bg-white/80 hover:text-[#171A18]'
                             }`}
                           >
                             <span className="flex min-w-0 items-center gap-2">
@@ -562,16 +561,16 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
           </nav>
 
           {/* Pinned Operator & Vault Footer */}
-          <div className="border-t border-slate-300/80 bg-[#E2E7F0]/90 p-2.5 space-y-1.5">
-            <div className="flex items-center gap-2 rounded-lg border border-slate-300/70 bg-white/85 px-2.5 py-2">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0071E3] text-[10.5px] font-bold text-white">
+          <div className="border-t border-[#DCD7CC] bg-[#EAE7DF] p-2.5 space-y-1.5">
+            <div className="flex items-center gap-2 rounded-lg border border-[#D4CFC3] bg-white px-2.5 py-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#163A32] text-[10.5px] font-bold text-white">
                 {getInitials(user.fullName)}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[11.5px] font-bold text-slate-900">
+                <div className="truncate text-[11.5px] font-bold text-[#171A18]">
                   {user.fullName}
                 </div>
-                <div className="truncate text-[10px] font-medium text-slate-500">
+                <div className="truncate text-[10px] font-medium text-[#5E635D]">
                   {user.roleName}
                   {user.branch ? ` • ${user.branch.name}` : ''}
                 </div>
@@ -582,7 +581,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
               {userPermissions.includes(PERMISSIONS.SETTINGS_MANAGE) ? (
                 <Link
                   href="/portal"
-                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300/80 bg-white/85 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-white hover:text-[#0071E3]"
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#D4CFC3] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#333834] hover:border-[#163A32] hover:text-[#163A32]"
                 >
                   <ShieldCheck className="h-3 w-3" />
                   <span className="truncate">License</span>
@@ -591,7 +590,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
                 <button
                   type="button"
                   onClick={() => void window.dgyardDesktop?.dataCenter?.openDataFolder()}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300/80 bg-white/85 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-white hover:text-[#0071E3]"
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#D4CFC3] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#333834] hover:border-[#163A32] hover:text-[#163A32]"
                 >
                   <FolderOpen className="h-3 w-3" />
                   <span className="truncate">Data Vault</span>
@@ -610,9 +609,9 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
         </aside>
 
         {/* RIGHT MODULE CANVAS PANE */}
-        <div className="flex min-w-0 flex-1 flex-col bg-[#F3F5FA] print:block print:bg-white">
+        <div className="flex min-w-0 flex-1 flex-col bg-[#F8F7F4] print:block print:bg-white">
           {/* Sub-header Module Bar */}
-          <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-slate-200/90 bg-white/90 px-5 backdrop-blur-xl print:hidden">
+          <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-[#E4E1D8] bg-white px-5 print:hidden">
             <div className="flex min-w-0 items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Workstation
@@ -651,7 +650,7 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
               {canCreateSales && pathname !== '/sales' && (
                 <Link
                   href="/sales"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#0071E3] px-3 py-1 text-[11px] font-semibold text-white shadow-sm hover:bg-[#0062C4]"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#163A32] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#0D2620]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>New Sales Bill</span>
@@ -660,41 +659,35 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
             </div>
           </div>
 
-          {/* Scrollable Module Content */}
-          <motion.main
-            key={pathname}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="erp-content flex-1 overflow-y-auto p-5 print:block print:overflow-visible print:p-0 print:[transform:none]"
-          >
+          {/* Scrollable Module Content (zero animation lag) */}
+          <main className="erp-content flex-1 overflow-y-auto p-5 print:block print:overflow-visible print:p-0">
             {children}
-          </motion.main>
+          </main>
         </div>
       </div>
 
       {/* BOTTOM NATIVE SOFTWARE STATUS BAR + FUNCTION KEYS */}
-      <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-slate-300/80 bg-[#E3E7F0] px-3.5 text-[10.5px] font-medium text-slate-600 select-none print:hidden">
+      <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-[#DCD7CC] bg-[#EAE7DF] px-3.5 text-[10.5px] font-medium text-[#5E635D] select-none print:hidden">
         <button
           type="button"
           onClick={() => void window.dgyardDesktop?.dataCenter?.openDataFolder()}
           title="Open Local PC Company Data Folder"
-          className="flex min-w-0 max-w-[260px] items-center gap-1.5 truncate hover:text-[#0071E3]"
+          className="flex min-w-0 max-w-[260px] items-center gap-1.5 truncate hover:text-[#163A32]"
         >
-          <HardDrive className="h-3 w-3 shrink-0 text-[#0071E3]" />
+          <HardDrive className="h-3 w-3 shrink-0 text-[#163A32]" />
           <span className="truncate">{vaultLabel}</span>
         </button>
 
         <div className="hidden lg:flex items-center gap-1.5">
-          <Keyboard className="h-3 w-3 text-slate-400" />
+          <Keyboard className="h-3 w-3 text-[#8A9088]" />
           {shortcutStrip.map((sc) => (
             <button
               key={sc.kbd}
               type="button"
               onClick={() => (sc.href ? onNavigate(sc.href) : sc.action?.())}
-              className="inline-flex items-center gap-1 rounded border border-slate-300/80 bg-white/75 px-1.5 py-0.2 text-[10px] text-slate-700 hover:border-[#0071E3]/60 hover:bg-white hover:text-[#0071E3]"
+              className="inline-flex items-center gap-1 rounded border border-[#D4CFC3] bg-white px-1.5 py-0.2 text-[10px] text-[#333834] hover:border-[#163A32]/60 hover:text-[#163A32]"
             >
-              <span className="font-mono font-bold text-[#0071E3]">{sc.kbd}</span>
+              <span className="font-mono font-bold text-[#163A32]">{sc.kbd}</span>
               <span>{sc.label}</span>
             </button>
           ))}

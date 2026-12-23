@@ -294,7 +294,7 @@ function buildMobileLedgerPrintHtml(
   th { background: #f1f5f9; text-align: left; font-weight: 800; text-transform: uppercase; }
   .num { text-align: right; white-space: nowrap; }
   .tot td { background: #f8fafc; font-weight: 700; }
-  .grand td { background: #eef2ff; font-weight: 800; border-top: 1.5px solid #1e293b; }
+  .grand td { background: #e8f1ee; font-weight: 800; border-top: 1.5px solid #163a32; }
 </style></head>
 <body>
   <div class="sheet">
@@ -544,7 +544,7 @@ export function TallyLedgerModal({
     .join(', ');
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="none" onRequestClose={onClose}>
       <View style={styles.container}>
         <View style={styles.topBar}>
           <View style={{ flex: 1 }}>
@@ -1014,7 +1014,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   sumCell: { width: '48%', paddingHorizontal: 4, paddingVertical: 2 },
-  sumCellHighlight: { backgroundColor: '#EEF2FF', borderRadius: 8, paddingHorizontal: 6 },
+  sumCellHighlight: { backgroundColor: '#E8F1EE', borderRadius: 8, paddingHorizontal: 6 },
   sumLbl: { fontSize: 9.5, fontWeight: '700', color: COLORS.muted, textTransform: 'uppercase' },
   sumVal: { fontSize: 12, fontWeight: '800', color: COLORS.text, marginTop: 1 },
   tblScroll: { borderRadius: 10, borderWidth: 1, borderColor: '#CBD5E1' },
@@ -1029,7 +1029,7 @@ const styles = StyleSheet.create({
   trMuted: { backgroundColor: '#F8FAFC' },
   trTotal: { backgroundColor: '#F8FAFC', borderTopWidth: 1.5, borderTopColor: '#94A3B8' },
   trClosing: { backgroundColor: '#FFFFFF' },
-  trGrand: { backgroundColor: '#EEF2FF', borderTopWidth: 1.5, borderTopColor: '#4F46E5' },
+  trGrand: { backgroundColor: '#E8F1EE', borderTopWidth: 1.5, borderTopColor: '#163A32' },
   th: {
     paddingHorizontal: 8,
     paddingVertical: 8,

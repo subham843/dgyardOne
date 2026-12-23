@@ -1,32 +1,14 @@
 import React, { useEffect } from 'react';
 import {
-  Pressable,
+  ActivityIndicator,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import LottieView from 'lottie-react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  FadeIn,
-  FadeInDown,
-  runOnJS,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
 import { COLORS, RADIUS, SHADOWS } from '../lib/theme';
-
-const LOADING_LOTTIE = require('../assets/lottie/loading-pulse.json');
-const SUCCESS_LOTTIE = require('../assets/lottie/success-check.json');
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function PressableScale({
   onPress,
@@ -39,40 +21,24 @@ export function PressableScale({
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }) {
-  const reduced = useReducedMotion();
-  const scale = useSharedValue(1);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
   if (!onPress) {
     return <View style={style}>{children}</View>;
   }
 
   return (
-    <AnimatedPressable
+    <TouchableOpacity
+      activeOpacity={0.78}
       disabled={disabled}
       onPress={onPress}
-      onPressIn={() => {
-        if (!reduced) {
-          scale.value = withSpring(0.972, { damping: 18, stiffness: 360 });
-        }
-      }}
-      onPressOut={() => {
-        if (!reduced) {
-          scale.value = withSpring(1, { damping: 16, stiffness: 300 });
-        }
-      }}
-      style={[style, animStyle]}
+      style={style}
     >
       {children}
-    </AnimatedPressable>
+    </TouchableOpacity>
   );
 }
 
 export function ScreenEnterView({
-  screenKey,
+  screenKey: _screenKey,
   style,
   children,
 }: {
@@ -80,25 +46,11 @@ export function ScreenEnterView({
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }) {
-  const reduced = useReducedMotion();
-
-  if (reduced) {
-    return <View style={style}>{children}</View>;
-  }
-
-  return (
-    <Animated.View
-      key={screenKey}
-      entering={FadeIn.duration(180)}
-      style={style}
-    >
-      {children}
-    </Animated.View>
-  );
+  return <View style={style}>{children}</View>;
 }
 
 export function StaggerCard({
-  index = 0,
+  index: _index = 0,
   style,
   children,
 }: {
@@ -106,27 +58,11 @@ export function StaggerCard({
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }) {
-  const reduced = useReducedMotion();
-
-  if (reduced) {
-    return <View style={style}>{children}</View>;
-  }
-
-  return (
-    <Animated.View
-      entering={FadeInDown.delay(Math.min(index * 45, 270))
-        .duration(340)
-        .springify()
-        .damping(17)}
-      style={style}
-    >
-      {children}
-    </Animated.View>
-  );
+  return <View style={style}>{children}</View>;
 }
 
 export function SwipeDismissHandle({
-  onDismiss,
+  onDismiss: _onDismiss,
   children,
   style,
 }: {
@@ -134,41 +70,7 @@ export function SwipeDismissHandle({
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
-  const reduced = useReducedMotion();
-  const translateY = useSharedValue(0);
-
-  const pan = Gesture.Pan()
-    .activeOffsetY(8)
-    .onUpdate((e) => {
-      if (e.translationY > 0) {
-        translateY.value = e.translationY;
-      }
-    })
-    .onEnd((e) => {
-      if (e.translationY > 85 || e.velocityY > 650) {
-        if (reduced) {
-          runOnJS(onDismiss)();
-        } else {
-          translateY.value = withTiming(340, { duration: 180 }, (finished) => {
-            if (finished) {
-              runOnJS(onDismiss)();
-            }
-          });
-        }
-      } else {
-        translateY.value = withSpring(0, { damping: 20, stiffness: 320 });
-      }
-    });
-
-  const animatedSheet = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-
-  return (
-    <GestureDetector gesture={pan}>
-      <Animated.View style={[style, animatedSheet]}>{children}</Animated.View>
-    </GestureDetector>
-  );
+  return <View style={style}>{children}</View>;
 }
 
 export function SkeletonPulseCard({
@@ -178,46 +80,11 @@ export function SkeletonPulseCard({
   height?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const reduced = useReducedMotion();
-  const opacity = useSharedValue(0.6);
-
-  useEffect(() => {
-    if (reduced) {
-      opacity.value = 0.75;
-      return;
-    }
-    opacity.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 700 }),
-        withTiming(0.45, { duration: 700 }),
-      ),
-      -1,
-      true,
-    );
-  }, [reduced, opacity]);
-
-  const pulseStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }));
-
-  return (
-    <Animated.View style={[styles.skeletonCard, { height }, pulseStyle, style]} />
-  );
+  return <View style={[styles.skeletonCard, { height }, style]} />;
 }
 
-export function LottieLoader({ size = 40 }: { size?: number }) {
-  const reduced = useReducedMotion();
-  if (reduced) {
-    return <View style={[styles.staticDot, { width: size * 0.5, height: size * 0.5 }]} />;
-  }
-  return (
-    <LottieView
-      source={LOADING_LOTTIE}
-      autoPlay
-      loop
-      style={{ width: size, height: size }}
-    />
-  );
+export function LottieLoader({ size: _size = 40 }: { size?: number }) {
+  return <ActivityIndicator size="small" color={COLORS.primary} />;
 }
 
 export function LottieSuccessBanner({
@@ -231,60 +98,41 @@ export function LottieSuccessBanner({
   subtitle?: string;
   onDone: () => void;
 }) {
-  const reduced = useReducedMotion();
-
   useEffect(() => {
     if (!visible) return;
-    const t = setTimeout(onDone, 2200);
+    const t = setTimeout(onDone, 2000);
     return () => clearTimeout(t);
   }, [visible, onDone]);
 
   if (!visible) return null;
 
   return (
-    <Animated.View
-      entering={reduced ? undefined : FadeIn.duration(180)}
-      style={styles.successFloat}
-      pointerEvents="box-none"
-    >
+    <View style={styles.successFloat} pointerEvents="box-none">
       <View style={styles.successCard}>
-        {reduced ? (
-          <View style={styles.staticCheck}>
-            <Text style={styles.staticCheckTxt}>✓</Text>
-          </View>
-        ) : (
-          <LottieView
-            source={SUCCESS_LOTTIE}
-            autoPlay
-            loop={false}
-            style={{ width: 42, height: 42 }}
-          />
-        )}
+        <View style={styles.staticCheck}>
+          <Text style={styles.staticCheckTxt}>✓</Text>
+        </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.successTitle}>{title}</Text>
           {subtitle ? <Text style={styles.successSub}>{subtitle}</Text> : null}
         </View>
       </View>
-    </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   skeletonCard: {
     borderRadius: RADIUS.lg,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#ECEAE3',
     borderWidth: 1,
-    borderColor: '#F1F5F9',
-  },
-  staticDot: {
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.primary,
+    borderColor: COLORS.border,
   },
   successFloat: {
     position: 'absolute',
     left: 16,
     right: 16,
-    top: 88,
+    top: 84,
     zIndex: 60,
     alignItems: 'center',
   },
@@ -296,22 +144,22 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: '#BBF7D0',
     paddingHorizontal: 14,
     paddingVertical: 10,
     ...SHADOWS.floating,
   },
   staticCheck: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: COLORS.emeraldSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   staticCheckTxt: {
     color: COLORS.emerald,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
   },
   successTitle: {

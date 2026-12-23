@@ -62,7 +62,7 @@ export default function GlobalErrorBoundary({
                 type="button"
                 onClick={() => window.location.reload()}
                 style={{
-                  background: '#4f46e5',
+                  background: '#163a32',
                   color: '#fff',
                   border: 0,
                   borderRadius: '10px',

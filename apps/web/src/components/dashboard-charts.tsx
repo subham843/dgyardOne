@@ -208,8 +208,8 @@ export function CashflowHealthCard({
               />
               <defs>
                 <linearGradient id="dgyardRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#4f46e5" />
-                  <stop offset="100%" stopColor="#10b981" />
+                  <stop offset="0%" stopColor="#163a32" />
+                  <stop offset="100%" stopColor="#c85a32" />
                 </linearGradient>
               </defs>
             </svg>

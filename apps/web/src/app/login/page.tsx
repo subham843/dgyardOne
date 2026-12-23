@@ -148,7 +148,7 @@ export default function LoginPage() {
                     <h1 className="text-lg font-extrabold tracking-tight text-slate-950">
                       D.G.Yard One
                     </h1>
-                    <p className="text-[11px] font-semibold text-[#0071E3]">
+                    <p className="text-[11px] font-semibold text-[#163A32]">
                       Universal ERP Software
                     </p>
                   </div>
@@ -162,7 +162,7 @@ export default function LoginPage() {
                     <button
                       type="button"
                       onClick={() => void window.dgyardDesktop?.dataCenter?.openDataFolder()}
-                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#0071E3] hover:underline"
+                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#163A32] hover:underline"
                     >
                       <FolderOpen className="h-3 w-3" />
                       <span>Data Folder</span>
@@ -178,10 +178,10 @@ export default function LoginPage() {
                             key={c.id}
                             type="button"
                             onClick={() => void handleSwitchCompany(c.id)}
-                            className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-all ${
+                            className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left ${
                               selected
-                                ? 'border-[#0071E3] bg-[#0071E3] text-white shadow-sm'
-                                : 'border-slate-300/75 bg-white/85 text-slate-800 hover:border-slate-400 hover:bg-white'
+                                ? 'border-[#163A32] bg-[#163A32] text-white'
+                                : 'border-[#D4CFC3] bg-white text-slate-800 hover:border-[#163A32]/50'
                             }`}
                           >
                             <div className="min-w-0 flex-1">
@@ -212,7 +212,7 @@ export default function LoginPage() {
                       setError(null);
                       setShowCreateOffline((prev) => !prev);
                     }}
-                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-sm hover:border-[#0071E3]/50 hover:text-[#0071E3]"
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC3] bg-white px-3 py-2 text-xs font-bold text-[#171A18] hover:border-[#163A32] hover:text-[#163A32]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>
@@ -224,7 +224,7 @@ export default function LoginPage() {
 
               <div className="mt-6 space-y-1.5 border-t border-slate-300/80 pt-4 text-[10.5px] text-slate-600">
                 <div className="flex items-center gap-1.5 font-semibold text-slate-700">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#0071E3]" />
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#163A32]" />
                   <span>Encrypted Offline &amp; Cloud Sync</span>
                 </div>
                 {hardwareCode && (
@@ -238,7 +238,7 @@ export default function LoginPage() {
             {/* Right Pane: Snow-White Sign-In Studio */}
             <div className="flex flex-col justify-center bg-white p-7 sm:p-8 md:col-span-7 select-text">
               <div className="mb-5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#0071E3]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#163A32]">
                   {showCreateOffline
                     ? 'Offline PC Setup'
                     : activeCompany?.name || 'Operator Authentication'}
@@ -338,7 +338,7 @@ export default function LoginPage() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0071E3] px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-[#0062C4] disabled:opacity-50"
+                    className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-[#163A32] px-4 py-3 text-sm font-bold text-white hover:bg-[#0D2620] disabled:opacity-50"
                   >
                     <HardDrive className="h-4 w-4" />
                     <span>
@@ -386,7 +386,7 @@ export default function LoginPage() {
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
-                        className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-[#0071E3]"
+                        className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-[#163A32]"
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
                       >
                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -397,7 +397,7 @@ export default function LoginPage() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0071E3] px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-[#0062C4] disabled:opacity-50"
+                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#163A32] px-4 py-3 text-sm font-bold text-white hover:bg-[#0D2620] disabled:opacity-50"
                   >
                     <span>{submitting ? 'Unlocking Workstation...' : 'Unlock Workstation'}</span>
                     {!submitting && <ArrowRight className="h-4 w-4" />}
@@ -413,44 +413,34 @@ export default function LoginPage() {
 
   return (
     <div
-      className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10 text-slate-900"
+      className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10 text-[#171A18]"
       style={{
-        backgroundColor: '#F4F7FF',
-        backgroundImage:
-          'radial-gradient(circle at 12% 14%, rgba(165, 180, 252, 0.42) 0%, transparent 46%), radial-gradient(circle at 88% 84%, rgba(249, 168, 212, 0.36) 0%, transparent 46%), radial-gradient(circle at 52% 38%, rgba(186, 230, 253, 0.44) 0%, transparent 48%), linear-gradient(135deg, #F4F7FF 0%, #EEF2FF 52%, #FFF1F7 100%)',
+        backgroundColor: '#F8F7F4',
       }}
     >
       <div className="relative z-10 w-full max-w-[430px]">
-        {/* Minimal Centered Light Brand Hero */}
+        {/* Clean Nordic Brand Hero */}
         <div className="mb-7 flex flex-col items-center text-center">
           <div className="relative mb-3.5">
-            <div
-              aria-hidden="true"
-              className="absolute -inset-2 rounded-[26px] border border-indigo-200/70 bg-indigo-200/40"
-            />
-            <div className="relative rounded-[22px] border border-white bg-white p-1 shadow-[0_14px_30px_-8px_rgba(79,70,229,0.22)]">
+            <div className="relative rounded-[20px] border border-[#E4E1D8] bg-white p-1 shadow-sm">
               <img
                 src={withBasePath('/dgyard-one-logo.png')}
                 alt="D.G.Yard One"
-                className="h-16 w-16 rounded-[18px] object-cover"
+                className="h-16 w-16 rounded-[16px] object-cover"
               />
             </div>
           </div>
 
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#171A18]">
             D.G.Yard One
           </h1>
-          <span className="mt-1.5 inline-flex items-center rounded-full border border-indigo-200/80 bg-white px-3 py-0.5 text-[11px] font-semibold tracking-wide text-indigo-700 shadow-sm">
+          <span className="mt-1.5 inline-flex items-center rounded-full border border-[#D1E3DD] bg-[#E8F1EE] px-3 py-0.5 text-[11px] font-semibold tracking-wide text-[#163A32]">
             Universal Business ERP Suite
           </span>
         </div>
 
-        {/* Bright Frosted Light Card (Compositor-safe across all Windows Chrome GPUs) */}
-        <div className="relative overflow-hidden rounded-[28px] border border-white bg-white/95 p-6 shadow-[0_24px_70px_-16px_rgba(79,70,229,0.22)] sm:p-7">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent"
-          />
+        {/* Clean Stone Card */}
+        <div className="relative overflow-hidden rounded-3xl border border-[#E4E1D8] bg-white p-6 shadow-sm sm:p-7">
 
           {isDesktop && companies.length > 0 && (
             <div className="mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-3">
@@ -637,16 +627,14 @@ export default function LoginPage() {
                   </button>
                 </div>
 
-                <motion.button
+                <button
                   type="submit"
                   disabled={submitting}
-                  whileTap={{ scale: 0.985 }}
-                  whileHover={{ scale: 1.01 }}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 px-4 py-3.5 text-sm font-bold text-white shadow-[0_12px_28px_-6px_rgba(79,70,229,0.45)] transition-all hover:from-indigo-500 hover:via-violet-500 hover:to-purple-500 disabled:opacity-50"
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#163A32] px-4 py-3.5 text-sm font-bold text-white hover:bg-[#0D2620] disabled:opacity-50"
                 >
                   <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
                   {!submitting && <ArrowRight className="h-4 w-4" />}
-                </motion.button>
+                </button>
               </motion.form>
             )}
           </AnimatePresence>

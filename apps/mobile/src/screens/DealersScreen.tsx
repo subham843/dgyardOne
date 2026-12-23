@@ -433,9 +433,9 @@ export function DealersScreen({
                           `https://maps.google.com/?q=${d.latitude},${d.longitude}`,
                         )
                       }
-                      style={[styles.actBtn, { backgroundColor: '#EEF2FF' }]}
+                      style={[styles.actBtn, { backgroundColor: '#E8F1EE' }]}
                     >
-                      <Text style={[styles.actTxt, { color: '#4338CA' }]}>Map</Text>
+                      <Text style={[styles.actTxt, { color: '#163A32' }]}>Map</Text>
                     </TouchableOpacity>
                   )}
                   {!d.isLocationLocked && online && (

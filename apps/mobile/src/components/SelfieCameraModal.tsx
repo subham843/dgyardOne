@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
     ...ABS_FILL,
     zIndex: 9999,
     elevation: 99,
-    backgroundColor: '#F4F7FF',
+    backgroundColor: '#F8F7F4',
     paddingTop: TOP_PAD,
     paddingHorizontal: 18,
     paddingBottom: 28,

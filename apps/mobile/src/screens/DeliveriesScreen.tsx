@@ -243,7 +243,7 @@ export function DeliveriesScreen({
       <Modal
         visible={editing !== null}
         transparent
-        animationType="slide"
+        animationType="none"
         onRequestClose={() => setEditing(null)}
       >
         <View style={styles.modalBackdrop}>

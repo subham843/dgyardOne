@@ -564,11 +564,11 @@ export function buildMobileVoucherPdfHtml(params: MobileVoucherPdfInput): string
   <style>
     @page { size: ${pageDims.cssSize}; margin: ${pageDims.marginCss}; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #0f172a; margin: 0; font-size: 11.5px; }
-    .accent-bar { height: 7px; background: linear-gradient(90deg, #4338ca, #7c3aed, #0284c7); border-radius: 4px; margin-bottom: 14px; }
+    .accent-bar { height: 6px; background: linear-gradient(90deg, #163a32, #0f766e, #c85a32); border-radius: 3px; margin-bottom: 14px; }
     .hdr { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
     .co { font-size: 18px; font-weight: 800; color: #0f172a; }
     .meta { font-size: 10px; color: #475569; margin-top: 2px; line-height: 1.4; }
-    .badge { display: inline-block; background: #4f46e5; color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; }
+    .badge { display: inline-block; background: #163a32; color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; }
     .party-grid { display: flex; justify-content: space-between; gap: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 11px 13px; margin-bottom: 14px; }
     table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 6px; border: 1px solid #e2e8f0; }
     th { background: #1e293b; color: #ffffff; text-align: left; padding: 7px 6px; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
@@ -588,7 +588,7 @@ export function buildMobileVoucherPdfHtml(params: MobileVoucherPdfInput): string
       ${logoHtml}
       <div>
         <div class="co">${esc(company)}</div>
-        ${tradeName ? `<div class="meta" style="font-weight:600;color:#4f46e5">${esc(tradeName)}</div>` : ''}
+        ${tradeName ? `<div class="meta" style="font-weight:600;color:#163a32">${esc(tradeName)}</div>` : ''}
         ${params.business?.tagline ? `<div class="meta">${esc(params.business.tagline)}</div>` : ''}
         ${addrParts ? `<div class="meta">${esc(addrParts)}</div>` : ''}
         ${params.business?.gstin || params.business?.phone ? `<div class="meta">${[params.business?.gstin ? `<strong>GSTIN:</strong> ${esc(params.business.gstin)}` : '', params.business?.phone ? `Ph: ${esc(params.business.phone)}` : ''].filter(Boolean).join(' • ')}</div>` : ''}
@@ -599,7 +599,7 @@ export function buildMobileVoucherPdfHtml(params: MobileVoucherPdfInput): string
       <div style="font-size:15px;font-weight:800;margin-top:6px;color:#0f172a">${esc(params.docNumber)}</div>
       <div class="meta">Date: <strong>${esc(dateText)}</strong></div>
       ${params.validUntil ? `<div class="meta">Valid Till: <strong>${esc(formatShortDate(params.validUntil))}</strong></div>` : ''}
-      ${params.copyLabel ? `<div class="meta" style="color:#4f46e5;font-weight:600">${esc(params.copyLabel)}</div>` : ''}
+      ${params.copyLabel ? `<div class="meta" style="color:#163a32;font-weight:600">${esc(params.copyLabel)}</div>` : ''}
     </div>
   </div>
 

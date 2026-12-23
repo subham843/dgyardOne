@@ -166,7 +166,7 @@ export function IosSheetModal({
   children: React.ReactNode;
 }) {
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="none" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.sheetBackdrop}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -240,21 +240,22 @@ const styles = StyleSheet.create({
   },
   segWrap: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(226, 232, 240, 0.72)',
-    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.cardMuted,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.9)',
-    padding: 4,
-    gap: 4,
+    borderColor: COLORS.border,
+    padding: 3,
+    gap: 3,
   },
   segBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADIUS.sm,
   },
   segBtnActive: {
     backgroundColor: '#FFFFFF',
-    ...SHADOWS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   segText: {
     fontSize: 12,
@@ -263,7 +264,7 @@ const styles = StyleSheet.create({
   },
   segTextActive: {
     color: COLORS.primary,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   searchWrap: {
     flexDirection: 'row',
@@ -271,11 +272,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: 13,
-    height: 44,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    height: 42,
     gap: 8,
-    ...SHADOWS.card,
   },
   searchIcon: { fontSize: 13 },
   searchInput: {
@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#CBD5E1',
+    backgroundColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -301,17 +301,17 @@ const styles = StyleSheet.create({
   },
   pillText: {
     fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
   kpiCard: {
     width: '48.2%',
     overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    backgroundColor: '#FFFFFF',
     borderRadius: RADIUS.lg,
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 13,
     ...SHADOWS.card,
   },
   kpiAccentBar: {

@@ -422,7 +422,7 @@ export function PayrollScreen({
         ))
       )}
 
-      <Modal visible={Boolean(editItem)} transparent animationType="slide">
+      <Modal visible={Boolean(editItem)} transparent animationType="none">
         <View style={styles.modalBackdrop}>
           <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
             <View style={styles.modalCard}>
@@ -505,7 +505,7 @@ export function PayrollScreen({
         </View>
       </Modal>
 
-      <Modal visible={Boolean(payItem)} transparent animationType="slide">
+      <Modal visible={Boolean(payItem)} transparent animationType="none">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.name}>Confirm Salary Payout</Text>

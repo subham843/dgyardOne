@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -13,18 +13,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeInDown,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
-import { PressableScale } from '../components/MotionMobile';
 import {
   OFFLINE_MOBILE_TOKEN,
   isMobileNetworkError,
@@ -38,6 +26,7 @@ import {
   verifyOfflineAuthVerifier,
 } from '../lib/offline-db';
 import { pullMastersToCache } from '../lib/sync-engine';
+import { COLORS, RADIUS } from '../lib/theme';
 import type { MobileSessionUser } from '../lib/types';
 
 export function LoginScreen({
@@ -45,7 +34,6 @@ export function LoginScreen({
 }: {
   onLoggedIn: (user: MobileSessionUser, isOffline?: boolean) => void;
 }) {
-  const reduced = useReducedMotion();
   const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const fullNameInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const regMobileInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -65,48 +53,6 @@ export function LoginScreen({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const orb1Y = useSharedValue(0);
-  const orb2X = useSharedValue(0);
-  const haloScale = useSharedValue(1);
-
-  useEffect(() => {
-    if (reduced) return;
-    orb1Y.value = withRepeat(
-      withSequence(
-        withTiming(18, { duration: 4200, easing: Easing.inOut(Easing.sin) }),
-        withTiming(-14, { duration: 4200, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      true,
-    );
-    orb2X.value = withRepeat(
-      withSequence(
-        withTiming(-20, { duration: 5000, easing: Easing.inOut(Easing.sin) }),
-        withTiming(16, { duration: 5000, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      true,
-    );
-    haloScale.value = withRepeat(
-      withSequence(
-        withTiming(1.07, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0.97, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      true,
-    );
-  }, [reduced, orb1Y, orb2X, haloScale]);
-
-  const orb1Style = useAnimatedStyle(() => ({
-    transform: [{ translateY: orb1Y.value }],
-  }));
-  const orb2Style = useAnimatedStyle(() => ({
-    transform: [{ translateX: orb2X.value }, { translateY: -orb1Y.value * 0.6 }],
-  }));
-  const haloStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: haloScale.value }],
-  }));
 
   async function completeCloudSignIn(loginId: string, loginSecret: string) {
     const data = await mobileApiFetch<{
@@ -128,7 +74,7 @@ export function LoginScreen({
     try {
       await pullMastersToCache(false);
     } catch {
-      // Offline or limited role continues smoothly
+      // Offline or limited role continues cleanly
     }
     onLoggedIn(data.user, false);
   }
@@ -157,9 +103,9 @@ export function LoginScreen({
           onLoggedIn(offlineUser, true);
           return;
         }
-        setError('Offline login not cached yet. Connect once to sign in.');
+        setError('Connect to internet once to enable offline login.');
       } else {
-        setError(msg || 'Invalid credentials.');
+        setError(msg || 'Invalid mobile/email or password.');
       }
     } finally {
       setLoading(false);
@@ -210,7 +156,7 @@ export function LoginScreen({
       await completeCloudSignIn(cleanMobile, regPassword);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      setError(msg || 'Unable to create workspace right now. Please check internet connection.');
+      setError(msg || 'Unable to create workspace. Check internet and try again.');
     } finally {
       setLoading(false);
     }
@@ -224,45 +170,28 @@ export function LoginScreen({
     >
       <StatusBar barStyle="dark-content" />
 
-      {/* Layered bright pastel aurora glow orbs */}
-      <Animated.View style={[styles.orbIndigo, orb1Style]} pointerEvents="none" />
-      <Animated.View style={[styles.orbMagenta, orb2Style]} pointerEvents="none" />
-      <View style={styles.orbCyan} pointerEvents="none" />
-      <View style={styles.orbPeach} pointerEvents="none" />
-
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="always"
         removeClippedSubviews={false}
         showsVerticalScrollIndicator={false}
       >
-        {/* Minimal Floating Light Brand Identity */}
-        <Animated.View
-          entering={reduced ? undefined : FadeInDown.duration(440).springify().damping(16)}
-          style={styles.heroWrap}
-        >
-          <View style={styles.logoOuter}>
-            <Animated.View style={[styles.logoGlowRing, haloStyle]} />
-            <View style={styles.logoGlassFrame}>
-              <Image
-                source={require('../../assets/icon.png')}
-                style={styles.logoImg}
-                resizeMode="cover"
-              />
-            </View>
+        <View style={styles.heroWrap}>
+          <View style={styles.logoFrame}>
+            <Image
+              source={require('../../assets/icon.png')}
+              style={styles.logoImg}
+              resizeMode="cover"
+            />
           </View>
           <Text style={styles.brandTitle}>D.G.Yard One</Text>
-          <View style={styles.powerPill}>
-            <Text style={styles.powerTxt}>Universal Business ERP</Text>
-          </View>
-        </Animated.View>
+          <Text style={styles.brandSub}>Billing, Inventory &amp; Team App</Text>
+        </View>
 
-        {/* Bright Frosted Glassmorphic Auth Card (static View around TextInputs prevents Android focus-drop) */}
-        <View style={styles.glassCard}>
-          <View style={styles.glassSpecularTop} pointerEvents="none" />
-
+        <View style={styles.card}>
           <View style={styles.modeSwitch}>
             <TouchableOpacity
+              activeOpacity={0.8}
               disabled={loading}
               onPress={() => {
                 setError(null);
@@ -275,6 +204,7 @@ export function LoginScreen({
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
+              activeOpacity={0.8}
               disabled={loading}
               onPress={() => {
                 setError(null);
@@ -289,12 +219,9 @@ export function LoginScreen({
           </View>
 
           {error ? (
-            <Animated.View
-              entering={reduced ? undefined : FadeIn.duration(200)}
-              style={styles.errorPill}
-            >
+            <View style={styles.errorBox}>
               <Text style={styles.errorTxt}>{error}</Text>
-            </Animated.View>
+            </View>
           ) : null}
 
           {mode === 'login' ? (
@@ -310,9 +237,9 @@ export function LoginScreen({
                   returnKeyType="next"
                   submitBehavior="submit"
                   onSubmitEditing={() => passwordInputRef.current?.focus()}
-                  placeholder="Mobile or Email"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.glassInput}
+                  placeholder="Mobile Number or Email"
+                  placeholderTextColor={COLORS.mutedLight}
+                  style={styles.textInput}
                 />
               </View>
 
@@ -328,35 +255,36 @@ export function LoginScreen({
                   returnKeyType="done"
                   onSubmitEditing={() => void handleLogin()}
                   placeholder="Password"
-                  placeholderTextColor="#94A3B8"
-                  style={[styles.glassInput, { flex: 1 }]}
+                  placeholderTextColor={COLORS.mutedLight}
+                  style={[styles.textInput, { flex: 1 }]}
                 />
                 <TouchableOpacity
+                  activeOpacity={0.75}
                   onPress={() => setShowPassword((v) => !v)}
-                  style={styles.eyeGlassBtn}
+                  style={styles.eyeBtn}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={styles.eyeTxt}>{showPassword ? 'Hide' : 'Show'}</Text>
                 </TouchableOpacity>
               </View>
 
-              <PressableScale
+              <TouchableOpacity
+                activeOpacity={0.85}
                 disabled={loading}
                 onPress={() => void handleLogin()}
                 style={[styles.ctaBtn, { opacity: loading ? 0.72 : 1 }]}
               >
-                <View style={styles.ctaSpecular} pointerEvents="none" />
                 {loading ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.ctaTxt}>Sign In  →</Text>
+                  <Text style={styles.ctaTxt}>Sign In</Text>
                 )}
-              </PressableScale>
+              </TouchableOpacity>
             </>
           ) : (
             <>
               <Text style={styles.trialNote}>
-                Start your 7-day free business workspace — no payment required.
+                Start 7-day free business workspace.
               </Text>
 
               <View style={styles.inputBox}>
@@ -368,8 +296,8 @@ export function LoginScreen({
                   submitBehavior="submit"
                   onSubmitEditing={() => fullNameInputRef.current?.focus()}
                   placeholder="Business / Shop Name"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.glassInput}
+                  placeholderTextColor={COLORS.mutedLight}
+                  style={styles.textInput}
                 />
               </View>
 
@@ -382,9 +310,9 @@ export function LoginScreen({
                   returnKeyType="next"
                   submitBehavior="submit"
                   onSubmitEditing={() => regMobileInputRef.current?.focus()}
-                  placeholder="Your Full Name"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.glassInput}
+                  placeholder="Your Name"
+                  placeholderTextColor={COLORS.mutedLight}
+                  style={styles.textInput}
                 />
               </View>
 
@@ -399,8 +327,8 @@ export function LoginScreen({
                   submitBehavior="submit"
                   onSubmitEditing={() => regEmailInputRef.current?.focus()}
                   placeholder="Mobile Number"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.glassInput}
+                  placeholderTextColor={COLORS.mutedLight}
+                  style={styles.textInput}
                 />
               </View>
 
@@ -417,8 +345,8 @@ export function LoginScreen({
                   submitBehavior="submit"
                   onSubmitEditing={() => regPassInputRef.current?.focus()}
                   placeholder="Email Address"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.glassInput}
+                  placeholderTextColor={COLORS.mutedLight}
+                  style={styles.textInput}
                 />
               </View>
 
@@ -433,39 +361,39 @@ export function LoginScreen({
                   autoCorrect={false}
                   returnKeyType="done"
                   onSubmitEditing={() => void handleRegister()}
-                  placeholder="Create Password (min 6 chars)"
-                  placeholderTextColor="#94A3B8"
-                  style={[styles.glassInput, { flex: 1 }]}
+                  placeholder="Password (min 6 chars)"
+                  placeholderTextColor={COLORS.mutedLight}
+                  style={[styles.textInput, { flex: 1 }]}
                 />
                 <TouchableOpacity
+                  activeOpacity={0.75}
                   onPress={() => setShowPassword((v) => !v)}
-                  style={styles.eyeGlassBtn}
+                  style={styles.eyeBtn}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={styles.eyeTxt}>{showPassword ? 'Hide' : 'Show'}</Text>
                 </TouchableOpacity>
               </View>
 
-              <PressableScale
+              <TouchableOpacity
+                activeOpacity={0.85}
                 disabled={loading}
                 onPress={() => void handleRegister()}
                 style={[styles.ctaBtn, { opacity: loading ? 0.72 : 1 }]}
               >
-                <View style={styles.ctaSpecular} pointerEvents="none" />
                 {loading ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.ctaTxt}>Create Free Workspace  →</Text>
+                  <Text style={styles.ctaTxt}>Create Workspace</Text>
                 )}
-              </PressableScale>
+              </TouchableOpacity>
             </>
           )}
         </View>
 
-        <View style={styles.quietFooter}>
-          <View style={styles.quietDot} />
-          <Text style={styles.quietTxt}>Secure Cloud Workspace</Text>
-          <Text style={styles.quietTxt}>•</Text>
+        <View style={styles.footer}>
+          <Text style={styles.footerTxt}>Secure Cloud Workspace</Text>
+          <Text style={styles.footerTxt}>•</Text>
           <TouchableOpacity onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)}>
             <Text style={styles.privacyLink}>Privacy Policy</Text>
           </TouchableOpacity>
@@ -478,268 +406,161 @@ export function LoginScreen({
 const styles = StyleSheet.create({
   canvas: {
     flex: 1,
-    backgroundColor: '#F4F7FF',
-  },
-  orbIndigo: {
-    position: 'absolute',
-    top: -110,
-    left: -85,
-    width: 320,
-    height: 320,
-    borderRadius: 160,
-    backgroundColor: 'rgba(129, 140, 248, 0.24)',
-  },
-  orbMagenta: {
-    position: 'absolute',
-    top: '32%',
-    right: -95,
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: 'rgba(244, 114, 182, 0.20)',
-  },
-  orbCyan: {
-    position: 'absolute',
-    bottom: -100,
-    left: -55,
-    width: 270,
-    height: 270,
-    borderRadius: 135,
-    backgroundColor: 'rgba(56, 189, 248, 0.20)',
-  },
-  orbPeach: {
-    position: 'absolute',
-    bottom: 80,
-    right: 20,
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    backgroundColor: 'rgba(192, 132, 252, 0.16)',
+    backgroundColor: COLORS.bg,
   },
   scroll: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 22,
-    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight ?? 32, 28) + 18 : 24,
-    paddingBottom: Platform.OS === 'android' ? 48 : 28,
+    paddingHorizontal: 20,
+    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight ?? 32, 28) + 12 : 20,
+    paddingBottom: Platform.OS === 'android' ? 40 : 24,
   },
   heroWrap: {
     alignItems: 'center',
-    marginBottom: 26,
+    marginBottom: 20,
   },
-  logoOuter: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-  },
-  logoGlowRing: {
-    position: 'absolute',
-    width: 102,
-    height: 102,
-    borderRadius: 32,
-    backgroundColor: 'rgba(99, 102, 241, 0.14)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(129, 140, 248, 0.35)',
-  },
-  logoGlassFrame: {
-    width: 82,
-    height: 82,
-    borderRadius: 24,
-    padding: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.88)',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.16,
-    shadowRadius: 18,
-    elevation: 6,
+  logoFrame: {
+    width: 68,
+    height: 68,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 3,
+    marginBottom: 10,
   },
   logoImg: {
     width: '100%',
     height: '100%',
-    borderRadius: 19,
+    borderRadius: 14,
   },
   brandTitle: {
-    fontSize: 27,
+    fontSize: 23,
     fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.6,
+    color: COLORS.text,
+    letterSpacing: -0.4,
   },
-  powerPill: {
-    marginTop: 7,
-    paddingHorizontal: 13,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(99, 102, 241, 0.2)',
-    shadowColor: '#6366F1',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
+  brandSub: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.muted,
+    marginTop: 2,
   },
-  powerTxt: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#4F46E5',
-    letterSpacing: 0.4,
-  },
-  glassCard: {
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.82)',
-    borderRadius: 28,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.96)',
-    padding: 22,
-    gap: 14,
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 18 },
-    shadowOpacity: 0.14,
-    shadowRadius: 28,
-    elevation: 10,
-  },
-  glassSpecularTop: {
-    position: 'absolute',
-    top: 0,
-    left: 24,
-    right: 24,
-    height: 2,
+  card: {
     backgroundColor: '#FFFFFF',
-  },
-  errorPill: {
-    backgroundColor: '#FFF1F2',
+    borderRadius: RADIUS.xl,
     borderWidth: 1,
-    borderColor: '#FECDD3',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderColor: COLORS.border,
+    padding: 18,
+    gap: 12,
+  },
+  modeSwitch: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.cardMuted,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 3,
+    gap: 3,
+  },
+  modeTab: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  modeTabActive: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modeTabTxt: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.muted,
+  },
+  modeTabTxtActive: {
+    color: COLORS.primary,
+    fontWeight: '800',
+  },
+  trialNote: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.muted,
+    textAlign: 'center',
+  },
+  errorBox: {
+    backgroundColor: COLORS.roseSoft,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
   errorTxt: {
-    color: '#BE123C',
+    color: COLORS.rose,
     fontSize: 12,
     fontWeight: '600',
     textAlign: 'center',
   },
   inputBox: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.2,
-    borderColor: '#CBD5E1',
-    borderRadius: 16,
+    backgroundColor: COLORS.inputBg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
   },
   passwordRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingRight: 10,
+    paddingRight: 8,
   },
-  glassInput: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 15,
+  textInput: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
     fontWeight: '500',
-    color: '#0F172A',
+    color: COLORS.text,
   },
-  eyeGlassBtn: {
-    paddingHorizontal: 11,
+  eyeBtn: {
+    paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: '#EEF2FF',
+    borderRadius: 8,
+    backgroundColor: COLORS.primarySoft,
   },
   eyeTxt: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#4F46E5',
+    color: COLORS.primary,
   },
   ctaBtn: {
-    marginTop: 6,
-    height: 52,
-    borderRadius: 17,
-    overflow: 'hidden',
-    backgroundColor: '#4F46E5',
-    borderWidth: 1,
-    borderColor: 'rgba(129, 140, 248, 0.65)',
+    marginTop: 4,
+    height: 48,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  ctaSpecular: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
   },
   ctaTxt: {
     color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    fontSize: 15,
+    fontWeight: '700',
   },
-  quietFooter: {
-    marginTop: 22,
+  footer: {
+    marginTop: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
   },
-  quietDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#10B981',
-  },
-  quietTxt: {
+  footerTxt: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#64748B',
-    letterSpacing: 0.3,
+    color: COLORS.muted,
   },
   privacyLink: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#4F46E5',
+    color: COLORS.primary,
     textDecorationLine: 'underline',
-  },
-  modeSwitch: {
-    flexDirection: 'row',
-    backgroundColor: '#EEF2FF',
-    borderRadius: 14,
-    padding: 4,
-    gap: 4,
-  },
-  modeTab: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: 11,
-    alignItems: 'center',
-  },
-  modeTabActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  modeTabTxt: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  modeTabTxtActive: {
-    color: '#4F46E5',
-  },
-  trialNote: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: '#475569',
-    textAlign: 'center',
-    lineHeight: 16,
   },
 });

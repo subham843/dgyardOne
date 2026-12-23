@@ -589,7 +589,7 @@ export function ErpShell({
         <img
           src={withBasePath('/dgyard-one-logo.png')}
           alt="D.G.Yard One"
-          className="h-14 w-14 rounded-2xl object-cover shadow-xl shadow-indigo-500/20 animate-pulse"
+          className="h-14 w-14 rounded-2xl object-cover shadow-md border border-[#E4E1D8]"
         />
         <div className="text-center">
           <div className="text-base font-extrabold tracking-tight text-slate-900">
@@ -811,8 +811,8 @@ export function ErpShell({
         onClick={() => setBellOpen((prev) => !prev)}
         className={
           isDesktopMode
-            ? 'relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-300/80 bg-white/90 text-slate-600 hover:border-[#0071E3]/60 hover:text-[#0071E3]'
-            : 'relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 shadow-sm hover:border-indigo-300 hover:text-indigo-600'
+            ? 'relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#D4CFC3] bg-white text-[#333834] hover:border-[#163A32] hover:text-[#163A32]'
+            : 'relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E4E1D8] bg-white text-slate-600 shadow-sm hover:border-indigo-300 hover:text-indigo-600'
         }
         aria-label="Notifications"
         title="Activity Notifications"
@@ -1175,11 +1175,6 @@ export function ErpShell({
               >
                 <span className="relative flex h-2 w-2">
                   <span
-                    className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                      isOnline ? 'bg-emerald-400' : 'bg-amber-400'
-                    }`}
-                  />
-                  <span
                     className={`relative inline-flex h-2 w-2 rounded-full ${
                       isOnline ? 'bg-emerald-500' : 'bg-amber-500'
                     }`}
@@ -1213,15 +1208,9 @@ export function ErpShell({
           </div>
         </header>
 
-        <motion.main
-          key={pathname}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="erp-content flex-1 p-4 sm:p-6 lg:p-7 print:block print:p-0 print:[transform:none]"
-        >
+        <main className="erp-content flex-1 p-4 sm:p-6 lg:p-7 print:block print:p-0">
           {workspaceBody}
-        </motion.main>
+        </main>
       </div>
       </div>
       )}

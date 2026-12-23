@@ -1211,7 +1211,7 @@ export function SalesScreen({
       <Modal
         visible={deliveryModal !== null}
         transparent
-        animationType="slide"
+        animationType="none"
         onRequestClose={() => setDeliveryModal(null)}
       >
         <View style={styles.modalBackdrop}>

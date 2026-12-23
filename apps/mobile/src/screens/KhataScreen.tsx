@@ -395,7 +395,7 @@ export function KhataScreen({
           ))
         ))}
 
-      <Modal visible={entryModal} transparent animationType="slide" onRequestClose={() => setEntryModal(false)}>
+      <Modal visible={entryModal} transparent animationType="none" onRequestClose={() => setEntryModal(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={[styles.rowBetween, { marginBottom: 12 }]}>

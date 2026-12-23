@@ -106,30 +106,30 @@ import { VisitsScreen } from './src/screens/VisitsScreen';
 
 const MODULE_TITLES: Record<MobileModuleKey, string> = {
   home: 'D.G.Yard One',
-  sales: 'Sales Bills',
-  products: 'Products',
+  sales: 'Bills',
+  products: 'Items',
   orders: 'Orders',
-  apps: 'All Modules',
+  apps: 'More',
   purchases: 'Purchases',
   inventory: 'Stock',
-  dealers: 'Customers',
+  dealers: 'Parties',
   suppliers: 'Suppliers',
   collections: 'Payments In',
-  khata: 'Party Ledger & Reminders',
+  khata: 'Party Ledger',
   quotations: 'Estimates',
-  challans: 'Delivery Challans',
+  challans: 'Challans',
   deliveries: 'Deliveries',
   visits: 'Field Visits',
   attendance: 'Attendance',
   payroll: 'Payroll',
   expenses: 'Expenses',
   accounts: 'Accounts',
-  daybook: 'Day Book & Overdue',
+  daybook: 'Day Book',
   reports: 'Reports',
   staff: 'Staff',
   tracking: 'Staff Map',
-  notifications: 'Notifications',
-  settings: 'Profile & Settings',
+  notifications: 'Alerts',
+  settings: 'Settings',
 };
 
 const CORE_DOCK_TABS: MobileModuleKey[] = ['home', 'sales', 'products', 'orders', 'apps'];
@@ -825,7 +825,7 @@ export default function App() {
   if (!user) {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <View style={[styles.root, { backgroundColor: '#F4F7FF' }]}>
+        <View style={[styles.root, { backgroundColor: COLORS.bg }]}>
           <LoginScreen
             onLoggedIn={(u, isOffline = false) => {
               historyRef.current = [];
@@ -854,13 +854,13 @@ export default function App() {
     { key: 'home', label: 'Home', badge: '⌂', show: true },
     {
       key: 'sales',
-      label: 'Sales',
+      label: 'Bills',
       badge: '₹',
       show: hasAnyPermission(perms, [PERMISSIONS.SALES_CREATE, PERMISSIONS.SALES_VIEW]),
     },
     {
       key: 'products',
-      label: 'Products',
+      label: 'Items',
       badge: '◫',
       show: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
     },
@@ -874,7 +874,7 @@ export default function App() {
         PERMISSIONS.ORDERS_VIEW_ALL,
       ]),
     },
-    { key: 'apps', label: 'All Apps', badge: '⊞', show: true },
+    { key: 'apps', label: 'More', badge: '⊞', show: true },
   ];
   const visibleDock = dockItems.filter((d) => d.show);
   const isSubModule = !CORE_DOCK_TABS.includes(activeModule);
@@ -885,8 +885,8 @@ export default function App() {
       <View style={styles.root}>
       <StatusBar barStyle="dark-content" />
 
-      {/* iOS Top Navigation Header with Android Status Bar Inset */}
-      <View style={[styles.header, { paddingTop: getAndroidTopInset() + 10 }]}>
+      {/* Clean Easy-Invoice Top Bar */}
+      <View style={[styles.header, { paddingTop: getAndroidTopInset() + 8 }]}>
         <View style={styles.headerLeft}>
           {canGoBack ? (
             <TouchableOpacity onPress={() => void handleBackNavigation()} style={styles.backPill}>
@@ -903,15 +903,13 @@ export default function App() {
             <Text numberOfLines={1} style={styles.headerTitle}>
               {activeModule === 'dealers' &&
               hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE])
-                ? 'Customers / Dealers'
+                ? 'Parties'
                 : activeModule === 'products' && !perms.includes(PERMISSIONS.PRODUCTS_MANAGE)
-                  ? 'Product Catalog'
+                  ? 'Item Rates'
                   : MODULE_TITLES[activeModule]}
             </Text>
             <Text numberOfLines={1} style={styles.headerSub}>
-              {activeModule === 'home'
-                ? `Power By D.G.Yard • ${user.business.name}`
-                : `${user.business.name} • ${user.fullName}`}
+              {user.business.name}
             </Text>
           </View>
         </View>
@@ -1161,7 +1159,7 @@ export default function App() {
       <Modal
         visible={updatePrompt !== null}
         transparent
-        animationType="fade"
+        animationType="none"
         onRequestClose={() => {
           if (!updatePrompt?.storeUpdate?.forceUpdate) setUpdatePrompt(null);
         }}
@@ -1262,13 +1260,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(226, 232, 240, 0.85)',
-    paddingHorizontal: 16,
-    paddingBottom: 11,
-    gap: 10,
-    ...SHADOWS.card,
+    borderBottomColor: COLORS.border,
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    gap: 8,
   },
   headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   miniBrandImg: {
@@ -1329,7 +1326,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignSelf: 'center',
     bottom: 128,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    backgroundColor: COLORS.dark,
     borderRadius: RADIUS.pill,
     paddingHorizontal: 16,
     paddingVertical: 9,
@@ -1337,28 +1334,24 @@ const styles = StyleSheet.create({
   },
   toastTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   dockWrapper: {
-    backgroundColor: 'rgba(244, 247, 255, 0.96)',
+    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(226, 232, 240, 0.8)',
-    paddingHorizontal: 12,
-    paddingTop: 8,
+    borderTopColor: COLORS.border,
+    paddingHorizontal: 10,
+    paddingTop: 6,
   },
   dock: {
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    padding: 5,
+    padding: 2,
     gap: 4,
-    ...SHADOWS.floating,
   },
   dockItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: 17,
+    paddingVertical: 7,
+    borderRadius: RADIUS.md,
   },
   dockItemActive: {
     backgroundColor: COLORS.primarySoft,

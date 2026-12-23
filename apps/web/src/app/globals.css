@@ -8,51 +8,35 @@
   }
 
   body {
-    background-color: #f4f6fb;
-    background-image:
-      radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.08) 0px, transparent 48%),
-      radial-gradient(at 100% 0%, rgba(217, 70, 239, 0.06) 0px, transparent 44%),
-      radial-gradient(at 50% 100%, rgba(14, 165, 233, 0.06) 0px, transparent 50%);
-    background-attachment: fixed;
-    color: #0f172a;
+    background-color: #f8f7f4;
+    background-image: none;
+    color: #171a18;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
-  /* Smooth focus halos & micro-interactions across all forms */
+  /* Clean focus halos without distracting motion */
   input:not([type='checkbox']):not([type='radio']):not([type='file']),
   select,
   textarea {
-    transition:
-      border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-      box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
-      background-color 180ms ease;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
   }
 
   input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
   select:focus,
   textarea:focus {
     outline: none;
-    border-color: #6366f1;
-    box-shadow: 0 0 0 3.5px rgba(99, 102, 241, 0.16);
+    border-color: #163a32;
+    box-shadow: 0 0 0 3px rgba(22, 58, 50, 0.14);
   }
 
   input[type='checkbox'],
   input[type='radio'] {
-    accent-color: #4f46e5;
+    accent-color: #163a32;
     cursor: pointer;
   }
 
   button {
-    transition:
-      transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
-      background-color 160ms ease,
-      border-color 160ms ease,
-      box-shadow 180ms ease,
-      opacity 150ms ease;
-  }
-
-  button:not(:disabled):active {
-    transform: scale(0.98);
+    transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
   }
 
   /* Subtle macOS/iOS thin scrollbars */
@@ -74,13 +58,9 @@
 
 @layer components {
   .ios-glass-card {
-    background: rgba(255, 255, 255, 0.88);
-    backdrop-filter: blur(22px) saturate(170%);
-    -webkit-backdrop-filter: blur(22px) saturate(170%);
-    border: 1px solid rgba(226, 232, 240, 0.9);
-    box-shadow:
-      0 1px 3px rgba(15, 23, 42, 0.04),
-      0 12px 32px -12px rgba(79, 70, 229, 0.08);
+    background: #ffffff;
+    border: 1px solid #e4e1d8;
+    box-shadow: 0 1px 3px rgba(23, 26, 24, 0.05);
   }
 
   .tabular-nums {
@@ -89,10 +69,10 @@
 
   /* Elevate standard cards and tables inside ERP workspace */
   .erp-content table tbody tr {
-    transition: background-color 150ms ease;
+    transition: background-color 120ms ease;
   }
   .erp-content table tbody tr:hover {
-    background-color: rgba(238, 242, 255, 0.45);
+    background-color: rgba(232, 241, 238, 0.55);
   }
 }
 
@@ -143,9 +123,9 @@ html.dgyard-desktop-mode,
 html.dgyard-desktop-mode body {
   height: 100%;
   overflow: hidden;
-  background-color: #e9edf4;
+  background-color: #efece5;
   background-image: none;
-  color: #111827;
+  color: #171a18;
   letter-spacing: -0.011em;
 }
 
@@ -160,12 +140,12 @@ html.dgyard-desktop-mode body {
 html.dgyard-desktop-mode input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
 html.dgyard-desktop-mode select:focus,
 html.dgyard-desktop-mode textarea:focus {
-  border-color: #0071e3;
-  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.16);
+  border-color: #163a32;
+  box-shadow: 0 0 0 3px rgba(22, 58, 50, 0.14);
 }
 
 html.dgyard-desktop-mode .erp-content {
-  background-color: #f3f5fa;
+  background-color: #f8f7f4;
 }
 
 html.dgyard-desktop-mode .erp-content > .space-y-6,
@@ -173,37 +153,35 @@ html.dgyard-desktop-mode .erp-content .space-y-6 {
   --tw-space-y-reverse: 0;
 }
 
-/* Apple Pro Hairline Precision Cards & Surfaces */
+/* Hairline Precision Cards & Surfaces */
 html.dgyard-desktop-mode .erp-content .rounded-2xl.border,
 html.dgyard-desktop-mode .erp-content .rounded-3xl.border,
 html.dgyard-desktop-mode .erp-content .rounded-xl.border {
-  border-color: rgba(15, 23, 42, 0.085);
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.03),
-    0 10px 24px -14px rgba(15, 23, 42, 0.08);
+  border-color: #e4e1d8;
+  box-shadow: 0 1px 2px rgba(23, 26, 24, 0.04);
 }
 
-/* Crisp macOS Finder / Numbers Style Data Tables */
+/* Crisp Data Tables */
 html.dgyard-desktop-mode .erp-content table {
   font-size: 12.5px;
 }
 
 html.dgyard-desktop-mode .erp-content table thead th {
-  background-color: #f6f8fc;
-  color: #475569;
+  background-color: #f3f2ee;
+  color: #4b524c;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.045em;
   text-transform: uppercase;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  border-bottom: 1px solid #e4e1d8;
 }
 
 html.dgyard-desktop-mode .erp-content table tbody tr {
-  border-color: rgba(15, 23, 42, 0.06);
+  border-color: #edeae2;
 }
 
 html.dgyard-desktop-mode .erp-content table tbody tr:hover {
-  background-color: rgba(0, 113, 227, 0.045);
+  background-color: rgba(232, 241, 238, 0.5);
 }
 
 html.dgyard-desktop-mode ::-webkit-scrollbar {

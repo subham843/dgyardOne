@@ -266,7 +266,7 @@ export default function PurchasePage() {
           email: form.customerEmail,
           contact: form.customerMobile,
         },
-        theme: { color: '#4f46e5' },
+        theme: { color: '#163a32' },
         modal: { ondismiss: () => setBusy(false) },
         handler: async (response) => {
           try {

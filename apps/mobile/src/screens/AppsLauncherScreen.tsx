@@ -2,7 +2,6 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
 import { SectionTitle, StatusPill } from '../components/IosUi';
-import { PressableScale, StaggerCard } from '../components/MotionMobile';
 import { COLORS, RADIUS, SHADOWS, commonStyles } from '../lib/theme';
 import type { MobileModuleKey, MobileSessionUser } from '../lib/types';
 
@@ -33,7 +32,7 @@ export function AppsLauncherScreen({
     {
       key: 'sales',
       title: 'Sales Bills',
-      subtitle: 'Bills, Returns & Print',
+      subtitle: 'Create & share GST bills',
       badge: 'INV',
       bg: COLORS.primarySoft,
       fg: COLORS.primary,
@@ -42,7 +41,7 @@ export function AppsLauncherScreen({
     {
       key: 'quotations',
       title: 'Estimates',
-      subtitle: 'Price Quotes & 1-Tap Bill',
+      subtitle: 'Quotes & convert to bill',
       badge: 'EST',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
@@ -50,8 +49,8 @@ export function AppsLauncherScreen({
     },
     {
       key: 'challans',
-      title: 'Delivery Challans',
-      subtitle: 'Dispatch Slips & Convert',
+      title: 'Challans',
+      subtitle: 'Delivery slips',
       badge: 'DC',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
@@ -60,7 +59,7 @@ export function AppsLauncherScreen({
     {
       key: 'purchases',
       title: 'Purchases',
-      subtitle: 'Supplier Bills & Scan',
+      subtitle: 'Supplier bills & scan',
       badge: 'PUR',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
@@ -68,19 +67,17 @@ export function AppsLauncherScreen({
     },
     {
       key: 'products',
-      title: 'Products',
-      subtitle: perms.includes(PERMISSIONS.PRODUCTS_MANAGE)
-        ? 'Catalog & Barcode Scan'
-        : 'Price List & Stock',
+      title: 'Items',
+      subtitle: perms.includes(PERMISSIONS.PRODUCTS_MANAGE) ? 'Rates & barcode scan' : 'Rate & stock list',
       badge: 'SKU',
-      bg: COLORS.violetSoft,
-      fg: COLORS.violet,
+      bg: COLORS.primarySoft,
+      fg: COLORS.primary,
       visible: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
     },
     {
       key: 'inventory',
       title: 'Stock',
-      subtitle: 'Batches, Expiry & Transfers',
+      subtitle: 'Batches & transfers',
       badge: 'STK',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
@@ -89,7 +86,7 @@ export function AppsLauncherScreen({
     {
       key: 'orders',
       title: 'Orders',
-      subtitle: 'Book & Approve Orders',
+      subtitle: 'Book & approve orders',
       badge: 'ORD',
       bg: COLORS.amberSoft,
       fg: COLORS.amber,
@@ -97,26 +94,26 @@ export function AppsLauncherScreen({
     },
     {
       key: 'dealers',
-      title: 'Customers',
-      subtitle: 'Parties, Dues & Ledger',
-      badge: 'CUS',
-      bg: '#E0E7FF',
-      fg: COLORS.primaryDark,
+      title: 'Parties',
+      subtitle: 'Customers & dues',
+      badge: 'PTY',
+      bg: COLORS.violetSoft,
+      fg: COLORS.violet,
       visible: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]),
     },
     {
       key: 'suppliers',
       title: 'Suppliers',
-      subtitle: 'Vendors & Payable Ledger',
+      subtitle: 'Vendor accounts',
       badge: 'SUP',
-      bg: '#FCE7F3',
-      fg: '#BE185D',
+      bg: COLORS.roseSoft,
+      fg: COLORS.rose,
       visible: perms.includes(PERMISSIONS.SUPPLIERS_VIEW),
     },
     {
       key: 'khata',
-      title: 'Party Ledger & Reminders',
-      subtitle: 'Money Given/Got & Alerts',
+      title: 'Party Ledger',
+      subtitle: 'Khata & reminders',
       badge: 'LED',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
@@ -129,7 +126,7 @@ export function AppsLauncherScreen({
     {
       key: 'collections',
       title: 'Payments In',
-      subtitle: 'Receipts & Cheque Status',
+      subtitle: 'Cash, UPI & cheque',
       badge: 'PAY',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
@@ -138,7 +135,7 @@ export function AppsLauncherScreen({
     {
       key: 'deliveries',
       title: 'Deliveries',
-      subtitle: 'Dispatch Queue & Tracking',
+      subtitle: 'Dispatch & tracking',
       badge: 'DLV',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
@@ -151,7 +148,7 @@ export function AppsLauncherScreen({
     {
       key: 'visits',
       title: 'Field Visits',
-      subtitle: 'Shop Check-In & Follow-up',
+      subtitle: 'Shop check-in log',
       badge: 'VST',
       bg: COLORS.amberSoft,
       fg: COLORS.amber,
@@ -160,10 +157,10 @@ export function AppsLauncherScreen({
     {
       key: 'attendance',
       title: 'Attendance',
-      subtitle: 'Selfie + GPS Duty Punch',
+      subtitle: 'Selfie + GPS punch',
       badge: 'ATN',
-      bg: COLORS.violetSoft,
-      fg: COLORS.violet,
+      bg: COLORS.primarySoft,
+      fg: COLORS.primary,
       visible: user.roleCode !== 'OWNER',
     },
     {
@@ -171,9 +168,7 @@ export function AppsLauncherScreen({
       title: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE, PERMISSIONS.ACCOUNTING_VIEW])
         ? 'Payroll'
         : 'My Payslips',
-      subtitle: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE, PERMISSIONS.ACCOUNTING_VIEW])
-        ? 'Salaries, Bonus, OT & Slips'
-        : 'Monthly Salary Slips',
+      subtitle: 'Salary slips & OT',
       badge: 'SAL',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
@@ -186,10 +181,8 @@ export function AppsLauncherScreen({
     },
     {
       key: 'expenses',
-      title: perms.includes(PERMISSIONS.EXPENSES_VIEW) ? 'Expenses & Claims' : 'Travel Claims',
-      subtitle: perms.includes(PERMISSIONS.EXPENSES_VIEW)
-        ? 'Staff & Business Expenses'
-        : 'Submit & Track Travel Claims',
+      title: perms.includes(PERMISSIONS.EXPENSES_VIEW) ? 'Expenses' : 'My Claims',
+      subtitle: 'Daily spend & claims',
       badge: 'EXP',
       bg: COLORS.roseSoft,
       fg: COLORS.rose,
@@ -197,8 +190,8 @@ export function AppsLauncherScreen({
     },
     {
       key: 'tracking',
-      title: 'Staff & GPS Track',
-      subtitle: 'Team Pings & Live Duty',
+      title: 'Staff Map',
+      subtitle: 'Live duty status',
       badge: 'GPS',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
@@ -211,16 +204,16 @@ export function AppsLauncherScreen({
     {
       key: 'accounts',
       title: 'Accounts',
-      subtitle: 'Cash Book, Profit & Ledgers',
+      subtitle: 'Cash book & profit',
       badge: 'ACC',
-      bg: '#F1F5F9',
+      bg: COLORS.cardMuted,
       fg: COLORS.text,
       visible: perms.includes(PERMISSIONS.ACCOUNTING_VIEW),
     },
     {
       key: 'daybook',
-      title: 'Day Book & Overdue',
-      subtitle: 'Daily Entries & Pending Bills',
+      title: 'Day Book',
+      subtitle: 'Daily entries & dues',
       badge: 'DAY',
       bg: COLORS.amberSoft,
       fg: COLORS.amber,
@@ -229,7 +222,7 @@ export function AppsLauncherScreen({
     {
       key: 'reports',
       title: 'Reports',
-      subtitle: 'Sales, GST & Payments',
+      subtitle: 'Sales & GST summary',
       badge: 'RPT',
       bg: COLORS.primarySoft,
       fg: COLORS.primary,
@@ -242,38 +235,35 @@ export function AppsLauncherScreen({
     },
     {
       key: 'staff',
-      title: 'Staff Directory',
-      subtitle: 'Roles, Branches & Team',
+      title: 'Staff',
+      subtitle: 'Team & permissions',
       badge: 'STF',
-      bg: '#EDE9FE',
+      bg: COLORS.violetSoft,
       fg: COLORS.violet,
       visible: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE]),
     },
     {
       key: 'settings',
-      title: perms.includes(PERMISSIONS.SETTINGS_MANAGE) ? 'Profile & Business Setup' : 'Profile & Settings',
-      subtitle: perms.includes(PERMISSIONS.SETTINGS_MANAGE)
-        ? 'Profile, Company Logo & App Updates'
-        : pendingCount > 0
-          ? `Profile, Sync (${pendingCount} pending) & Updates`
-          : 'Profile, Alerts & App Updates',
+      title: 'Settings',
+      subtitle: pendingCount > 0 ? `${pendingCount} offline pending` : 'Profile, sync & app',
       badge: 'SET',
-      bg: '#E2E8F0',
-      fg: COLORS.dark,
+      bg: COLORS.cardMuted,
+      fg: COLORS.text,
       visible: true,
     },
   ];
   const financeSystemModules = financeRaw.filter((m) => m.visible);
 
-  const renderSection = (title: string, items: AppTileItem[], sectionIdx: number) => {
+  const renderSection = (title: string, items: AppTileItem[]) => {
     if (items.length === 0) return null;
     return (
-      <StaggerCard index={sectionIdx} style={{ gap: 10 }}>
+      <View style={{ gap: 8 }}>
         <SectionTitle title={title} />
         <View style={styles.grid}>
           {items.map((item) => (
-            <PressableScale
+            <TouchableOpacity
               key={item.key}
+              activeOpacity={0.8}
               onPress={() => onOpenModule(item.key)}
               style={styles.tile}
             >
@@ -281,19 +271,19 @@ export function AppsLauncherScreen({
                 <Text style={[styles.badgeText, { color: item.fg }]}>{item.badge}</Text>
               </View>
               <Text style={styles.tileTitle}>{item.title}</Text>
-              <Text numberOfLines={2} style={styles.tileSub}>
+              <Text numberOfLines={1} style={styles.tileSub}>
                 {item.subtitle}
               </Text>
-            </PressableScale>
+            </TouchableOpacity>
           ))}
         </View>
-      </StaggerCard>
+      </View>
     );
   };
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <StaggerCard index={0} style={styles.profileBanner}>
+      <View style={styles.profileBanner}>
         <View style={{ flex: 1 }}>
           <Text style={styles.bizLabel}>{user.business.name}</Text>
           <Text style={styles.nameLabel}>{user.fullName}</Text>
@@ -301,19 +291,18 @@ export function AppsLauncherScreen({
             {user.roleName} • {user.mobile}
           </Text>
         </View>
-        <StatusPill label="ALL APPS" tone="indigo" />
-      </StaggerCard>
+        <StatusPill label="MENU" tone="indigo" />
+      </View>
 
-      {renderSection('Commerce, Billing & Inventory', commerceModules, 1)}
-      {renderSection('Field Operations & Claims', operationsModules, 2)}
-      {renderSection('Finance, Reports & System', financeSystemModules, 3)}
+      {renderSection('Billing & Parties', commerceModules)}
+      {renderSection('Field & Team', operationsModules)}
+      {renderSection('Accounts & Setup', financeSystemModules)}
 
       <TouchableOpacity onPress={() => void onLogout()} style={styles.logoutBtn}>
-        <Text style={styles.logoutText}>Sign Out of Workspace</Text>
+        <Text style={styles.logoutText}>Sign Out</Text>
       </TouchableOpacity>
       <View style={styles.footerBrand}>
         <Text style={styles.footerBrandTitle}>D.G.Yard One</Text>
-        <Text style={styles.footerBrandSub}>Universal Business ERP</Text>
       </View>
     </ScrollView>
   );
@@ -327,48 +316,46 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 16,
+    padding: 14,
     ...SHADOWS.card,
   },
   bizLabel: { fontSize: 11, fontWeight: '700', color: COLORS.primary, textTransform: 'uppercase' },
-  nameLabel: { fontSize: 17, fontWeight: '800', color: COLORS.text, marginTop: 2 },
-  subLabel: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  nameLabel: { fontSize: 16, fontWeight: '800', color: COLORS.text, marginTop: 1 },
+  subLabel: { fontSize: 12, color: COLORS.muted, marginTop: 1 },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 9,
   },
   tile: {
-    width: '48.2%',
+    width: '48.4%',
     backgroundColor: COLORS.card,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 14,
-    gap: 6,
-    ...SHADOWS.card,
+    padding: 12,
+    gap: 4,
   },
   badge: {
     alignSelf: 'flex-start',
-    borderRadius: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
-  badgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
+  badgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
   tileTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text, marginTop: 2 },
-  tileSub: { fontSize: 11, color: COLORS.muted, lineHeight: 15 },
+  tileSub: { fontSize: 11, color: COLORS.muted },
   logoutBtn: {
-    marginTop: 8,
+    marginTop: 6,
     backgroundColor: COLORS.roseSoft,
     borderWidth: 1,
-    borderColor: '#FECDD3',
-    borderRadius: RADIUS.lg,
-    paddingVertical: 14,
+    borderColor: '#FECACA',
+    borderRadius: RADIUS.md,
+    paddingVertical: 13,
     alignItems: 'center',
   },
   logoutText: { color: COLORS.rose, fontSize: 14, fontWeight: '700' },
-  footerBrand: { alignItems: 'center', paddingVertical: 8 },
-  footerBrandTitle: { fontSize: 12, fontWeight: '800', color: COLORS.muted },
-  footerBrandSub: { fontSize: 10, fontWeight: '600', color: COLORS.primary, marginTop: 1 },
+  footerBrand: { alignItems: 'center', paddingVertical: 6 },
+  footerBrandTitle: { fontSize: 12, fontWeight: '700', color: COLORS.muted },
 });
