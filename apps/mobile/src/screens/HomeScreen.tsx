@@ -10,12 +10,7 @@ import {
   View,
 } from 'react-native';
 import { PERMISSIONS, hasAnyPermission, type StaffAttendancePhase } from '@dgyard/shared';
-import {
-  KpiMetricCard,
-  SectionTitle,
-  SegmentedControl,
-  StatusPill,
-} from '../components/IosUi';
+import { KpiMetricCard, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SkeletonPulseCard } from '../components/MotionMobile';
 import { mobileApiFetch } from '../lib/api';
 import {
@@ -24,10 +19,10 @@ import {
   getCachedOrders,
   getCachedProducts,
 } from '../lib/offline-db';
-import { COLORS, RADIUS, SHADOWS, commonStyles, formatInr } from '../lib/theme';
+import { COLORS, RADIUS, commonStyles, formatInr } from '../lib/theme';
 import type { MobileModuleKey, MobileSessionUser, SyncSettings } from '../lib/types';
 
-type RangePreset = 'today' | 'yesterday' | 'this_week' | 'this_month';
+type RangePreset = 'today' | 'this_month';
 
 interface DashboardSummary {
   kpis: {
@@ -39,15 +34,8 @@ interface DashboardSummary {
     supplierOutstanding: number;
     totalStockValue: number;
     lowStockProductsCount: number;
-    nearExpiryProductsCount: number;
-    todayStaffAttendance: number;
-    totalActiveStaff: number;
-    staffCurrentlyOnDuty: number;
-    dealerVisitsCount: number;
     pendingOrdersCount: number;
-    pendingDeliveriesCount: number;
   };
-  trend?: Array<{ date: string; label: string; sales: number; collections: number }>;
 }
 
 export function HomeScreen({
@@ -119,15 +107,9 @@ export function HomeScreen({
         supplierOutstanding: 0,
         totalStockValue,
         lowStockProductsCount,
-        nearExpiryProductsCount: 0,
-        todayStaffAttendance: 0,
-        totalActiveStaff: 0,
-        staffCurrentlyOnDuty: 0,
-        dealerVisitsCount: 0,
         pendingOrdersCount: ords.filter((o) =>
           ['PENDING', 'APPROVED', 'PARTIAL'].includes(o.status),
         ).length,
-        pendingDeliveriesCount: 0,
       },
     });
   }, [online, preset]);
@@ -146,112 +128,39 @@ export function HomeScreen({
   }
 
   const canCreateSales = hasAnyPermission(perms, [PERMISSIONS.SALES_CREATE, PERMISSIONS.SALES_VIEW]);
-  const canManageProducts = perms.includes(PERMISSIONS.PRODUCTS_MANAGE);
-  const canManageDealers = perms.includes(PERMISSIONS.DEALERS_MANAGE);
-  const canViewAllDealers = perms.includes(PERMISSIONS.DEALERS_VIEW);
   const canCollections = hasAnyPermission(perms, [
     PERMISSIONS.COLLECTIONS_CREATE,
     PERMISSIONS.COLLECTIONS_VIEW,
   ]);
-
-  type QuickActionItem = {
-    key: MobileModuleKey;
-    title: string;
-    sub: string;
-    bg: string;
-    fg: string;
-    allow: boolean;
-  };
-
-  const quickRaw: QuickActionItem[] = [
-    {
-      key: 'sales',
-      title: 'Sales Bill',
-      sub: 'Invoice & PDF',
-      bg: COLORS.primarySoft,
-      fg: COLORS.primary,
-      allow: canCreateSales,
-    },
-    {
-      key: 'quotations',
-      title: 'Estimate',
-      sub: 'Quote & Convert',
-      bg: COLORS.violetSoft,
-      fg: COLORS.violet,
-      allow: canCreateSales,
-    },
-    {
-      key: 'products',
-      title: canManageProducts ? 'Items & Scan' : 'Item Rates',
-      sub: canManageProducts ? 'Add / Barcode' : 'Rate & Stock',
-      bg: COLORS.cardMuted,
-      fg: COLORS.text,
-      allow: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
-    },
-    {
-      key: 'dealers',
-      title: canViewAllDealers || canManageDealers ? 'Parties' : 'My Parties',
-      sub: 'Dues & Ledger',
-      bg: COLORS.amberSoft,
-      fg: COLORS.amber,
-      allow: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]),
-    },
-    {
-      key: 'purchases',
-      title: 'Purchase',
-      sub: 'Stock-In Bill',
-      bg: COLORS.skySoft,
-      fg: COLORS.sky,
-      allow: hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]),
-    },
-    {
-      key: 'collections',
-      title: 'Payment In',
-      sub: 'Cash / UPI',
-      bg: COLORS.emeraldSoft,
-      fg: COLORS.emerald,
-      allow: canCollections,
-    },
-    {
-      key: 'orders',
-      title: perms.includes(PERMISSIONS.ORDERS_BOOK) ? 'Book Order' : 'Orders',
-      sub: 'Order Status',
-      bg: COLORS.cardMuted,
-      fg: COLORS.text,
-      allow: hasAnyPermission(perms, [
-        PERMISSIONS.ORDERS_BOOK,
-        PERMISSIONS.ORDERS_VIEW_ALL,
-        PERMISSIONS.ORDERS_VIEW_OWN,
-      ]),
-    },
-    {
-      key: 'visits',
-      title: 'Visits',
-      sub: 'Shop Check-In',
-      bg: COLORS.amberSoft,
-      fg: COLORS.amber,
-      allow: hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]),
-    },
-    {
-      key: 'attendance',
-      title: 'Check-In',
-      sub: attendancePhase?.checkedIn ? 'Marked Today' : 'Selfie Punch',
-      bg: COLORS.primarySoft,
-      fg: COLORS.primary,
-      allow: user.roleCode !== 'OWNER',
-    },
-    {
-      key: 'inventory',
-      title: 'Stock',
-      sub: 'Godown & Batch',
-      bg: COLORS.emeraldSoft,
-      fg: COLORS.emerald,
-      allow: perms.includes(PERMISSIONS.INVENTORY_VIEW),
-    },
-  ];
-  const quickActions = quickRaw.filter((a) => a.allow);
+  const canDealers = hasAnyPermission(perms, [
+    PERMISSIONS.DEALERS_VIEW,
+    PERMISSIONS.DEALERS_VIEW_ASSIGNED,
+  ]);
+  const canProducts = hasAnyPermission(perms, [
+    PERMISSIONS.PRODUCTS_VIEW,
+    PERMISSIONS.PRODUCTS_MANAGE,
+  ]);
+  const canOrders = hasAnyPermission(perms, [
+    PERMISSIONS.ORDERS_BOOK,
+    PERMISSIONS.ORDERS_VIEW_ALL,
+    PERMISSIONS.ORDERS_VIEW_OWN,
+  ]);
 
   const k = summary?.kpis;
+
+  // Keep Home super clean: show up to 4 essential shortcuts only
+  type ShortTile = { key: MobileModuleKey; label: string; bg: string; fg: string; show: boolean };
+  const quickRaw: ShortTile[] = [
+    { key: 'quotations', label: 'Estimate', bg: COLORS.violetSoft, fg: COLORS.violet, show: canCreateSales },
+    { key: 'dealers', label: 'Parties', bg: COLORS.amberSoft, fg: COLORS.amber, show: canDealers },
+    { key: 'products', label: 'Items', bg: COLORS.primarySoft, fg: COLORS.primary, show: canProducts },
+    { key: 'purchases', label: 'Purchase', bg: COLORS.skySoft, fg: COLORS.sky, show: hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]) },
+    { key: 'orders', label: 'Orders', bg: COLORS.cardMuted, fg: COLORS.text, show: canOrders },
+    { key: 'attendance', label: 'Check-In', bg: COLORS.primarySoft, fg: COLORS.primary, show: user.roleCode !== 'OWNER' },
+    { key: 'visits', label: 'Visits', bg: COLORS.amberSoft, fg: COLORS.amber, show: hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]) },
+    { key: 'expenses', label: 'Expenses', bg: COLORS.roseSoft, fg: COLORS.rose, show: hasAnyPermission(perms, [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.ATTENDANCE_SELF]) },
+  ];
+  const shortcuts = quickRaw.filter((s) => s.show).slice(0, 5);
 
   return (
     <ScrollView
@@ -259,7 +168,7 @@ export function HomeScreen({
       contentContainerStyle={commonStyles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />}
     >
-      {/* Compact Business Header Card */}
+      {/* 1. Compact Business Card */}
       <View style={styles.bizCard}>
         <View style={styles.logoFrame}>
           {logoDataUrl ? (
@@ -283,43 +192,11 @@ export function HomeScreen({
         <StatusPill label={online ? 'Online' : 'Offline'} tone={online ? 'emerald' : 'amber'} />
       </View>
 
-      {/* Easy-Invoice 1-Tap Counter Strip */}
-      {(canCreateSales || canCollections) && (
-        <View style={styles.counterBar}>
-          {canCreateSales && (
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => onNavigate('sales')}
-              style={styles.counterPrimaryBtn}
-            >
-              <Text style={styles.counterPrimaryTxt}>+ New Invoice</Text>
-            </TouchableOpacity>
-          )}
-          {canCollections ? (
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => onNavigate('collections')}
-              style={styles.counterSecondaryBtn}
-            >
-              <Text style={styles.counterSecondaryTxt}>+ Payment In</Text>
-            </TouchableOpacity>
-          ) : canCreateSales ? (
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => onNavigate('quotations')}
-              style={styles.counterSecondaryBtn}
-            >
-              <Text style={styles.counterSecondaryTxt}>+ Estimate</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      )}
-
-      {/* Staff Attendance Check-In/Out Strip */}
+      {/* 2. Staff Attendance Banner (only for non-owner staff) */}
       {attendancePhase?.isStaff && (
         <View
           style={[
-            styles.attBannerCard,
+            styles.attCard,
             attendancePhase.promptType === 'CHECK_OUT'
               ? { borderColor: '#FDE68A', backgroundColor: COLORS.amberSoft }
               : attendancePhase.promptType === 'CHECK_IN'
@@ -328,23 +205,14 @@ export function HomeScreen({
           ]}
         >
           <View style={{ flex: 1 }}>
-            <Text style={styles.attBannerTitle}>
+            <Text style={styles.attTitle}>
               {attendancePhase.promptType === 'CHECK_IN'
-                ? 'Check-In Due'
+                ? 'Duty Check-In Due'
                 : attendancePhase.promptType === 'CHECK_OUT'
                   ? `Shift Done (${workingHoursEnd}) • Check Out`
                   : attendancePhase.checkedOut
                     ? 'Attendance Done ✓'
                     : `On Duty (${workingHoursStart}–${workingHoursEnd})`}
-            </Text>
-            <Text style={styles.attBannerSub}>
-              {attendancePhase.promptType === 'CHECK_IN'
-                ? 'Capture selfie + GPS to start.'
-                : attendancePhase.promptType === 'CHECK_OUT'
-                  ? 'Capture selfie + GPS to check out.'
-                  : attendancePhase.checkedOut
-                    ? 'Check-In & Check-Out saved.'
-                    : `Check-Out opens at ${workingHoursEnd}.`}
             </Text>
           </View>
           {attendancePhase.promptType === 'CHECK_IN' ||
@@ -355,14 +223,14 @@ export function HomeScreen({
                 onTriggerAttendancePrompt?.(attendancePhase.promptType as 'CHECK_IN' | 'CHECK_OUT')
               }
               style={[
-                styles.attActionBtn,
+                styles.attBtn,
                 {
                   backgroundColor:
                     attendancePhase.promptType === 'CHECK_OUT' ? COLORS.violet : COLORS.primary,
                 },
               ]}
             >
-              <Text style={styles.attActionTxt}>
+              <Text style={styles.attBtnTxt}>
                 {attendancePhase.promptType === 'CHECK_OUT' ? 'Check Out' : 'Check In'}
               </Text>
             </TouchableOpacity>
@@ -370,31 +238,63 @@ export function HomeScreen({
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => onNavigate('attendance')}
-              style={[styles.attActionBtn, { backgroundColor: COLORS.emerald }]}
+              style={[styles.attBtn, { backgroundColor: COLORS.emerald }]}
             >
-              <Text style={styles.attActionTxt}>View</Text>
+              <Text style={styles.attBtnTxt}>View</Text>
             </TouchableOpacity>
           )}
         </View>
       )}
 
-      {/* Date Filter */}
-      <SegmentedControl
-        value={preset}
-        onChange={setPreset}
-        options={[
-          { key: 'today', label: 'Today' },
-          { key: 'yesterday', label: 'Yesterday' },
-          { key: 'this_week', label: '7 Days' },
-          { key: 'this_month', label: 'Month' },
-        ]}
-      />
+      {/* 3. Primary 1-Tap Counter Actions */}
+      {(canCreateSales || canCollections) && (
+        <View style={styles.counterRow}>
+          {canCreateSales && (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => onNavigate('sales')}
+              style={styles.primaryCounterBtn}
+            >
+              <Text style={styles.primaryCounterTxt}>+ New Bill</Text>
+            </TouchableOpacity>
+          )}
+          {canCollections ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => onNavigate('collections')}
+              style={styles.secondaryCounterBtn}
+            >
+              <Text style={styles.secondaryCounterTxt}>+ Payment In</Text>
+            </TouchableOpacity>
+          ) : canCreateSales ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => onNavigate('quotations')}
+              style={styles.secondaryCounterBtn}
+            >
+              <Text style={styles.secondaryCounterTxt}>+ Estimate</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
 
-      {/* Metrics Grid */}
+      {/* 4. Simple Today / Month Summary */}
+      <View style={styles.rowBetween}>
+        <Text style={styles.secHeading}>Summary</Text>
+        <SegmentedControl
+          value={preset}
+          onChange={setPreset}
+          options={[
+            { key: 'today', label: 'Today' },
+            { key: 'this_month', label: 'This Month' },
+          ]}
+        />
+      </View>
+
       {!summary ? (
         <View style={styles.kpiGrid}>
           {Array.from({ length: 4 }).map((_, idx) => (
-            <SkeletonPulseCard key={idx} height={86} style={{ width: '48.2%' }} />
+            <SkeletonPulseCard key={idx} height={78} style={{ width: '48.2%' }} />
           ))}
         </View>
       ) : (
@@ -403,7 +303,6 @@ export function HomeScreen({
             <KpiMetricCard
               label="Sales"
               value={formatInr(k?.totalSales)}
-              sub="Bills register"
               tone="indigo"
               onPress={() => onNavigate('sales')}
             />
@@ -412,147 +311,94 @@ export function HomeScreen({
             <KpiMetricCard
               label="Received"
               value={formatInr(k?.totalCollection)}
-              sub="Payments in"
               tone="emerald"
               onPress={() => onNavigate('collections')}
             />
           )}
-          {hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]) && (
+          {canDealers && (
             <KpiMetricCard
               label="Party Dues"
               value={formatInr(k?.dealerOutstanding)}
-              sub="Pending balance"
               tone="amber"
               onPress={() => onNavigate('dealers')}
             />
           )}
-          {perms.includes(PERMISSIONS.INVENTORY_VIEW) && (
+          {perms.includes(PERMISSIONS.INVENTORY_VIEW) ? (
             <KpiMetricCard
               label="Stock Value"
               value={formatInr(k?.totalStockValue)}
-              sub={`${k?.lowStockProductsCount ?? 0} low stock`}
+              sub={k?.lowStockProductsCount ? `${k.lowStockProductsCount} low` : undefined}
               tone="violet"
               onPress={() => onNavigate('inventory')}
             />
-          )}
-          {hasAnyPermission(perms, [
-            PERMISSIONS.ORDERS_BOOK,
-            PERMISSIONS.ORDERS_VIEW_ALL,
-            PERMISSIONS.ORDERS_VIEW_OWN,
-          ]) && (
+          ) : canOrders ? (
             <KpiMetricCard
               label="Orders"
               value={formatInr(k?.totalOrders)}
-              sub={`${k?.pendingOrdersCount ?? 0} pending`}
               tone="sky"
               onPress={() => onNavigate('orders')}
             />
-          )}
-          {perms.includes(PERMISSIONS.PURCHASE_VIEW) && (
-            <KpiMetricCard
-              label="Purchases"
-              value={formatInr(k?.totalPurchase)}
-              sub={`Due: ${formatInr(k?.supplierOutstanding)}`}
-              tone="rose"
-              onPress={() => onNavigate('purchases')}
-            />
-          )}
+          ) : null}
         </View>
       )}
 
-      {/* Quick Shortcuts */}
-      <SectionTitle title="Quick Shortcuts" actionLabel="All ›" onAction={() => onNavigate('apps')} />
-      <View style={styles.actionGrid}>
-        {quickActions.map((item) => (
+      {/* 5. Clean Quick Links Row */}
+      <View style={styles.rowBetween}>
+        <Text style={styles.secHeading}>Quick Access</Text>
+        <TouchableOpacity onPress={() => onNavigate('apps')}>
+          <Text style={styles.moreLink}>All Modules ›</Text>
+        </TouchableOpacity>
+      </View>
+      <View style={styles.chipGrid}>
+        {shortcuts.map((s) => (
           <TouchableOpacity
-            key={item.key}
+            key={s.key}
             activeOpacity={0.8}
-            onPress={() => onNavigate(item.key)}
-            style={[styles.actionTile, { backgroundColor: '#FFFFFF' }]}
+            onPress={() => onNavigate(s.key)}
+            style={styles.quickChip}
           >
-            <View style={[styles.actionDot, { backgroundColor: item.bg }]}>
-              <Text style={[styles.actionDotTxt, { color: item.fg }]}>›</Text>
+            <View style={[styles.chipDot, { backgroundColor: s.bg }]}>
+              <Text style={[styles.chipDotTxt, { color: s.fg }]}>›</Text>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={styles.actionTitle}>
-                {item.title}
-              </Text>
-              <Text numberOfLines={1} style={styles.actionSub}>
-                {item.sub}
-              </Text>
-            </View>
+            <Text numberOfLines={1} style={styles.quickChipTxt}>
+              {s.label}
+            </Text>
           </TouchableOpacity>
         ))}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => onNavigate('apps')}
+          style={styles.quickChip}
+        >
+          <View style={[styles.chipDot, { backgroundColor: COLORS.cardMuted }]}>
+            <Text style={[styles.chipDotTxt, { color: COLORS.text }]}>⊞</Text>
+          </View>
+          <Text numberOfLines={1} style={styles.quickChipTxt}>
+            More
+          </Text>
+        </TouchableOpacity>
       </View>
 
-      {/* Static 7-Day Chart */}
-      {summary?.trend &&
-        summary.trend.length > 0 &&
-        hasAnyPermission(perms, [
-          PERMISSIONS.SALES_VIEW,
-          PERMISSIONS.SALES_CREATE,
-          PERMISSIONS.COLLECTIONS_VIEW,
-          PERMISSIONS.ACCOUNTING_VIEW,
-          PERMISSIONS.REPORTS_SALES,
-          PERMISSIONS.REPORTS_FINANCIAL,
-        ]) && (
-          <View style={commonStyles.card}>
-            <View style={styles.trendHead}>
-              <Text style={styles.trendTitle}>Last 7 Days</Text>
-              <View style={styles.legendRow}>
-                <Text style={styles.legendSales}>■ Sales</Text>
-                <Text style={styles.legendColl}>■ Paid</Text>
-              </View>
-            </View>
-            <View style={styles.trendPlot}>
-              {(() => {
-                const maxVal = Math.max(
-                  100,
-                  ...summary.trend.flatMap((t) => [t.sales, t.collections]),
-                );
-                return summary.trend.map((pt) => {
-                  const sPct = Math.max(6, Math.min(100, (pt.sales / maxVal) * 100));
-                  const cPct = Math.max(6, Math.min(100, (pt.collections / maxVal) * 100));
-                  return (
-                    <View key={pt.date} style={styles.trendCol}>
-                      <View style={styles.trendBarsRow}>
-                        <View style={[styles.trendBar, { height: `${sPct}%`, backgroundColor: COLORS.primary }]} />
-                        <View style={[styles.trendBar, { height: `${cPct}%`, backgroundColor: COLORS.emerald }]} />
-                      </View>
-                      <Text style={styles.trendLbl}>{pt.label}</Text>
-                    </View>
-                  );
-                });
-              })()}
-            </View>
-          </View>
-        )}
-
-      {/* Offline Sync Strip */}
+      {/* 6. Compact Sync Banner (only when needed) */}
       {(pendingCount > 0 || !online) && (
-        <View style={commonStyles.card}>
-          <View style={styles.syncHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={commonStyles.cardTitle}>Sync Status</Text>
-              <Text style={styles.syncSub}>
-                <Text style={{ fontWeight: '700', color: pendingCount > 0 ? COLORS.amber : COLORS.emerald }}>
-                  {pendingCount} pending
-                </Text>{' '}
-                • {syncSettings.lastSyncAt ? new Date(syncSettings.lastSyncAt).toLocaleTimeString('en-IN') : 'Offline'}
-              </Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => void onSyncNow()}
-              disabled={syncing || !online}
-              style={[styles.syncBtn, { opacity: syncing || !online ? 0.55 : 1 }]}
-            >
-              {syncing ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.syncBtnText}>Sync</Text>
-              )}
-            </TouchableOpacity>
-          </View>
+        <View style={styles.syncCard}>
+          <Text style={styles.syncTxt}>
+            {pendingCount > 0 ? `${pendingCount} offline saved` : 'Offline mode'}
+            {syncSettings.lastSyncAt
+              ? ` • ${new Date(syncSettings.lastSyncAt).toLocaleTimeString('en-IN')}`
+              : ''}
+          </Text>
+          <TouchableOpacity
+            onPress={() => void onSyncNow()}
+            disabled={syncing || !online}
+            style={[styles.syncBtn, { opacity: syncing || !online ? 0.55 : 1 }]}
+          >
+            {syncing ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.syncBtnTxt}>Sync</Text>
+            )}
+          </TouchableOpacity>
         </View>
       )}
     </ScrollView>
@@ -563,125 +409,131 @@ const styles = StyleSheet.create({
   bizCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
+    gap: 10,
     backgroundColor: '#FFFFFF',
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 13,
-    ...SHADOWS.card,
+    padding: 12,
   },
   logoFrame: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 11,
     backgroundColor: COLORS.bg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 3,
+    padding: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoImg: { width: '100%', height: '100%' },
-  bizName: { fontSize: 15, fontWeight: '800', color: COLORS.text, letterSpacing: -0.2 },
-  userSub: { fontSize: 12, fontWeight: '500', color: COLORS.muted, marginTop: 1 },
-  counterBar: {
+  bizName: { fontSize: 15, fontWeight: '800', color: COLORS.text },
+  userSub: { fontSize: 12, color: COLORS.muted, marginTop: 1 },
+  attCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  attTitle: { fontSize: 13, fontWeight: '700', color: COLORS.text },
+  attBtn: {
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  attBtnTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  counterRow: {
     flexDirection: 'row',
     gap: 10,
   },
-  counterPrimaryBtn: {
+  primaryCounterBtn: {
     flex: 1,
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.md,
-    paddingVertical: 13,
+    paddingVertical: 14,
     alignItems: 'center',
-    justifyContent: 'center',
   },
-  counterPrimaryTxt: {
+  primaryCounterTxt: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
   },
-  counterSecondaryBtn: {
+  secondaryCounterBtn: {
     flex: 1,
     backgroundColor: COLORS.violetSoft,
     borderWidth: 1,
     borderColor: '#F3CFC1',
     borderRadius: RADIUS.md,
-    paddingVertical: 13,
+    paddingVertical: 14,
     alignItems: 'center',
-    justifyContent: 'center',
   },
-  counterSecondaryTxt: {
+  secondaryCounterTxt: {
     color: COLORS.violet,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
   },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  secHeading: { fontSize: 14, fontWeight: '800', color: COLORS.text },
+  moreLink: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   kpiGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     gap: 10,
   },
-  actionGrid: {
+  chipGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 9,
+    gap: 8,
   },
-  actionTile: {
-    width: '48.4%',
+  quickChip: {
+    width: '31.5%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    borderRadius: RADIUS.md,
-    padding: 12,
+    gap: 7,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 9,
+    paddingVertical: 11,
   },
-  actionDot: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
+  chipDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionDotTxt: { fontSize: 17, fontWeight: '800', lineHeight: 19 },
-  actionTitle: { fontSize: 13, fontWeight: '700', color: COLORS.text },
-  actionSub: { fontSize: 11, color: COLORS.muted, marginTop: 1 },
-  syncHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  syncSub: { fontSize: 12, color: COLORS.muted, marginTop: -2 },
-  syncBtn: {
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: RADIUS.md,
-  },
-  syncBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  attBannerCard: {
+  chipDotTxt: { fontSize: 13, fontWeight: '800' },
+  quickChipTxt: { flex: 1, fontSize: 12, fontWeight: '700', color: COLORS.text },
+  syncCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    borderRadius: RADIUS.md,
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    padding: 12,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  attBannerTitle: { fontSize: 13, fontWeight: '800', color: COLORS.text },
-  attBannerSub: { fontSize: 11, color: COLORS.textSecondary, marginTop: 1 },
-  attActionBtn: {
+  syncTxt: { fontSize: 12, fontWeight: '600', color: COLORS.muted },
+  syncBtn: {
+    backgroundColor: COLORS.primary,
     borderRadius: RADIUS.sm,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
-  attActionTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  trendHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  trendTitle: { fontSize: 13, fontWeight: '700', color: COLORS.text },
-  legendRow: { flexDirection: 'row', gap: 10 },
-  legendSales: { fontSize: 10, fontWeight: '700', color: COLORS.primary },
-  legendColl: { fontSize: 10, fontWeight: '700', color: COLORS.emerald },
-  trendPlot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', height: 86, paddingTop: 6 },
-  trendCol: { flex: 1, alignItems: 'center', height: '100%', justifyContent: 'flex-end' },
-  trendBarsRow: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 3, width: '100%', justifyContent: 'center' },
-  trendBar: { width: 8, borderTopLeftRadius: 3, borderTopRightRadius: 3 },
-  trendLbl: { marginTop: 5, fontSize: 10, fontWeight: '700', color: COLORS.muted },
+  syncBtnTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
 });

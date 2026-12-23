@@ -194,6 +194,7 @@ export function SalesScreen({
   const [productPickerIdx, setProductPickerIdx] = useState<number | null>(null);
   const [previewInvoice, setPreviewInvoice] = useState<MobileInvoiceDetail | null>(null);
 
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [busy, setBusy] = useState(false);
   const [scanningBarcode, setScanningBarcode] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -620,8 +621,8 @@ export function SalesScreen({
   }
 
   const salesTabs: Array<{ key: SalesTab; label: string }> = [
-    ...(canCreate ? [{ key: 'create' as const, label: '+ Create Bill' }] : []),
-    { key: 'register' as const, label: `Register (${invoices.length})` },
+    ...(canCreate ? [{ key: 'create' as const, label: '+ New Bill' }] : []),
+    { key: 'register' as const, label: `Bills (${invoices.length})` },
     ...(canReturn ? [{ key: 'returns' as const, label: `Returns (${returnsList.length})` }] : []),
   ];
 
@@ -649,35 +650,29 @@ export function SalesScreen({
       {tab === 'create' && (
         <View style={commonStyles.card}>
           <View style={styles.rowBetween}>
-            <Text style={commonStyles.cardTitle}>New Sales Invoice</Text>
-            <TouchableOpacity
-              onPress={() => void handleBarcodeQuickAdd()}
-              disabled={scanningBarcode}
-              style={styles.scanChip}
-            >
-              <Text style={styles.scanChipTxt}>
-                {scanningBarcode ? 'Scanning...' : 'Scan Barcode'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {approvedOrders.length > 0 && (
-            <View style={{ marginBottom: 12 }}>
-              <Text style={commonStyles.label}>Pull Approved Order (Optional)</Text>
+            <Text style={commonStyles.cardTitle}>New Bill</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <TouchableOpacity
-                onPress={() => setOrderPickerOpen(true)}
-                style={commonStyles.input}
+                onPress={() => setIsGst((v) => !v)}
+                style={[styles.gstPill, isGst && styles.gstPillActive]}
               >
-                <Text style={{ color: selectedOrderId ? COLORS.text : COLORS.muted }}>
-                  {selectedOrderId
-                    ? approvedOrders.find((o) => o.id === selectedOrderId)?.orderNumber
-                    : 'Tap to load approved order...'}
+                <Text style={[styles.gstPillTxt, isGst && styles.gstPillTxtActive]}>
+                  {isGst ? 'GST ✓' : 'No GST'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => void handleBarcodeQuickAdd()}
+                disabled={scanningBarcode}
+                style={styles.scanChip}
+              >
+                <Text style={styles.scanChipTxt}>
+                  {scanningBarcode ? 'Scan...' : 'Scan'}
                 </Text>
               </TouchableOpacity>
             </View>
-          )}
+          </View>
 
-          <Text style={commonStyles.label}>Dealer / Shop</Text>
+          <Text style={commonStyles.label}>Customer / Party</Text>
           <TouchableOpacity
             onPress={() => setDealerPickerMode('sale')}
             style={[commonStyles.input, { marginBottom: 12 }]}
@@ -685,111 +680,23 @@ export function SalesScreen({
             <Text style={{ color: selectedDealer ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
               {selectedDealer
                 ? `${selectedDealer.shopName} (Due: ${formatInr(selectedDealer.outstanding)})`
-                : 'Select Dealer...'}
+                : 'Tap to select party...'}
             </Text>
           </TouchableOpacity>
 
-          <View style={styles.rowGap}>
-            <View style={{ flex: 1 }}>
-              <Text style={commonStyles.label}>Invoice Date</Text>
-              <TextInput
-                value={invoiceDate}
-                onChangeText={setInvoiceDate}
-                placeholder="YYYY-MM-DD"
-                style={commonStyles.input}
-              />
-            </View>
-            <View style={styles.gstSwitchWrap}>
-              <Text style={commonStyles.label}>GST Invoice</Text>
-              <Switch
-                value={isGst}
-                onValueChange={setIsGst}
-                trackColor={{ false: '#CBD5E1', true: '#A5B4FC' }}
-                thumbColor={isGst ? COLORS.primary : '#F8FAFC'}
-              />
-            </View>
-          </View>
-
-          <View style={[styles.rowGap, { marginTop: 10 }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={commonStyles.label}>Currency</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {SUPPORTED_CURRENCIES.map((c) => (
-                    <TouchableOpacity
-                      key={c.code}
-                      onPress={() => {
-                        setCurrencyCode(c.code);
-                        if (c.code === 'INR') setExchangeRate('1');
-                      }}
-                      style={[
-                        styles.gdnChip,
-                        currencyCode === c.code && styles.gdnChipActive,
-                      ]}
-                    >
-                      <Text style={[styles.gdnTxt, currencyCode === c.code && styles.gdnTxtActive]}>
-                        {c.code}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </ScrollView>
-            </View>
-            {currencyCode !== 'INR' && (
-              <View style={{ width: 92 }}>
-                <Text style={commonStyles.label}>Rate ₹</Text>
-                <TextInput
-                  value={exchangeRate}
-                  onChangeText={setExchangeRate}
-                  keyboardType="numeric"
-                  style={commonStyles.input}
-                />
-              </View>
-            )}
-          </View>
-
-          {godowns.length > 0 && (
-            <View style={{ marginTop: 12 }}>
-              <Text style={commonStyles.label}>Dispatch Godown</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {godowns.map((g) => {
-                    const active = godownId === g.id;
-                    return (
-                      <TouchableOpacity
-                        key={g.id}
-                        onPress={() => setGodownId(g.id)}
-                        style={[styles.gdnChip, active && styles.gdnChipActive]}
-                      >
-                        <Text style={[styles.gdnTxt, active && styles.gdnTxtActive]}>
-                          {g.name} ({g.code})
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </ScrollView>
-            </View>
-          )}
-
-          <View style={[styles.rowBetween, { marginTop: 14 }]}>
-            <Text style={commonStyles.label}>Line Items</Text>
+          <View style={[styles.rowBetween, { marginBottom: 6 }]}>
+            <Text style={commonStyles.label}>Items</Text>
             <TouchableOpacity onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
-              <Text style={styles.multiAddTxt}>+ Multi-Add Products</Text>
+              <Text style={styles.multiAddTxt}>+ Pick Items</Text>
             </TouchableOpacity>
           </View>
 
           <TextInput
             value={quickProdQuery}
             onChangeText={setQuickProdQuery}
-            placeholder="Search item, SKU or barcode to add..."
-            style={[commonStyles.input, { marginTop: 6, marginBottom: 4 }]}
+            placeholder="Search item or barcode..."
+            style={[commonStyles.input, { marginBottom: 6 }]}
           />
-          {cart.length === 0 && quickProdMatches.length === 0 && (
-            <Text style={{ fontSize: 11, color: COLORS.muted, marginVertical: 6 }}>
-              No items yet — search above or tap + Multi-Add Products.
-            </Text>
-          )}
           {quickProdMatches.length > 0 && (
             <View style={styles.quickDrop}>
               {quickProdMatches.map((qp) => (
@@ -823,6 +730,15 @@ export function SalesScreen({
                 : prod
                   ? String(lastHit ? lastHit.unitPrice : defaultRate)
                   : '';
+            const lineCalc = prod
+              ? calculateLineTotals({
+                  unitPrice: Number(displayRate) || 0,
+                  quantity: Number(row.quantity) || 0,
+                  discountPercent: Number(row.discountPercent) || 0,
+                  taxPercent: prod.taxPercent || 0,
+                  isGstApplicable: isGst,
+                })
+              : null;
             return (
               <View key={idx} style={styles.lineCard}>
                 <View style={styles.rowBetween}>
@@ -830,26 +746,22 @@ export function SalesScreen({
                     onPress={() => setProductPickerIdx(idx)}
                     style={[commonStyles.input, { flex: 1 }]}
                   >
-                    <Text style={{ color: prod ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
-                      {prod ? `${prod.name} (Stk: ${prod.currentStock})` : `Select Product #${idx + 1}...`}
+                    <Text numberOfLines={1} style={{ color: prod ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
+                      {prod ? prod.name : `Select item #${idx + 1}...`}
                     </Text>
                   </TouchableOpacity>
-                  {cart.length > 0 && (
-                    <TouchableOpacity
-                      onPress={() => setCart((p) => p.filter((_, i) => i !== idx))}
-                      style={styles.removeBtn}
-                    >
-                      <Text style={styles.removeTxt}>✕</Text>
-                    </TouchableOpacity>
-                  )}
+                  {lineCalc ? (
+                    <Text style={styles.lineAmt}>{formatInr(lineCalc.netAmount)}</Text>
+                  ) : null}
+                  <TouchableOpacity
+                    onPress={() => setCart((p) => p.filter((_, i) => i !== idx))}
+                    style={styles.removeBtn}
+                  >
+                    <Text style={styles.removeTxt}>✕</Text>
+                  </TouchableOpacity>
                 </View>
-                {lastHit ? (
-                  <Text style={{ fontSize: 11, color: COLORS.primary, fontWeight: '700' }}>
-                    Last billed to this party: ₹{lastHit.unitPrice.toFixed(2)} ({lastHit.invoiceNumber})
-                  </Text>
-                ) : null}
                 <View style={styles.qtyRow}>
-                  <View style={{ flex: 1.4 }}>
+                  <View style={{ flex: 1.35 }}>
                     <Text style={styles.miniLbl}>Qty</Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       <TouchableOpacity
@@ -872,7 +784,7 @@ export function SalesScreen({
                           setCart((p) => p.map((r, i) => (i === idx ? { ...r, quantity: v } : r)))
                         }
                         keyboardType="numeric"
-                        style={[commonStyles.input, { flex: 1, textAlign: 'center' }]}
+                        style={[commonStyles.input, { flex: 1, textAlign: 'center', paddingVertical: 8 }]}
                       />
                       <TouchableOpacity
                         onPress={() =>
@@ -901,23 +813,10 @@ export function SalesScreen({
                         )
                       }
                       keyboardType="numeric"
-                      style={commonStyles.input}
+                      style={[commonStyles.input, { paddingVertical: 8 }]}
                     />
                   </View>
-                  <View style={{ flex: 0.8 }}>
-                    <Text style={styles.miniLbl}>Free</Text>
-                    <TextInput
-                      value={row.freeQuantity}
-                      onChangeText={(v) =>
-                        setCart((p) =>
-                          p.map((r, i) => (i === idx ? { ...r, freeQuantity: v } : r)),
-                        )
-                      }
-                      keyboardType="numeric"
-                      style={commonStyles.input}
-                    />
-                  </View>
-                  <View style={{ flex: 0.8 }}>
+                  <View style={{ flex: 0.75 }}>
                     <Text style={styles.miniLbl}>Disc %</Text>
                     <TextInput
                       value={row.discountPercent}
@@ -927,51 +826,164 @@ export function SalesScreen({
                         )
                       }
                       keyboardType="numeric"
-                      style={commonStyles.input}
+                      style={[commonStyles.input, { paddingVertical: 8 }]}
                     />
                   </View>
+                  {showMoreOptions && (
+                    <View style={{ flex: 0.65 }}>
+                      <Text style={styles.miniLbl}>Free</Text>
+                      <TextInput
+                        value={row.freeQuantity}
+                        onChangeText={(v) =>
+                          setCart((p) =>
+                            p.map((r, i) => (i === idx ? { ...r, freeQuantity: v } : r)),
+                          )
+                        }
+                        keyboardType="numeric"
+                        style={[commonStyles.input, { paddingVertical: 8 }]}
+                      />
+                    </View>
+                  )}
                 </View>
               </View>
             );
           })}
 
           <TouchableOpacity
-            onPress={() =>
-              setCart((p) => [
-                ...p,
-                { productId: '', quantity: '1', freeQuantity: '0', discountPercent: '0' },
-              ])
-            }
-            style={[commonStyles.outlineBtn, { marginTop: 8 }]}
+            onPress={() => setShowMoreOptions((v) => !v)}
+            style={styles.moreToggle}
           >
-            <Text style={commonStyles.outlineBtnText}>+ Add Another Product</Text>
+            <Text style={styles.moreToggleTxt}>
+              {showMoreOptions ? 'Hide Extra Options ▴' : 'Date, Godown, Coupon & Options ▾'}
+            </Text>
           </TouchableOpacity>
 
-          <View style={[styles.rowGap, { marginTop: 12, alignItems: 'flex-end' }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={commonStyles.label}>Promo / Coupon Code</Text>
-              <TextInput
-                value={couponInput}
-                onChangeText={setCouponInput}
-                placeholder="e.g. FEST10"
-                autoCapitalize="characters"
-                style={commonStyles.input}
-              />
+          {showMoreOptions && (
+            <View style={styles.extraBox}>
+              {approvedOrders.length > 0 && (
+                <View>
+                  <Text style={commonStyles.label}>Pull Approved Order</Text>
+                  <TouchableOpacity
+                    onPress={() => setOrderPickerOpen(true)}
+                    style={commonStyles.input}
+                  >
+                    <Text style={{ color: selectedOrderId ? COLORS.text : COLORS.muted }}>
+                      {selectedOrderId
+                        ? approvedOrders.find((o) => o.id === selectedOrderId)?.orderNumber
+                        : 'Select approved order...'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              <View style={styles.rowGap}>
+                <View style={{ flex: 1 }}>
+                  <Text style={commonStyles.label}>Date</Text>
+                  <TextInput
+                    value={invoiceDate}
+                    onChangeText={setInvoiceDate}
+                    placeholder="YYYY-MM-DD"
+                    style={commonStyles.input}
+                  />
+                </View>
+                <View style={styles.gstSwitchWrap}>
+                  <Text style={commonStyles.label}>GST</Text>
+                  <Switch
+                    value={isGst}
+                    onValueChange={setIsGst}
+                    trackColor={{ false: COLORS.borderStrong, true: '#74ABA0' }}
+                    thumbColor={isGst ? COLORS.primary : '#FFFFFF'}
+                  />
+                </View>
+              </View>
+
+              {godowns.length > 0 && (
+                <View>
+                  <Text style={commonStyles.label}>Godown</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {godowns.map((g) => {
+                        const active = godownId === g.id;
+                        return (
+                          <TouchableOpacity
+                            key={g.id}
+                            onPress={() => setGodownId(g.id)}
+                            style={[styles.gdnChip, active && styles.gdnChipActive]}
+                          >
+                            <Text style={[styles.gdnTxt, active && styles.gdnTxtActive]}>
+                              {g.name}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+                </View>
+              )}
+
+              <View style={[styles.rowGap, { alignItems: 'flex-end' }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={commonStyles.label}>Coupon</Text>
+                  <TextInput
+                    value={couponInput}
+                    onChangeText={setCouponInput}
+                    placeholder="Promo code"
+                    autoCapitalize="characters"
+                    style={commonStyles.input}
+                  />
+                </View>
+                <TouchableOpacity onPress={() => void handleApplyCoupon()} style={commonStyles.outlineBtn}>
+                  <Text style={commonStyles.outlineBtnText}>Apply</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.rowGap}>
+                <View style={{ flex: 1 }}>
+                  <Text style={commonStyles.label}>Currency</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {SUPPORTED_CURRENCIES.map((c) => (
+                        <TouchableOpacity
+                          key={c.code}
+                          onPress={() => {
+                            setCurrencyCode(c.code);
+                            if (c.code === 'INR') setExchangeRate('1');
+                          }}
+                          style={[
+                            styles.gdnChip,
+                            currencyCode === c.code && styles.gdnChipActive,
+                          ]}
+                        >
+                          <Text style={[styles.gdnTxt, currencyCode === c.code && styles.gdnTxtActive]}>
+                            {c.code}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </View>
+                {currencyCode !== 'INR' && (
+                  <View style={{ width: 88 }}>
+                    <Text style={commonStyles.label}>Rate ₹</Text>
+                    <TextInput
+                      value={exchangeRate}
+                      onChangeText={setExchangeRate}
+                      keyboardType="numeric"
+                      style={commonStyles.input}
+                    />
+                  </View>
+                )}
+              </View>
             </View>
-            <TouchableOpacity onPress={() => void handleApplyCoupon()} style={commonStyles.outlineBtn}>
-              <Text style={commonStyles.outlineBtnText}>Apply</Text>
-            </TouchableOpacity>
-          </View>
+          )}
 
           <View style={styles.summaryBox}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.sumLbl}>Subtotal</Text>
-              <Text style={styles.sumVal}>{formatInr(totals.subtotal)}</Text>
-            </View>
-            <View style={styles.rowBetween}>
-              <Text style={styles.sumLbl}>Discount</Text>
-              <Text style={styles.sumVal}>-{formatInr(totals.discount)}</Text>
-            </View>
+            {totals.discount > 0 && (
+              <View style={styles.rowBetween}>
+                <Text style={styles.sumLbl}>Discount</Text>
+                <Text style={styles.sumVal}>-{formatInr(totals.discount)}</Text>
+              </View>
+            )}
             {appliedCoupon && (
               <View style={styles.rowBetween}>
                 <Text style={styles.sumLbl}>Coupon ({appliedCoupon.code})</Text>
@@ -980,19 +992,21 @@ export function SalesScreen({
                 </Text>
               </View>
             )}
-            <View style={styles.rowBetween}>
-              <Text style={styles.sumLbl}>GST Tax</Text>
-              <Text style={styles.sumVal}>{formatInr(totals.tax)}</Text>
-            </View>
-            <View style={[styles.rowBetween, styles.grandLine]}>
-              <Text style={styles.grandLbl}>Net Invoice Total</Text>
+            {isGst && totals.tax > 0 && (
+              <View style={styles.rowBetween}>
+                <Text style={styles.sumLbl}>GST Tax</Text>
+                <Text style={styles.sumVal}>{formatInr(totals.tax)}</Text>
+              </View>
+            )}
+            <View style={[styles.rowBetween, (totals.discount > 0 || (isGst && totals.tax > 0)) ? styles.grandLine : null]}>
+              <Text style={styles.grandLbl}>Bill Total</Text>
               <Text style={styles.grandVal}>
                 {formatInr(Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)))}
               </Text>
             </View>
             {currencyCode !== 'INR' && Number(exchangeRate) > 0 && (
               <View style={styles.rowBetween}>
-                <Text style={styles.sumLbl}>Foreign Equivalent</Text>
+                <Text style={styles.sumLbl}>Foreign Total</Text>
                 <Text style={[styles.sumVal, { color: COLORS.primary }]}>
                   {currencyCode}{' '}
                   {(
@@ -1007,13 +1021,15 @@ export function SalesScreen({
           <TouchableOpacity
             onPress={() => void handleCreateInvoice()}
             disabled={busy}
-            style={[commonStyles.primaryBtn, { marginTop: 14 }]}
+            style={[commonStyles.primaryBtn, { marginTop: 12 }]}
           >
             {busy ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={commonStyles.primaryBtnText}>
-                {online ? 'Post Sales Invoice' : 'Save Sales Invoice Offline'}
+                {online
+                  ? `Save Bill • ${formatInr(Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)))}`
+                  : `Save Offline • ${formatInr(Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)))}`}
               </Text>
             )}
           </TouchableOpacity>
@@ -1461,13 +1477,43 @@ const styles = StyleSheet.create({
   },
   removeTxt: { color: COLORS.rose, fontWeight: '800' },
   summaryBox: {
-    marginTop: 14,
+    marginTop: 12,
     padding: 12,
     borderRadius: RADIUS.md,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.bg,
     borderWidth: 1,
     borderColor: COLORS.border,
     gap: 4,
+  },
+  gstPill: {
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.cardMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  gstPillActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
+  },
+  gstPillTxt: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
+  gstPillTxtActive: { color: COLORS.primary },
+  lineAmt: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
+  moreToggle: {
+    marginTop: 10,
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  moreToggleTxt: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  extraBox: {
+    marginTop: 4,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.cardMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 10,
   },
   sumLbl: { fontSize: 12, color: COLORS.muted },
   sumVal: { fontSize: 12, fontWeight: '600', color: COLORS.text },
