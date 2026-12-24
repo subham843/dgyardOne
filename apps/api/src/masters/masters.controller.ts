@@ -396,6 +396,23 @@ export class MastersController {
     return this.mastersService.bulkImportProducts(user.businessId, user.memberId, body.items);
   }
 
+  @Get('hsn/search')
+  @RequirePermissions(PERMISSIONS.PRODUCTS_VIEW)
+  searchHsnCodes(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('q') q?: string,
+    @Query('hsn') hsn?: string,
+    @Query('category') category?: string,
+    @Query('isService') isService?: string,
+  ) {
+    return this.mastersService.searchHsnCodes(user.businessId, {
+      q,
+      hsn,
+      categoryName: category,
+      isService: isService === 'true',
+    });
+  }
+
   @Put('products/:id/tier-prices')
   @RequirePermissions(PERMISSIONS.PRODUCTS_MANAGE)
   setProductTierPrices(

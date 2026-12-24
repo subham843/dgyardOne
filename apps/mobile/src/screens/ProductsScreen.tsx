@@ -10,7 +10,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { PERMISSIONS, getBestHsnForItem, parseProductOcrText, suggestHsnForItem } from '@dgyard/shared';
+import { PERMISSIONS, parseProductOcrText } from '@dgyard/shared';
+import { HsnLookupField } from '../components/HsnLookupField';
 import {
   EmptyNotice,
   IosSearchBar,
@@ -62,13 +63,11 @@ export function ProductsScreen({
   const [sku, setSku] = useState('');
   const [barcode, setBarcode] = useState('');
   const [hsnCode, setHsnCode] = useState('');
-  const [hsnEdited, setHsnEdited] = useState(false);
   const [brandId, setBrandId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [companyId, setCompanyId] = useState('');
   const [unitId, setUnitId] = useState('');
   const [taxPercent, setTaxPercent] = useState('18');
-  const [taxEdited, setTaxEdited] = useState(false);
   const [purchasePrice, setPurchasePrice] = useState('');
   const [dealerPrice, setDealerPrice] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
@@ -124,13 +123,11 @@ export function ProductsScreen({
     setSku('');
     setBarcode('');
     setHsnCode('');
-    setHsnEdited(false);
     setBrandId('');
     setCategoryId('');
     setCompanyId('');
     setUnitId('');
     setTaxPercent('18');
-    setTaxEdited(false);
     setPurchasePrice('');
     setDealerPrice('');
     setSellingPrice('');
@@ -145,9 +142,7 @@ export function ProductsScreen({
     setSku(p.sku);
     setBarcode(p.barcode ?? '');
     setHsnCode(p.hsnCode ?? '');
-    setHsnEdited(Boolean(p.hsnCode));
     setTaxPercent(String(p.taxPercent || 18));
-    setTaxEdited(true);
     setPurchasePrice(String(p.purchasePrice ?? p.dealerPrice));
     setDealerPrice(String(p.dealerPrice));
     setSellingPrice(String(p.sellingPrice));
@@ -185,18 +180,9 @@ export function ProductsScreen({
       }
       const parsed = parseProductOcrText(raw);
       if (parsed.name) setName(parsed.name);
-      if (parsed.hsnCode) {
-        setHsnCode(parsed.hsnCode);
-        setHsnEdited(true);
-      } else if (parsed.name && !hsnEdited) {
-        const autoHsn = getBestHsnForItem(parsed.name, { existingProducts: products });
-        if (autoHsn) setHsnCode(autoHsn.code);
-      }
+      if (parsed.hsnCode) setHsnCode(parsed.hsnCode);
       if (parsed.barcode) setBarcode(parsed.barcode);
-      if (parsed.taxPercent !== null) {
-        setTaxPercent(String(parsed.taxPercent));
-        setTaxEdited(true);
-      }
+      if (parsed.taxPercent !== null) setTaxPercent(String(parsed.taxPercent));
       if (parsed.mrp !== null) setMrp(String(parsed.mrp));
       if (parsed.skuSuggestion && !sku) setSku(parsed.skuSuggestion);
       setSuccess('Label text scanned on-device and fields populated.');
@@ -456,22 +442,7 @@ export function ProductsScreen({
               <Text style={commonStyles.label}>Product Name *</Text>
               <TextInput
                 value={name}
-                onChangeText={(nextName) => {
-                  setName(nextName);
-                  if (!editingId) {
-                    const catName = categories.find((c) => c.id === categoryId)?.name ?? null;
-                    const best = getBestHsnForItem(nextName, {
-                      categoryName: catName,
-                      existingProducts: products,
-                    });
-                    if (!hsnEdited) {
-                      setHsnCode(best ? best.code : '');
-                    }
-                    if (!taxEdited && best) {
-                      setTaxPercent(String(best.gstPercent));
-                    }
-                  }
-                }}
+                onChangeText={setName}
                 placeholder="e.g. Matte Liquid Lipstick 15ml"
                 style={commonStyles.input}
               />
@@ -486,87 +457,27 @@ export function ProductsScreen({
                 <TextInput value={barcode} onChangeText={setBarcode} placeholder="EAN-13" style={commonStyles.input} />
               </View>
             </View>
-            <View style={styles.rowGap}>
-              <View style={{ flex: 1 }}>
-                <Text style={commonStyles.label}>HSN Code</Text>
-                <TextInput
-                  value={hsnCode}
-                  onChangeText={(v) => {
-                    setHsnCode(v);
-                    setHsnEdited(v.trim().length > 0);
-                  }}
-                  placeholder="Auto from item name"
-                  style={commonStyles.input}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={commonStyles.label}>GST Tax %</Text>
-                <TextInput
-                  value={taxPercent}
-                  onChangeText={(v) => {
-                    setTaxPercent(v);
-                    setTaxEdited(true);
-                  }}
-                  keyboardType="numeric"
-                  style={commonStyles.input}
-                />
-              </View>
+            <HsnLookupField
+              label="HSN Code"
+              value={hsnCode}
+              itemName={name}
+              categoryName={categories.find((c) => c.id === categoryId)?.name ?? null}
+              existingProducts={products}
+              onChangeValue={setHsnCode}
+              onSelectSuggestion={(opt) => {
+                setHsnCode(opt.code);
+                setTaxPercent(String(opt.gstPercent));
+              }}
+            />
+            <View>
+              <Text style={commonStyles.label}>GST Tax %</Text>
+              <TextInput
+                value={taxPercent}
+                onChangeText={setTaxPercent}
+                keyboardType="numeric"
+                style={commonStyles.input}
+              />
             </View>
-            {(() => {
-              const catName = categories.find((c) => c.id === categoryId)?.name ?? null;
-              const hsnMatches = suggestHsnForItem(name, {
-                categoryName: catName,
-                hsnQuery: hsnCode,
-                includePopularFallback: true,
-                existingProducts: products,
-                limit: 4,
-              });
-              if (hsnMatches.length === 0) return null;
-              return (
-                <View style={{ gap: 4, marginTop: -2 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.muted }}>
-                    {hsnMatches[0].score >= 68
-                      ? 'Auto-suggested HSN (tap to change):'
-                      : 'Quick HSN codes (type item name or tap):'}
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                    {hsnMatches.map((m) => {
-                      const selected = hsnCode.trim() === m.code;
-                      return (
-                        <TouchableOpacity
-                          key={`${m.source}-${m.code}`}
-                          onPress={() => {
-                            setHsnCode(m.code);
-                            setHsnEdited(true);
-                            setTaxPercent(String(m.gstPercent));
-                            setTaxEdited(true);
-                          }}
-                          style={{
-                            paddingHorizontal: 9,
-                            paddingVertical: 5,
-                            borderRadius: RADIUS.sm,
-                            borderWidth: 1,
-                            borderColor: selected ? COLORS.primary : COLORS.borderStrong,
-                            backgroundColor: selected ? COLORS.primarySoft : COLORS.bg,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: '700',
-                              color: selected ? COLORS.primary : COLORS.textSecondary,
-                            }}
-                            numberOfLines={1}
-                          >
-                            HSN {m.code} ({m.gstPercent}%) • {m.description}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-              );
-            })()}
             <View style={styles.rowGap}>
               <View style={{ flex: 1 }}>
                 <Text style={commonStyles.label}>Purchase Rate (₹)</Text>

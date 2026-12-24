@@ -538,6 +538,162 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     gstPercent: 28,
     keywords: ['spare part', 'brake pad', 'clutch plate', 'air filter', 'oil filter', 'spark plug', 'headlight'],
   },
+  {
+    code: '8525',
+    description: 'CCTV Cameras, Webcams, Digital Cameras & DVR',
+    gstPercent: 18,
+    keywords: ['cctv', 'camera', 'security camera', 'ip camera', 'webcam', 'dvr', 'nvr'],
+  },
+  {
+    code: '8541',
+    description: 'Solar Panels, Photovoltaic Cells & LED Modules',
+    gstPercent: 12,
+    keywords: ['solar panel', 'solar plate', 'solar', 'photovoltaic'],
+  },
+  {
+    code: '8421',
+    description: 'Water Purifiers, RO Filters & Membranes',
+    gstPercent: 18,
+    keywords: ['water purifier', 'ro purifier', 'ro filter', 'aquaguard', 'kent', 'filter cartridge'],
+  },
+  {
+    code: '8452',
+    description: 'Sewing Machines (Silai Machine) & Needles',
+    gstPercent: 12,
+    keywords: ['sewing machine', 'silai machine', 'stitching machine'],
+  },
+  {
+    code: '9403',
+    description: 'Wooden & Metal Furniture (Tables, Chairs, Almirah, Beds)',
+    gstPercent: 18,
+    keywords: ['furniture', 'chair', 'table', 'desk', 'sofa', 'almirah', 'wardrobe', 'cupboard', 'rack', 'shelf', 'bed', 'stool'],
+  },
+  {
+    code: '9404',
+    description: 'Mattresses, Pillows, Cushions & Bed Quilts',
+    gstPercent: 18,
+    keywords: ['mattress', 'pillow', 'cushion', 'quilt', 'razai', 'blanket', 'foam'],
+  },
+  {
+    code: '7323',
+    description: 'Stainless Steel Kitchen Utensils, Cooker, Kadai & Tiffin',
+    gstPercent: 12,
+    keywords: ['utensil', 'steel', 'cooker', 'pressure cooker', 'kadai', 'tawa', 'pan', 'tiffin', 'lunch box', 'plate', 'spoon', 'glass', 'bartan'],
+  },
+  {
+    code: '7013',
+    description: 'Glassware, Glass Bottles, Tumblers & Crockery',
+    gstPercent: 18,
+    keywords: ['glassware', 'glass bottle', 'tumbler', 'crockery', 'dinner set', 'mug', 'cup'],
+  },
+  {
+    code: '7009',
+    description: 'Glass Mirrors & Vanity Mirrors',
+    gstPercent: 18,
+    keywords: ['mirror', 'looking glass', 'vanity mirror', 'sheesha'],
+  },
+  {
+    code: '6907',
+    description: 'Ceramic Floor & Wall Tiles, Vitrified Tiles',
+    gstPercent: 18,
+    keywords: ['tile', 'tiles', 'ceramic tile', 'vitrified', 'floor tile'],
+  },
+  {
+    code: '6910',
+    description: 'Sanitaryware, Wash Basins, Commode & Ceramic Sinks',
+    gstPercent: 18,
+    keywords: ['wash basin', 'basin', 'commode', 'toilet seat', 'urinal', 'sanitaryware', 'sink'],
+  },
+  {
+    code: '9503',
+    description: 'Toys, Dolls, Puzzles, Games & Kids Ride-ons',
+    gstPercent: 12,
+    keywords: ['toy', 'toys', 'doll', 'puzzle', 'soft toy', 'teddy', 'board game'],
+  },
+  {
+    code: '9506',
+    description: 'Sports Goods, Cricket Bat, Football, Gym & Yoga Mats',
+    gstPercent: 12,
+    keywords: ['cricket', 'bat', 'football', 'badminton', 'racket', 'gym', 'dumbbell', 'yoga mat', 'sports'],
+  },
+  {
+    code: '9102',
+    description: 'Wrist Watches & Wall Clocks',
+    gstPercent: 18,
+    keywords: ['watch', 'wrist watch', 'clock', 'wall clock', 'timepiece'],
+  },
+  {
+    code: '9004',
+    description: 'Sunglasses, Spectacles, Goggles & Optical Frames',
+    gstPercent: 18,
+    keywords: ['sunglass', 'sunglasses', 'goggles', 'spectacle', 'chashma', 'optical frame'],
+  },
+  {
+    code: '6601',
+    description: 'Umbrellas & Garden Umbrellas',
+    gstPercent: 12,
+    keywords: ['umbrella', 'chhata', 'rain umbrella'],
+  },
+  {
+    code: '6506',
+    description: 'Safety Helmets & Bike Helmets',
+    gstPercent: 18,
+    keywords: ['helmet', 'safety helmet', 'bike helmet'],
+  },
+  {
+    code: '8712',
+    description: 'Bicycles & Kids Cycles',
+    gstPercent: 12,
+    keywords: ['bicycle', 'cycle', 'kids cycle'],
+  },
+  {
+    code: '7113',
+    description: 'Gold, Silver & Precious Metal Jewellery',
+    gstPercent: 3,
+    keywords: ['gold', 'silver', 'gold ring', 'silver payal', 'gold chain', 'diamond'],
+  },
+  {
+    code: '4901',
+    description: 'Printed Books, Textbooks & Novels',
+    gstPercent: 0,
+    keywords: ['book', 'textbook', 'novel', 'storybook', 'guide book'],
+  },
+  {
+    code: '3919',
+    description: 'Adhesive Tapes, BOPP Packing Tapes & Stickers',
+    gstPercent: 18,
+    keywords: ['tape', 'cello tape', 'packing tape', 'bopp tape', 'masking tape', 'sticker'],
+  },
+  {
+    code: '3506',
+    description: 'Glues, Fevicol, Super Glue & Adhesives',
+    gstPercent: 18,
+    keywords: ['glue', 'fevicol', 'fevikwik', 'adhesive', 'gum', 'paste'],
+  },
+  {
+    code: '3406',
+    description: 'Candles, Wax Candles & Scented Candles',
+    gstPercent: 12,
+    keywords: ['candle', 'candles', 'mombatti', 'wax candle', 'diya candle'],
+  },
+  {
+    code: '380891',
+    description: 'Mosquito Coils, Liquid Vaporizer, Hit & Insecticides',
+    gstPercent: 18,
+    keywords: ['mosquito', 'good knight', 'all out', 'mortein', 'coil', 'hit spray', 'insecticide', 'cockroach'],
+  },
+  {
+    code: '1209',
+    description: 'Agricultural Seeds & Vegetable Seeds',
+    gstPercent: 0,
+    keywords: ['seed', 'seeds', 'beej', 'vegetable seed'],
+  },
+  {
+    code: '3105',
+    description: 'Fertilizers & Plant Nutrients',
+    gstPercent: 5,
+    keywords: ['fertilizer', 'urea', 'dap', 'npk', 'khad', 'manure'],
+  },
 
   // Services SAC (Chapter 99)
   {
@@ -731,6 +887,14 @@ export function suggestHsnForItem(
           } else if (stemmedTokens.has(kwStem)) {
             bestScore = Math.max(bestScore, 52 + kw.length);
           }
+        }
+      }
+
+      if (bestScore === 0 && nameTokens.length > 0) {
+        const descTokens = tokenizeWords(entry.description).map(stemWord);
+        const overlap = nameTokens.map(stemWord).filter((t) => t.length >= 3 && descTokens.includes(t));
+        if (overlap.length > 0) {
+          bestScore = 58 + overlap.length * 10;
         }
       }
 

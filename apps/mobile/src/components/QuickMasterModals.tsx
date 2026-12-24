@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { getBestHsnForItem, suggestHsnForItem } from '@dgyard/shared';
+import { HsnLookupField } from './HsnLookupField';
 import { mobileApiFetch } from '../lib/api';
 import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
 import { upsertCachedDealers, upsertCachedProducts } from '../lib/offline-db';
@@ -272,10 +272,8 @@ export function QuickProductModal({
   const [saleRate, setSaleRate] = useState('');
   const [purchaseRate, setPurchaseRate] = useState('');
   const [taxPercent, setTaxPercent] = useState('18');
-  const [taxEdited, setTaxEdited] = useState(false);
   const [sku, setSku] = useState('');
   const [hsnCode, setHsnCode] = useState('');
-  const [hsnEdited, setHsnEdited] = useState(false);
   const [barcode, setBarcode] = useState('');
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -286,12 +284,9 @@ export function QuickProductModal({
     setName(initialName);
     setSaleRate('');
     setPurchaseRate('');
-    const best = initialName.trim() ? getBestHsnForItem(initialName) : null;
-    setTaxPercent(best ? String(best.gstPercent) : '18');
-    setTaxEdited(false);
+    setTaxPercent('18');
     setSku('');
-    setHsnCode(best ? best.code : '');
-    setHsnEdited(false);
+    setHsnCode('');
     setBarcode('');
     setError(null);
   }, [visible, initialName]);
@@ -400,16 +395,7 @@ export function QuickProductModal({
         <Text style={commonStyles.label}>Item Name *</Text>
         <TextInput
           value={name}
-          onChangeText={(nextName) => {
-            setName(nextName);
-            const best = getBestHsnForItem(nextName);
-            if (!hsnEdited) {
-              setHsnCode(best ? best.code : '');
-            }
-            if (!taxEdited && best) {
-              setTaxPercent(String(best.gstPercent));
-            }
-          }}
+          onChangeText={setName}
           placeholder="e.g. Vitamin C Face Serum 30ml"
           placeholderTextColor={COLORS.mutedLight}
           style={commonStyles.input}
@@ -449,10 +435,7 @@ export function QuickProductModal({
             return (
               <TouchableOpacity
                 key={rate}
-                onPress={() => {
-                  setTaxPercent(rate);
-                  setTaxEdited(true);
-                }}
+                onPress={() => setTaxPercent(rate)}
                 style={[styles.gstChip, active && styles.gstChipActive]}
               >
                 <Text style={[styles.gstChipTxt, active && styles.gstChipTxtActive]}>
@@ -463,83 +446,34 @@ export function QuickProductModal({
           })}
           <TextInput
             value={taxPercent}
-            onChangeText={(v) => {
-              setTaxPercent(v);
-              setTaxEdited(true);
-            }}
+            onChangeText={setTaxPercent}
             keyboardType="numeric"
             style={[commonStyles.input, { width: 58, paddingVertical: 6, textAlign: 'center' }]}
           />
         </View>
       </View>
 
-      <View style={styles.row2}>
-        <View style={{ flex: 1 }}>
-          <Text style={commonStyles.label}>HSN Code</Text>
-          <TextInput
-            value={hsnCode}
-            onChangeText={(v) => {
-              setHsnCode(v);
-              setHsnEdited(v.trim().length > 0);
-            }}
-            placeholder="Auto from item name"
-            placeholderTextColor={COLORS.mutedLight}
-            style={commonStyles.input}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={commonStyles.label}>SKU</Text>
-          <TextInput
-            value={sku}
-            onChangeText={setSku}
-            placeholder="Auto if blank"
-            placeholderTextColor={COLORS.mutedLight}
-            style={commonStyles.input}
-          />
-        </View>
-      </View>
+      <HsnLookupField
+        label="HSN Code"
+        value={hsnCode}
+        itemName={name}
+        onChangeValue={setHsnCode}
+        onSelectSuggestion={(opt) => {
+          setHsnCode(opt.code);
+          setTaxPercent(String(opt.gstPercent));
+        }}
+      />
 
-      {(() => {
-        const hsnMatches = suggestHsnForItem(name, {
-          hsnQuery: hsnCode,
-          includePopularFallback: true,
-          limit: 4,
-        });
-        if (hsnMatches.length === 0) return null;
-        return (
-          <View style={{ gap: 4 }}>
-            <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.muted }}>
-              {hsnMatches[0].score >= 68
-                ? 'Auto-suggested HSN (tap to change):'
-                : 'Quick HSN codes (type item name or tap):'}
-            </Text>
-            <View style={styles.gstRow}>
-              {hsnMatches.map((m) => {
-                const selected = hsnCode.trim() === m.code;
-                return (
-                  <TouchableOpacity
-                    key={m.code}
-                    onPress={() => {
-                      setHsnCode(m.code);
-                      setHsnEdited(true);
-                      setTaxPercent(String(m.gstPercent));
-                      setTaxEdited(true);
-                    }}
-                    style={[styles.gstChip, selected && styles.gstChipActive]}
-                  >
-                    <Text
-                      style={[styles.gstChipTxt, selected && styles.gstChipTxtActive]}
-                      numberOfLines={1}
-                    >
-                      {m.code} ({m.gstPercent}%) • {m.description}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        );
-      })()}
+      <View>
+        <Text style={commonStyles.label}>SKU</Text>
+        <TextInput
+          value={sku}
+          onChangeText={setSku}
+          placeholder="Auto if blank"
+          placeholderTextColor={COLORS.mutedLight}
+          style={commonStyles.input}
+        />
+      </View>
 
       <View>
         <Text style={commonStyles.label}>Barcode (Optional)</Text>

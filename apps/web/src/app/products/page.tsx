@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { PERMISSIONS, getBestHsnForItem, hasAnyPermission, suggestHsnForItem } from '@dgyard/shared';
+import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
 import { BarcodeSvg } from '@/components/barcode-label';
 import { BulkImportModal } from '@/components/bulk-import-modal';
 import { ProductScanControls } from '@/components/camera-capture-modal';
 import { ErpShell } from '@/components/erp-shell';
+import { HsnAutocompleteInput } from '@/components/hsn-autocomplete-input';
 import { apiFetch, readInstantCache } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { useBusinessPreferences } from '@/lib/industry-prefs';
@@ -114,7 +115,6 @@ export default function ProductsPage() {
   const [skuEdited, setSkuEdited] = useState(false);
   const [pBarcode, setPBarcode] = useState('');
   const [pHsn, setPHsn] = useState('');
-  const [hsnEdited, setHsnEdited] = useState(false);
   const [pSac, setPSac] = useState('');
   const [pIsService, setPIsService] = useState(false);
   const [pCompanyId, setPCompanyId] = useState('');
@@ -127,7 +127,6 @@ export default function ProductsPage() {
   const [pSellingPrice, setPSellingPrice] = useState('0');
   const [pMrp, setPMrp] = useState('0');
   const [pTax, setPTax] = useState('18');
-  const [taxEdited, setTaxEdited] = useState(false);
   const [pMinStock, setPMinStock] = useState('10');
   const { prefs } = useBusinessPreferences();
   const [pSecondaryUnit, setPSecondaryUnit] = useState('');
@@ -222,24 +221,13 @@ export default function ProductsPage() {
       setSkuEdited(true);
     }
     if (ext.barcode) setPBarcode(ext.barcode);
-    if (ext.hsnCode) {
-      setPHsn(ext.hsnCode);
-      setHsnEdited(true);
-    } else if (ext.name && !hsnEdited) {
-      const auto = getBestHsnForItem(ext.name, { isService: pIsService, existingProducts: products });
-      if (auto) {
-        if (auto.isService) setPSac(auto.code);
-        else setPHsn(auto.code);
-        if (!taxEdited) setPTax(String(auto.gstPercent));
-      }
-    }
+    if (ext.hsnCode) setPHsn(ext.hsnCode);
     if (ext.mrp && ext.mrp > 0) {
       setPMrp(String(ext.mrp));
       setPSellingPrice(String(ext.mrp));
     }
     if (ext.taxPercent !== null && ext.taxPercent !== undefined) {
       setPTax(String(ext.taxPercent));
-      setTaxEdited(true);
     }
     if (matchedIds?.companyId) setPCompanyId(matchedIds.companyId);
     if (matchedIds?.brandId) setPBrandId(matchedIds.brandId);
@@ -304,7 +292,6 @@ export default function ProductsPage() {
     setSkuEdited(false);
     setPBarcode('');
     setPHsn('');
-    setHsnEdited(false);
     setPSac('');
     setPIsService(false);
     setPCompanyId('');
@@ -317,7 +304,6 @@ export default function ProductsPage() {
     setPSellingPrice('0');
     setPMrp('0');
     setPTax('18');
-    setTaxEdited(false);
     setPMinStock('10');
     setPSecondaryUnit('');
     setPConversionRate('1');
@@ -337,7 +323,6 @@ export default function ProductsPage() {
     setSkuEdited(true);
     setPBarcode(p.barcode ?? '');
     setPHsn(p.hsnCode ?? '');
-    setHsnEdited(Boolean(p.hsnCode || p.sacCode));
     setPSac(p.sacCode ?? '');
     setPIsService(p.isService);
     setPCompanyId(p.company?.id ?? '');
@@ -350,7 +335,6 @@ export default function ProductsPage() {
     setPSellingPrice(String(p.sellingPrice));
     setPMrp(String(p.mrp));
     setPTax(String(p.taxPercent));
-    setTaxEdited(true);
     setPMinStock(String(p.minStockLevel));
     setPSecondaryUnit(p.secondaryUnitName ?? '');
     setPConversionRate(String(p.unitConversionRate ?? 1));
@@ -785,24 +769,6 @@ export default function ProductsPage() {
                         .slice(0, 60);
                       setPSku(suggestion.length >= 2 ? suggestion : `PRD-${suggestion || 'ITEM'}`);
                     }
-                    if (!editingProductId) {
-                      const catName = categories.find((c) => c.id === pCategoryId)?.name ?? null;
-                      const best = getBestHsnForItem(name, {
-                        categoryName: catName,
-                        isService: pIsService,
-                        existingProducts: products,
-                      });
-                      if (!hsnEdited) {
-                        if (pIsService) {
-                          setPSac(best ? best.code : '');
-                        } else {
-                          setPHsn(best ? best.code : '');
-                        }
-                      }
-                      if (!taxEdited && best) {
-                        setPTax(String(best.gstPercent));
-                      }
-                    }
                   }}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
@@ -906,30 +872,24 @@ export default function ProductsPage() {
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700">
-                  {pIsService ? 'HSN Code (optional)' : 'HSN Code'}
-                </label>
-                <input
-                  value={pHsn}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setPHsn(v);
-                    setHsnEdited(v.trim().length > 0 || pSac.trim().length > 0);
-                  }}
-                  placeholder="Auto from item name"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                />
-              </div>
+              <HsnAutocompleteInput
+                label={pIsService ? 'HSN Code (optional)' : 'HSN Code'}
+                value={pHsn}
+                itemName={pName}
+                categoryName={categories.find((c) => c.id === pCategoryId)?.name ?? null}
+                isService={false}
+                existingProducts={products}
+                onChangeValue={setPHsn}
+                onSelectSuggestion={(opt) => {
+                  setPHsn(opt.code);
+                  setPTax(String(opt.gstPercent));
+                }}
+              />
               <div>
                 <label className="block text-xs font-medium text-slate-700">SAC Code</label>
                 <input
                   value={pSac}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setPSac(v);
-                    setHsnEdited(v.trim().length > 0 || pHsn.trim().length > 0);
-                  }}
+                  onChange={(e) => setPSac(e.target.value)}
                   placeholder="For services"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
@@ -938,21 +898,7 @@ export default function ProductsPage() {
                 <input
                   type="checkbox"
                   checked={pIsService}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setPIsService(checked);
-                    if (!editingProductId && !hsnEdited) {
-                      const catName = categories.find((c) => c.id === pCategoryId)?.name ?? null;
-                      const best = getBestHsnForItem(pName, {
-                        categoryName: catName,
-                        isService: checked,
-                        existingProducts: products,
-                      });
-                      setPHsn(!checked && best ? best.code : '');
-                      setPSac(checked && best ? best.code : '');
-                      if (!taxEdited && best) setPTax(String(best.gstPercent));
-                    }
-                  }}
+                  onChange={(e) => setPIsService(e.target.checked)}
                 />
                 Service (no inventory tracking)
               </label>
@@ -962,58 +908,10 @@ export default function ProductsPage() {
                   type="number"
                   step="0.01"
                   value={pTax}
-                  onChange={(e) => {
-                    setPTax(e.target.value);
-                    setTaxEdited(true);
-                  }}
+                  onChange={(e) => setPTax(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
               </div>
-              {(() => {
-                const catName = categories.find((c) => c.id === pCategoryId)?.name ?? null;
-                const matches = suggestHsnForItem(pName, {
-                  categoryName: catName,
-                  isService: pIsService,
-                  hsnQuery: pIsService ? pSac : pHsn,
-                  includePopularFallback: true,
-                  existingProducts: products,
-                  limit: 4,
-                });
-                if (matches.length === 0) return null;
-                return (
-                  <div className="sm:col-span-3 flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]">
-                    <span className="font-semibold text-slate-500">
-                      {matches[0].score >= 68
-                        ? `Auto ${pIsService ? 'SAC' : 'HSN'} suggestions:`
-                        : `Quick ${pIsService ? 'SAC' : 'HSN'} codes:`}
-                    </span>
-                    {matches.map((m) => {
-                      const active = (pIsService ? pSac : pHsn).trim() === m.code;
-                      return (
-                        <button
-                          key={`${m.source}-${m.code}`}
-                          type="button"
-                          onClick={() => {
-                            if (pIsService) setPSac(m.code);
-                            else setPHsn(m.code);
-                            setHsnEdited(true);
-                            setPTax(String(m.gstPercent));
-                            setTaxEdited(true);
-                          }}
-                          className={`rounded-md border px-2 py-0.5 font-medium transition ${
-                            active
-                              ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
-                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
-                          }`}
-                        >
-                          <span className="font-mono font-bold">{m.code}</span> ({m.gstPercent}%) •{' '}
-                          {m.description}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
               {!pIsService && <div>
                 <label className="block text-xs font-medium text-slate-700">Min Stock Level</label>
                 <input

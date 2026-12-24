@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { getBestHsnForItem, suggestHsnForItem } from '@dgyard/shared';
 import { ProductScanControls } from '@/components/camera-capture-modal';
+import { HsnAutocompleteInput } from '@/components/hsn-autocomplete-input';
 import { apiFetch } from '@/lib/api-client';
 import { lookupBarcodeLocally, scanProductFile } from '@/lib/image-scan';
 import { handleTallyEnter } from '@/lib/tally-keyboard';
@@ -408,30 +408,18 @@ export function QuickProductModal({
   }) => void;
 }) {
   const isEdit = Boolean(initial.id);
-  const initialBestHsn =
-    !isEdit && !initial.hsnCode && !initial.sacCode && initial.name
-      ? getBestHsnForItem(initial.name, { isService: initial.isService })
-      : null;
   const [name, setName] = useState(initial.name ?? '');
   const [sku, setSku] = useState(initial.sku ?? suggestProductSku(initial.name ?? ''));
   const [skuEdited, setSkuEdited] = useState(Boolean(initial.sku));
   const [barcode, setBarcode] = useState(initial.barcode ?? '');
-  const [hsnCode, setHsnCode] = useState(
-    initial.hsnCode ?? (initial.isService ? '' : initialBestHsn?.code ?? ''),
-  );
-  const [sacCode, setSacCode] = useState(
-    initial.sacCode ?? (initial.isService ? initialBestHsn?.code ?? '' : ''),
-  );
-  const [hsnEdited, setHsnEdited] = useState(Boolean(isEdit || initial.hsnCode || initial.sacCode));
+  const [hsnCode, setHsnCode] = useState(initial.hsnCode ?? '');
+  const [sacCode, setSacCode] = useState(initial.sacCode ?? '');
   const [isService, setIsService] = useState(initial.isService ?? false);
   const [purchasePrice, setPurchasePrice] = useState(String(initial.purchasePrice ?? 0));
   const [dealerPrice, setDealerPrice] = useState(String(initial.dealerPrice ?? 0));
   const [sellingPrice, setSellingPrice] = useState(String(initial.sellingPrice ?? 0));
   const [mrp, setMrp] = useState(String(initial.mrp ?? initial.sellingPrice ?? 0));
-  const [taxPercent, setTaxPercent] = useState(
-    String(initial.taxPercent ?? initialBestHsn?.gstPercent ?? 18),
-  );
-  const [taxEdited, setTaxEdited] = useState(Boolean(isEdit || initial.taxPercent !== undefined));
+  const [taxPercent, setTaxPercent] = useState(String(initial.taxPercent ?? 18));
   const [scanningPhoto, setScanningPhoto] = useState(false);
   const [scanProgress, setScanProgress] = useState<string | null>(null);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
@@ -449,24 +437,13 @@ export function QuickProductModal({
       setSkuEdited(true);
     }
     if (ext.barcode) setBarcode(ext.barcode);
-    if (ext.hsnCode) {
-      setHsnCode(ext.hsnCode);
-      setHsnEdited(true);
-    } else if (ext.name && !hsnEdited) {
-      const auto = getBestHsnForItem(ext.name, { isService });
-      if (auto) {
-        if (auto.isService) setSacCode(auto.code);
-        else setHsnCode(auto.code);
-        if (!taxEdited) setTaxPercent(String(auto.gstPercent));
-      }
-    }
+    if (ext.hsnCode) setHsnCode(ext.hsnCode);
     if (ext.mrp && ext.mrp > 0) {
       setMrp(String(ext.mrp));
       setSellingPrice(String(ext.mrp));
     }
     if (ext.taxPercent !== null && ext.taxPercent !== undefined) {
       setTaxPercent(String(ext.taxPercent));
-      setTaxEdited(true);
     }
     if (res.existingProduct) {
       setScanNotice(
@@ -602,16 +579,6 @@ export function QuickProductModal({
               const nextName = e.target.value;
               setName(nextName);
               if (!isEdit && !skuEdited) setSku(suggestProductSku(nextName));
-              if (!isEdit) {
-                const best = getBestHsnForItem(nextName, { isService });
-                if (!hsnEdited) {
-                  if (isService) setSacCode(best ? best.code : '');
-                  else setHsnCode(best ? best.code : '');
-                }
-                if (!taxEdited && best) {
-                  setTaxPercent(String(best.gstPercent));
-                }
-              }
             }}
             className="mt-1 w-full rounded border border-slate-300 px-3 py-1.5 text-sm"
           />
@@ -639,18 +606,19 @@ export function QuickProductModal({
               className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
             />
           </div>
-          <div>
-            <label className="block font-medium text-slate-700">HSN Code</label>
-            <input
-              data-tally-field="true"
+          <div className="sm:col-span-2">
+            <HsnAutocompleteInput
+              label="HSN Code"
               value={hsnCode}
-              onChange={(e) => {
-                const v = e.target.value;
-                setHsnCode(v);
-                setHsnEdited(v.trim().length > 0 || sacCode.trim().length > 0);
+              itemName={name}
+              isService={false}
+              dataTallyField
+              className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 pr-20 text-sm"
+              onChangeValue={setHsnCode}
+              onSelectSuggestion={(opt) => {
+                setHsnCode(opt.code);
+                setTaxPercent(String(opt.gstPercent));
               }}
-              placeholder="Auto from name"
-              className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
             />
           </div>
           <div>
@@ -658,31 +626,18 @@ export function QuickProductModal({
             <input
               data-tally-field="true"
               value={sacCode}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSacCode(v);
-                setHsnEdited(v.trim().length > 0 || hsnCode.trim().length > 0);
-              }}
+              onChange={(e) => setSacCode(e.target.value)}
               className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
               placeholder="For services"
             />
           </div>
-          <label className="flex items-center gap-2 self-end rounded border border-slate-200 px-2.5 py-2 font-medium text-slate-700 sm:col-span-2">
+          <label className="flex items-center gap-2 self-end rounded border border-slate-200 px-2.5 py-2 font-medium text-slate-700">
             <input
               type="checkbox"
               checked={isService}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setIsService(checked);
-                if (!isEdit && !hsnEdited) {
-                  const best = getBestHsnForItem(name, { isService: checked });
-                  setHsnCode(!checked && best ? best.code : '');
-                  setSacCode(checked && best ? best.code : '');
-                  if (!taxEdited && best) setTaxPercent(String(best.gstPercent));
-                }
-              }}
+              onChange={(e) => setIsService(e.target.checked)}
             />
-            Service (no stock)
+            Service
           </label>
           <div>
             <label className="block font-medium text-slate-700">GST %</label>
@@ -693,55 +648,11 @@ export function QuickProductModal({
               step="any"
               data-tally-field="true"
               value={taxPercent}
-              onChange={(e) => {
-                setTaxPercent(e.target.value);
-                setTaxEdited(true);
-              }}
+              onChange={(e) => setTaxPercent(e.target.value)}
               className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
             />
           </div>
         </div>
-        {(() => {
-          const hsnMatches = suggestHsnForItem(name, {
-            isService,
-            hsnQuery: isService ? sacCode : hsnCode,
-            includePopularFallback: true,
-            limit: 4,
-          });
-          if (hsnMatches.length === 0) return null;
-          return (
-            <div className="flex flex-wrap items-center gap-1.5 rounded bg-slate-50 px-2.5 py-1.5 text-[11px]">
-              <span className="font-semibold text-slate-500">
-                {hsnMatches[0].score >= 68
-                  ? `Auto ${isService ? 'SAC' : 'HSN'}:`
-                  : `Quick ${isService ? 'SAC' : 'HSN'}:`}
-              </span>
-              {hsnMatches.map((m) => {
-                const active = (isService ? sacCode : hsnCode).trim() === m.code;
-                return (
-                  <button
-                    key={m.code}
-                    type="button"
-                    onClick={() => {
-                      if (isService) setSacCode(m.code);
-                      else setHsnCode(m.code);
-                      setHsnEdited(true);
-                      setTaxPercent(String(m.gstPercent));
-                      setTaxEdited(true);
-                    }}
-                    className={`rounded border px-2 py-0.5 font-medium ${
-                      active
-                        ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
-                    }`}
-                  >
-                    <span className="font-mono font-bold">{m.code}</span> ({m.gstPercent}%) • {m.description}
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })()}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div>
             <label className="block font-medium text-slate-700">Purchase Price ₹</label>

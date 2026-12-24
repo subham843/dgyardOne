@@ -1,7 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { findBestNameMatch, matchProductCandidate } from '@dgyard/shared';
+import {
+  findBestNameMatch,
+  matchProductCandidate,
+  suggestHsnForItem,
+} from '@dgyard/shared';
 import { executeBulkDelete } from '../common/utils/bulk-delete';
 import { DocumentScannerService } from '../common/services/document-scanner.service';
 
@@ -776,6 +780,52 @@ export class MastersService {
     return this.prisma.productPrice.findMany({
       where: { productId },
       orderBy: { tierName: 'asc' },
+    });
+  }
+
+  async searchHsnCodes(
+    businessId: string,
+    input: {
+      q?: string;
+      hsn?: string;
+      categoryName?: string;
+      isService?: boolean;
+    },
+  ) {
+    const query = input.q?.trim() ?? '';
+    const hsnQuery = input.hsn?.trim() ?? '';
+    if (!query && !hsnQuery) {
+      return [];
+    }
+
+    const existingProducts = await this.prisma.product.findMany({
+      where: {
+        businessId,
+        isActive: true,
+        OR: [{ hsnCode: { not: null } }, { sacCode: { not: null } }],
+      },
+      select: {
+        name: true,
+        hsnCode: true,
+        sacCode: true,
+        isService: true,
+        taxPercent: true,
+      },
+      take: 250,
+    });
+
+    return suggestHsnForItem(query, {
+      categoryName: input.categoryName ?? null,
+      isService: Boolean(input.isService),
+      hsnQuery,
+      existingProducts: existingProducts.map((p) => ({
+        name: p.name,
+        hsnCode: p.hsnCode,
+        sacCode: p.sacCode,
+        isService: p.isService,
+        taxPercent: Number(p.taxPercent),
+      })),
+      limit: 8,
     });
   }
 
