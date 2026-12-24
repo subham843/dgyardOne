@@ -516,8 +516,20 @@ export default function DashboardPage() {
 
   return (
     <ErpShell
-      title="Home"
-      subtitle="Sales, stock, payments & team overview"
+      title={
+        roleCode === 'SALES_REP'
+          ? 'Field Executive Home'
+          : roleCode === 'STORE_MANAGER'
+            ? 'Store & Dispatch Home'
+            : roleCode === 'ACCOUNTANT'
+              ? 'Accounts Home'
+              : roleCode === 'TELECALLER'
+                ? 'Order Desk Home'
+                : roleCode === 'SALES_MANAGER'
+                  ? 'Sales Manager Home'
+                  : 'Owner Home'
+      }
+      subtitle={`${user?.business.name ?? 'Workspace'} • ${user?.roleName ?? ''}`}
     >
       {/* Hero Summary & Role Quick Launch Strip */}
       <motion.div
@@ -769,45 +781,142 @@ export default function DashboardPage() {
         <DashboardSkeleton />
       ) : (
         <div className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {primaryCards.map((card, idx) => {
-              const CardIcon = card.icon;
-              return (
-                <motion.div
-                  key={card.label}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{
-                    duration: 0.34,
-                    delay: idx * 0.05,
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
-                  whileHover={{ y: -2 }}
-                  whileTap={{ scale: 0.99 }}
-                >
-                  <Link
-                    href={card.href}
-                    className="group block rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-xl transition-all duration-200 hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-950/5"
+          {primaryCards.length > 0 ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {primaryCards.map((card, idx) => {
+                const CardIcon = card.icon;
+                return (
+                  <motion.div
+                    key={card.label}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.34,
+                      delay: idx * 0.05,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.99 }}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="text-xs font-semibold text-slate-500">{card.label}</div>
-                      <span
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${card.iconBg}`}
-                      >
-                        <CardIcon className="h-4 w-4" />
-                      </span>
+                    <Link
+                      href={card.href}
+                      className="group block rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-xl transition-all duration-200 hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-950/5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="text-xs font-semibold text-slate-500">{card.label}</div>
+                        <span
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${card.iconBg}`}
+                        >
+                          <CardIcon className="h-4 w-4" />
+                        </span>
+                      </div>
+                      <div className={`mt-3 text-2xl font-extrabold tracking-tight ${card.tone}`}>
+                        <AnimatedInrValue value={card.rawValue} />
+                      </div>
+                    </Link>
+                  </motion.div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              {roleCode === 'SALES_REP' && (
+                <>
+                  <Link
+                    href="/visits"
+                    className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-sm transition hover:border-amber-300 hover:shadow-md"
+                  >
+                    <div className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                      Field Visits
                     </div>
-                    <div className={`mt-3 text-2xl font-extrabold tracking-tight ${card.tone}`}>
-                      <AnimatedInrValue value={card.rawValue} />
+                    <div className="mt-2 text-2xl font-extrabold text-slate-900">
+                      {k?.dealerVisitsCount ?? 0} Visits
+                    </div>
+                    <div className="mt-1 text-xs text-slate-600">
+                      Tap to log GPS shop check-in or view today&apos;s route →
                     </div>
                   </Link>
-                </motion.div>
-              );
-            })}
-          </div>
+                  <Link
+                    href="/order-booking"
+                    className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm transition hover:border-emerald-300 hover:shadow-md"
+                  >
+                    <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                      Dealer Orders
+                    </div>
+                    <div className="mt-2 text-2xl font-extrabold text-slate-900">
+                      {k?.totalOrders ?? 0} Orders
+                    </div>
+                    <div className="mt-1 text-xs text-slate-600">
+                      Book party orders from field catalog →
+                    </div>
+                  </Link>
+                  <Link
+                    href="/collections"
+                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
+                  >
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Collect Payment
+                    </div>
+                    <div className="mt-2 text-lg font-extrabold text-slate-900">
+                      Cash / UPI / Cheque
+                    </div>
+                    <div className="mt-1 text-xs text-slate-600">
+                      Record party payment receipt →
+                    </div>
+                  </Link>
+                </>
+              )}
+              {roleCode === 'TELECALLER' && (
+                <>
+                  <Link
+                    href="/order-booking"
+                    className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-5 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
+                  >
+                    <div className="text-xs font-bold uppercase tracking-wider text-indigo-800">
+                      Order Desk
+                    </div>
+                    <div className="mt-2 text-2xl font-extrabold text-slate-900">
+                      {k?.totalOrders ?? 0} Orders
+                    </div>
+                    <div className="mt-1 text-xs text-slate-600">
+                      {k?.pendingOrdersCount ?? 0} pending • Book phone order →
+                    </div>
+                  </Link>
+                  <Link
+                    href="/dealers"
+                    className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-sm transition hover:border-amber-300 hover:shadow-md"
+                  >
+                    <div className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                      Party Directory
+                    </div>
+                    <div className="mt-2 text-lg font-extrabold text-slate-900">
+                      Search Parties
+                    </div>
+                    <div className="mt-1 text-xs text-slate-600">
+                      Check dealer details &amp; dues before booking →
+                    </div>
+                  </Link>
+                  <Link
+                    href="/products"
+                    className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm transition hover:border-emerald-300 hover:shadow-md"
+                  >
+                    <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                      Item Rates &amp; Stock
+                    </div>
+                    <div className="mt-2 text-lg font-extrabold text-slate-900">
+                      {k?.lowStockProductsCount ?? 0} Low Stock
+                    </div>
+                    <div className="mt-1 text-xs text-slate-600">
+                      Check rate list &amp; stock availability →
+                    </div>
+                  </Link>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Animated Charts & Operational Health Row */}
-          {k && (canViewTrends || canViewCashflow) && (
+          {k && (canViewTrends || canViewCashflow) && !isFieldOrDeskOnly && roleCode !== 'STORE_MANAGER' && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               {canViewTrends && (
                 <div className={canViewCashflow ? 'lg:col-span-2' : 'lg:col-span-3'}>

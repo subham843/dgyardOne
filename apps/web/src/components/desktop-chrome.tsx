@@ -284,17 +284,13 @@ export function DesktopWorkstationFrame(props: DesktopWorkstationFrameProps) {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#EFECE5] text-[#171A18] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
       {/* CLEAN WORKSTATION TITLEBAR */}
       <header className="desktop-drag-region z-40 flex h-10 shrink-0 items-center justify-between gap-3 border-b border-[#DCD7CC] bg-[#F3F1EB] pl-3 pr-0 select-none print:hidden">
-        {/* Left: Brand Identity + Company Switcher Capsule */}
-        <div className="desktop-no-drag flex min-w-0 items-center gap-2.5">
-          <Link href="/dashboard" className="flex items-center gap-2 group">
-            <img
-              src={withBasePath('/dgyard-one-logo.png')}
-              alt="D.G.Yard One"
-              className="h-6 w-6 rounded-lg object-cover shadow-sm ring-1 ring-black/10"
-            />
-            <span className="text-[12.5px] font-bold tracking-tight text-[#171A18]">
-              D.G.Yard One
-            </span>
+        {/* Left: Role Badge + Company Switcher Capsule */}
+        <div className="desktop-no-drag flex min-w-0 items-center gap-2">
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#163A32] px-2 py-0.5 text-[11px] font-bold text-white shadow-sm hover:bg-[#0D2620]"
+          >
+            <span>{user.roleName}</span>
           </Link>
 
           <span className="h-3.5 w-px bg-[#D4CFC3]" />

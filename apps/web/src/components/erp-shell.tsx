@@ -628,20 +628,13 @@ export function ErpShell({
     <div className="flex h-full flex-col bg-white/85 backdrop-blur-2xl border-r border-slate-200/75">
       <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 px-4 py-4">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <Link href="/dashboard" className="shrink-0 group">
-            <img
-              src={withBasePath('/dgyard-one-logo.png')}
-              alt="D.G.Yard One"
-              className="h-10 w-10 rounded-2xl object-cover shadow-md shadow-indigo-500/15 transition-transform duration-200 group-hover:scale-105"
-            />
+          <Link
+            href="/dashboard"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#163A32] text-xs font-extrabold text-white shadow-sm transition-transform duration-200 hover:scale-105"
+          >
+            {getInitials(user.business.name)}
           </Link>
           <div className="min-w-0 flex-1">
-            <Link
-              href="/dashboard"
-              className="block truncate text-sm font-extrabold tracking-tight text-slate-900 hover:text-indigo-700"
-            >
-              D.G.Yard One
-            </Link>
             {!user.business.id.startsWith('offline-') && !isOfflineSessionToken() ? (
               <button
                 type="button"
@@ -652,16 +645,19 @@ export function ErpShell({
                   void refreshCompanies();
                 }}
                 title="Switch or create company"
-                className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded-lg bg-indigo-50/80 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                className="flex max-w-full items-center gap-1 truncate text-sm font-extrabold tracking-tight text-slate-900 hover:text-[#163A32]"
               >
-                <span className="truncate max-w-[130px]">{user.business.name}</span>
-                <ChevronDown className="h-3 w-3 shrink-0" />
+                <span className="truncate max-w-[140px]">{user.business.name}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               </button>
             ) : (
-              <div className="truncate text-[11px] font-semibold text-indigo-600 max-w-[155px]">
+              <div className="truncate text-sm font-extrabold tracking-tight text-slate-900 max-w-[155px]">
                 {user.business.name}
               </div>
             )}
+            <div className="mt-0.5 inline-flex items-center rounded-md bg-[#E8EFEA] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#163A32]">
+              {user.roleName}
+            </div>
           </div>
         </div>
         <button

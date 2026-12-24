@@ -674,6 +674,12 @@ export default function App() {
 
       if (!offline && netUp) {
         void warmUpMobileServer();
+        updateCheckedAtRef.current = Date.now();
+        void checkMobileUpdates().then((res) => {
+          if (res.otaReady || res.storeUpdate) {
+            setUpdatePrompt(res);
+          }
+        });
       }
       if (restoredUser) {
         let activeUser = restoredUser;
@@ -741,7 +747,7 @@ export default function App() {
       await refreshUnreadNotifications(user);
     })();
 
-    if (Date.now() - updateCheckedAtRef.current > 30 * 60 * 1000) {
+    if (Date.now() - updateCheckedAtRef.current > 2 * 60 * 1000) {
       updateCheckedAtRef.current = Date.now();
       void checkMobileUpdates().then((res) => {
         if (res.otaReady || res.storeUpdate) {
@@ -771,7 +777,7 @@ export default function App() {
             const fresh = await ensureMobileSessionFresh();
             if (!fresh) return;
             await registerDevicePushToken();
-            if (Date.now() - updateCheckedAtRef.current > 30 * 60 * 1000) {
+            if (Date.now() - updateCheckedAtRef.current > 2 * 60 * 1000) {
               updateCheckedAtRef.current = Date.now();
               void checkMobileUpdates().then((res) => {
                 if (res.otaReady || res.storeUpdate) {
@@ -986,11 +992,16 @@ export default function App() {
               <Text style={styles.backPillTxt}>Back</Text>
             </PressableScale>
           ) : (
-            <Image
-              source={require('./assets/icon.png')}
-              style={styles.miniBrandImg}
-              resizeMode="cover"
-            />
+            <View style={styles.companyAvatarBadge}>
+              <Text style={styles.companyAvatarTxt}>
+                {user.business.name
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase() || '')
+                  .join('') || 'CO'}
+              </Text>
+            </View>
           )}
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.headerTitle}>
@@ -1375,6 +1386,20 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 9,
+  },
+  companyAvatarBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  companyAvatarTxt: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
   },
   backPill: {
     flexDirection: 'row',
