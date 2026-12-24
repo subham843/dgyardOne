@@ -41,7 +41,7 @@ export function ServerWakeupBanner() {
       <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-700" />
       <Server className="h-3.5 w-3.5 text-amber-700" />
       <span>
-        Server start ho raha hai, please wait...
+        Starting server, please wait...
         {elapsedSec > 0 ? ` (${elapsedSec}s)` : ''}
       </span>
     </div>

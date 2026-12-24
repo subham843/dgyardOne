@@ -145,6 +145,21 @@ export default function DashboardPage() {
       ]);
       if (attRes.status === 'fulfilled') {
         todayRecord = attRes.value.records.find((r) => r.memberId === user!.memberId) ?? null;
+        if (todayRecord?.checkInAt && !todayRecord.checkOutAt && typeof window !== 'undefined') {
+          try {
+            const key = `dgyard_web_att_${user!.memberId}`;
+            const prev = JSON.parse(localStorage.getItem(key) || '{}') as Record<string, string>;
+            if (prev.checkOutDate) {
+              localStorage.setItem(
+                key,
+                JSON.stringify({ checkInDate: prev.checkInDate || getIstDateString() }),
+              );
+              localOut = null;
+            }
+          } catch {
+            // ignore storage sync errors
+          }
+        }
       }
       if (prefRes.status === 'fulfilled') {
         startHHMM = prefRes.value.workingHoursStart || startHHMM;
@@ -245,6 +260,28 @@ export default function DashboardPage() {
       await evaluateStaffAttendance();
     } catch (err) {
       setAttError(err instanceof Error ? err.message : 'Attendance failed');
+    } finally {
+      setAttBusy(false);
+    }
+  }
+
+  async function handleRequestReopenFromDashboard() {
+    setAttBusy(true);
+    setAttError(null);
+    setAttNotice(null);
+    try {
+      const res = await apiFetch<{ message?: string }>('/attendance/request-reopen', {
+        method: 'POST',
+        body: JSON.stringify({
+          reason: 'Checked out accidentally before completing shift',
+        }),
+      });
+      setAttNotice(
+        res?.message ||
+          'Reopen request sent to your Administrator. Your duty will reset once approved.',
+      );
+    } catch (err) {
+      setAttError(err instanceof Error ? err.message : 'Unable to send reopen request.');
     } finally {
       setAttBusy(false);
     }
@@ -550,6 +587,16 @@ export default function DashboardPage() {
                 {attPhase.promptType === 'CHECK_OUT' ? 'Check Out Now' : 'Check In Now'}
               </button>
             )}
+            {attPhase.checkedOut && (
+              <button
+                type="button"
+                disabled={attBusy}
+                onClick={() => void handleRequestReopenFromDashboard()}
+                className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+              >
+                {attBusy ? 'Sending...' : 'Accidental Check-Out? Request Reopen'}
+              </button>
+            )}
             {canViewTeamAttendance && (
               <Link
                 href="/attendance"
@@ -751,8 +798,13 @@ export default function DashboardPage() {
             <p className="mt-1 text-xs text-slate-600">
               {attModal === 'CHECK_IN'
                 ? `Hi ${user.fullName}, please record your Check-In before starting today’s work (${shiftHours.start} – ${shiftHours.end} IST).`
-                : `Hi ${user.fullName}, working hours (${shiftHours.end} IST) have ended. Please mark your Duty Check-Out now.`}
+                : `Hi ${user.fullName}, working hours (${shiftHours.end} IST) have ended. Please confirm to mark your Duty Check-Out now.`}
             </p>
+            {attModal === 'CHECK_OUT' && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <strong>Confirmation Notice:</strong> Once checked out, you cannot check in again today unless your Administrator reopens your duty. Early check-out under 4 hours may mark Half-Day.
+              </div>
+            )}
             {attError && (
               <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                 {attError}
@@ -773,7 +825,7 @@ export default function DashboardPage() {
                   ? 'Saving Attendance...'
                   : attModal === 'CHECK_IN'
                     ? 'Check In Now'
-                    : 'Check Out Now'}
+                    : 'Confirm & Check Out Now'}
               </button>
               <button
                 type="button"

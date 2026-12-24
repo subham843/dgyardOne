@@ -508,6 +508,148 @@ export class AttendanceService {
     return updated;
   }
 
+  async reopenCheckOut(
+    user: AuthenticatedUser,
+    attendanceId: string,
+    reason: string,
+  ) {
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 3) {
+      throw new BadRequestException('Please provide a reason to reopen check-out.');
+    }
+
+    const existing = await this.prisma.staffAttendance.findFirst({
+      where: { id: attendanceId, businessId: user.businessId },
+      include: {
+        business: { select: { workingHoursStart: true } },
+        member: {
+          select: {
+            id: true,
+            shiftStart: true,
+            profile: { select: { fullName: true } },
+          },
+        },
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException('Attendance record not found.');
+    }
+    if (!existing.checkInAt) {
+      throw new BadRequestException('Cannot reopen check-out without a check-in record.');
+    }
+    if (!existing.checkOutAt) {
+      throw new BadRequestException('Staff member has not checked out yet.');
+    }
+
+    const effectiveShiftStart =
+      existing.member?.shiftStart || existing.business?.workingHoursStart || '09:00';
+    const restoredStatus: AttendanceStatus = isCheckInLate(
+      existing.checkInAt,
+      effectiveShiftStart,
+    )
+      ? 'LATE'
+      : 'PRESENT';
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.attendancePhoto.deleteMany({
+        where: {
+          attendanceId,
+          businessId: user.businessId,
+          photoType: 'CHECK_OUT',
+        },
+      });
+
+      return tx.staffAttendance.update({
+        where: { id: attendanceId },
+        data: {
+          checkOutAt: null,
+          checkOutLat: null,
+          checkOutLng: null,
+          checkOutAccuracy: null,
+          workedMinutes: 0,
+          overtimeMinutes: 0,
+          status: restoredStatus,
+          correctionReason: `Check-Out reopened: ${cleanReason}`,
+        },
+      });
+    });
+
+    await this.auditService.record({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      action: 'ATTENDANCE_CHECKOUT_REOPENED',
+      entityType: 'StaffAttendance',
+      entityId: attendanceId,
+      oldValues: {
+        status: existing.status,
+        checkOutAt: existing.checkOutAt.toISOString(),
+        workedMinutes: existing.workedMinutes,
+      },
+      newValues: {
+        status: restoredStatus,
+        reason: cleanReason,
+      },
+    });
+
+    await this.notifications.notifySafe({
+      businessId: user.businessId,
+      memberId: existing.memberId,
+      eventType: 'ATTENDANCE_REOPENED',
+      title: 'Duty Check-Out Reopened',
+      body: `Your accidental check-out was reset by ${user.fullName}. You are back on duty; please check out at the end of your shift.`,
+      targetScreen: 'attendance',
+    });
+
+    return { attendance: updated, reopened: true };
+  }
+
+  async requestCheckOutReopen(user: AuthenticatedUser, reason?: string) {
+    const attendanceDate = toIstDateOnly(new Date());
+    const existing = await this.prisma.staffAttendance.findUnique({
+      where: {
+        memberId_attendanceDate: {
+          memberId: user.memberId,
+          attendanceDate,
+        },
+      },
+    });
+
+    if (!existing || !existing.checkInAt || !existing.checkOutAt) {
+      throw new BadRequestException('No completed check-out found for today.');
+    }
+
+    const checkedOutIst = existing.checkOutAt.toLocaleTimeString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+    });
+    const cleanReason =
+      reason?.trim() || 'Checked out accidentally before finishing duty';
+
+    await this.notifications.notifyRoles({
+      businessId: user.businessId,
+      roleCodes: ['OWNER'],
+      requiredAnyPermissions: [PERMISSIONS.ATTENDANCE_CORRECT],
+      excludeMemberId: user.memberId,
+      eventType: 'ATTENDANCE_REOPEN_REQUEST',
+      title: `Reopen Duty Request • ${user.fullName}`,
+      body: `${user.fullName} requested to reset accidental check-out (${checkedOutIst}). Reason: ${cleanReason}`,
+      targetScreen: 'attendance',
+    });
+
+    await this.auditService.record({
+      businessId: user.businessId,
+      memberId: user.memberId,
+      action: 'ATTENDANCE_REOPEN_REQUESTED',
+      entityType: 'StaffAttendance',
+      entityId: existing.id,
+      newValues: { reason: cleanReason, checkedOutAt: existing.checkOutAt.toISOString() },
+    });
+
+    return {
+      requested: true,
+      message: 'Reopen request sent to your Administrator.',
+    };
+  }
+
   async markMemberAttendance(
     user: AuthenticatedUser,
     input: { memberId: string; date: string; status: AttendanceStatus; reason?: string },

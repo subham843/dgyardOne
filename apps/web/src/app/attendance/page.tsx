@@ -215,6 +215,12 @@ export default function AttendancePage() {
     status: AttendanceStatus;
     reason: string;
   } | null>(null);
+  const [reopenModal, setReopenModal] = useState<{
+    record: AttendanceRecord;
+    reason: string;
+    saving: boolean;
+  } | null>(null);
+  const [requestingSelfReopen, setRequestingSelfReopen] = useState(false);
   const [mapFocus, setMapFocus] = useState<{
     staffName: string;
     label: string;
@@ -311,6 +317,48 @@ export default function AttendancePage() {
       await loadAttendance();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to correct attendance');
+    }
+  }
+
+  async function submitReopenDuty(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reopenModal || reopenModal.reason.trim().length < 3) return;
+    setError(null);
+    setNotice(null);
+    setReopenModal({ ...reopenModal, saving: true });
+    try {
+      await apiFetch(`/attendance/${reopenModal.record.id}/reopen`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: reopenModal.reason.trim() }),
+      });
+      const staffName = reopenModal.record.member.profile.fullName;
+      setReopenModal(null);
+      setNotice(
+        `Check-Out reopened for ${staffName}. They are back On Duty and can check out again at shift end.`,
+      );
+      await loadAttendance();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reopen check-out');
+      setReopenModal((prev) => (prev ? { ...prev, saving: false } : null));
+    }
+  }
+
+  async function handleSelfRequestReopen() {
+    setError(null);
+    setNotice(null);
+    setRequestingSelfReopen(true);
+    try {
+      const res = await apiFetch<{ message?: string }>('/attendance/request-reopen', {
+        method: 'POST',
+        body: JSON.stringify({
+          reason: 'Checked out accidentally before completing shift',
+        }),
+      });
+      setNotice(res?.message || 'Reopen request sent to your Administrator.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send reopen request');
+    } finally {
+      setRequestingSelfReopen(false);
     }
   }
 
@@ -431,6 +479,11 @@ export default function AttendancePage() {
             {error}
           </div>
         )}
+        {notice && (
+          <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+            {notice}
+          </div>
+        )}
         <div className="mb-4 flex items-center justify-between gap-2">
           <p className="text-xs text-slate-500">
             Use the Home dashboard Check-In / Check-Out banner to mark today&apos;s attendance.
@@ -471,7 +524,19 @@ export default function AttendancePage() {
                       {r.checkOutAt ? new Date(r.checkOutAt).toLocaleTimeString('en-IN') : 'On Duty'}
                     </td>
                     <td className="px-4 py-3 text-slate-700">{formatMinutes(r.workedMinutes)}</td>
-                    <td className="px-4 py-3 font-semibold text-slate-800">{r.status}</td>
+                    <td className="px-4 py-3 font-semibold text-slate-800">
+                      <div>{r.status}</div>
+                      {date === todayStr() && r.checkInAt && r.checkOutAt && (
+                        <button
+                          type="button"
+                          disabled={requestingSelfReopen}
+                          onClick={() => void handleSelfRequestReopen()}
+                          className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+                        >
+                          {requestingSelfReopen ? 'Sending...' : 'Accidental Check-Out? Request Reopen'}
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}
@@ -720,14 +785,29 @@ export default function AttendancePage() {
                         )}
                       </td>
                       {canCorrect && (
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right space-y-1">
                           <button
                             type="button"
                             onClick={() => handleCorrect(r)}
-                            className="text-xs font-medium text-indigo-600 hover:underline"
+                            className="block w-full text-right text-xs font-medium text-indigo-600 hover:underline"
                           >
                             Edit Status
                           </button>
+                          {r.checkInAt && r.checkOutAt && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReopenModal({
+                                  record: r,
+                                  reason: 'Staff checked out accidentally before shift end',
+                                  saving: false,
+                                })
+                              }
+                              className="block w-full text-right text-xs font-semibold text-amber-700 hover:underline"
+                            >
+                              Reopen Duty
+                            </button>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -1105,6 +1185,57 @@ export default function AttendancePage() {
                 className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
               >
                 Save Update
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {reopenModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
+          <form
+            onSubmit={submitReopenDuty}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Reopen Duty — {reopenModal.record.member.profile.fullName}
+                </h3>
+                <p className="text-xs text-slate-500">{date}</p>
+              </div>
+              <button
+                type="button"
+                disabled={reopenModal.saving}
+                onClick={() => setReopenModal(null)}
+                className="rounded-lg bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+              This will clear the accidental Check-Out time, restore the staff member back to{' '}
+              <strong>On Duty</strong> ({reopenModal.record.status === 'HALF_DAY' ? 'PRESENT / LATE' : reopenModal.record.status}),
+              resume location tracking, and allow them to check out again later.
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Reason *</label>
+              <input
+                required
+                minLength={3}
+                value={reopenModal.reason}
+                onChange={(e) => setReopenModal({ ...reopenModal, reason: e.target.value })}
+                placeholder="e.g. Accidental check-out before finishing shift"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={reopenModal.saving}
+                className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+              >
+                {reopenModal.saving ? 'Reopening...' : 'Reset Check-Out & Reopen Duty'}
               </button>
             </div>
           </form>

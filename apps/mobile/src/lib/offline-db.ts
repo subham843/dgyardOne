@@ -718,6 +718,25 @@ export async function getLocalAttendanceMark(memberId: string): Promise<LocalAtt
   }
 }
 
+export async function clearLocalCheckOutMark(
+  memberId: string,
+  dateStr: string,
+): Promise<void> {
+  if (!memberId) return;
+  const db = await getOfflineDb();
+  const current = await getLocalAttendanceMark(memberId);
+  if (current.checkOutDate !== dateStr && !current.checkOutAt) return;
+  const next: LocalAttendanceState = {
+    ...current,
+    checkOutDate: null,
+    checkOutAt: null,
+  };
+  await db.runAsync(
+    `INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)`,
+    [`localAttendance_${memberId}`, JSON.stringify(next)],
+  );
+}
+
 export async function getSeenNotificationIds(memberId: string): Promise<string[] | null> {
   const db = await getOfflineDb();
   const row = await db.getFirstAsync<{ value: string }>(

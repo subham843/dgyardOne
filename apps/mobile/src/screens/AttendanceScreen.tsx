@@ -1,19 +1,25 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { getIstDateString } from '@dgyard/shared';
+import { getIstDateString, hasWorkingHoursEnded } from '@dgyard/shared';
 import { mobileApiFetch } from '../lib/api';
 import { performSelfieGpsAttendance } from '../lib/attendance-actions';
-import { getLocalAttendanceMark, type LocalAttendanceState } from '../lib/offline-db';
+import {
+  clearLocalCheckOutMark,
+  getLocalAttendanceMark,
+  type LocalAttendanceState,
+} from '../lib/offline-db';
 import { isDeviceOnline } from '../lib/sync-engine';
-import { COLORS, commonStyles } from '../lib/theme';
+import { COLORS, RADIUS, commonStyles } from '../lib/theme';
 import type { MobileSessionUser } from '../lib/types';
 
 interface AttendanceRow {
@@ -40,6 +46,9 @@ export function AttendanceScreen({
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [shiftEnd, setShiftEnd] = useState('20:00');
+  const [reopenReason, setReopenReason] = useState('');
+  const [requestingReopen, setRequestingReopen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -49,9 +58,18 @@ export function AttendanceScreen({
     try {
       const online = await isDeviceOnline();
       if (!online) return;
-      const res = await mobileApiFetch<{ records: AttendanceRow[] }>('/attendance/dashboard');
+      const res = await mobileApiFetch<{
+        myShift?: { shiftEnd?: string };
+        records: AttendanceRow[];
+      }>('/attendance/dashboard');
+      if (res.myShift?.shiftEnd) setShiftEnd(res.myShift.shiftEnd);
       const mine = res.records.find((r) => r.memberId === user.memberId) ?? null;
       setTodayRecord(mine);
+      const todayIstStr = getIstDateString();
+      if (mine?.checkInAt && !mine.checkOutAt && local.checkOutDate === todayIstStr) {
+        await clearLocalCheckOutMark(user.memberId, todayIstStr);
+        setLocalMark({ ...local, checkOutDate: null, checkOutAt: null });
+      }
     } catch {
       // ignore offline
     }
@@ -81,6 +99,60 @@ export function AttendanceScreen({
       setError(err instanceof Error ? err.message : 'Attendance failed');
     } finally {
       setBusy(false);
+    }
+  }
+
+  function handleCheckOutPress() {
+    const checkInIso = todayRecord?.checkInAt || localMark?.checkInAt;
+    const workedMins = checkInIso
+      ? Math.max(0, Math.round((Date.now() - new Date(checkInIso).getTime()) / 60_000))
+      : 0;
+    const shiftEnded = hasWorkingHoursEnded(new Date(), shiftEnd);
+    const isEarly = !shiftEnded || (checkInIso !== undefined && workedMins < 240);
+
+    Alert.alert(
+      isEarly ? 'Confirm Early Check-Out' : 'Confirm Duty Check-Out',
+      isEarly
+        ? `Warning: Your shift ends at ${shiftEnd} IST. Checking out early (under 4 hours of duty) may mark today as Half-Day and stop location tracking. Are you sure you want to check out now?`
+        : 'Are you sure you want to mark today’s Duty Check-Out now? Once checked out, only your Administrator can reopen duty.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Yes, Check Out',
+          style: 'destructive',
+          onPress: () => void submitAttendance('CHECK_OUT'),
+        },
+      ],
+    );
+  }
+
+  async function handleRequestReopen() {
+    setError(null);
+    setSuccess(null);
+    const online = await isDeviceOnline();
+    if (!online) {
+      setError('Internet connection is required to send a reopen request to your Administrator.');
+      return;
+    }
+    setRequestingReopen(true);
+    try {
+      const res = await mobileApiFetch<{ message?: string }>('/attendance/request-reopen', {
+        method: 'POST',
+        body: JSON.stringify({
+          reason:
+            reopenReason.trim() ||
+            'Checked out accidentally before finishing today’s duty',
+        }),
+      });
+      setReopenReason('');
+      setSuccess(
+        res?.message ||
+          'Reopen request sent to your Administrator. Your duty will reset once approved.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send reopen request.');
+    } finally {
+      setRequestingReopen(false);
     }
   }
 
@@ -155,7 +227,7 @@ export function AttendanceScreen({
         </TouchableOpacity>
 
         <TouchableOpacity
-          onPress={() => void submitAttendance('CHECK_OUT')}
+          onPress={handleCheckOutPress}
           disabled={busy || !isCheckedIn || isCheckedOut}
           style={[
             commonStyles.primaryBtn,
@@ -169,6 +241,36 @@ export function AttendanceScreen({
           <Text style={commonStyles.primaryBtnText}>Selfie Check-Out</Text>
         </TouchableOpacity>
       </View>
+
+      {isCheckedIn && isCheckedOut ? (
+        <View style={styles.reopenCard}>
+          <Text style={styles.reopenTitle}>Accidental Check-Out?</Text>
+          <Text style={styles.reopenSub}>
+            If you checked out by mistake before completing your shift, send a request to your Administrator to reopen today&apos;s duty.
+          </Text>
+          <TextInput
+            value={reopenReason}
+            onChangeText={setReopenReason}
+            placeholder="Optional note (e.g. Checked out by mistake)"
+            placeholderTextColor={COLORS.mutedLight}
+            style={commonStyles.input}
+          />
+          <TouchableOpacity
+            onPress={() => void handleRequestReopen()}
+            disabled={requestingReopen}
+            style={[
+              commonStyles.primaryBtn,
+              { backgroundColor: COLORS.primary, opacity: requestingReopen ? 0.65 : 1 },
+            ]}
+          >
+            {requestingReopen ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={commonStyles.primaryBtnText}>Request Admin to Reopen Duty</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -177,4 +279,14 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, color: COLORS.muted, marginTop: 3 },
   preview: { width: '100%', height: 220, borderRadius: 10, backgroundColor: '#e2e8f0' },
   btnRow: { flexDirection: 'row', gap: 10 },
+  reopenCard: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    padding: 14,
+    gap: 8,
+  },
+  reopenTitle: { fontSize: 13.5, fontWeight: '800', color: '#78350F' },
+  reopenSub: { fontSize: 12, color: '#92400E', lineHeight: 17 },
 });

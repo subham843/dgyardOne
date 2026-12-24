@@ -77,6 +77,7 @@ import {
 } from './src/lib/push-notifications';
 import {
   clearTenantOfflineData,
+  clearLocalCheckOutMark,
   enqueueOfflineAction,
   ensureMobileTenantScope,
   getCachedBusinessProfile,
@@ -451,10 +452,11 @@ export default function App() {
           : sessionSnapshot.accessToken === OFFLINE_MOBILE_TOKEN;
       const effectiveOnline = onlineOverride !== undefined ? onlineOverride : online;
 
-      const [localMark, cachedBiz] = await Promise.all([
+      const [initialLocalMark, cachedBiz] = await Promise.all([
         getLocalAttendanceMark(targetUser!.memberId),
         getCachedBusinessProfile(),
       ]);
+      let localMark = initialLocalMark;
       let start = cachedBiz?.workingHoursStart || '09:00';
       let end = cachedBiz?.workingHoursEnd || '20:00';
       let todayRecord: { checkInAt?: string | null; checkOutAt?: string | null } | null = null;
@@ -479,6 +481,15 @@ export default function App() {
               attRes.value.records.find((r) => r.memberId === targetUser!.memberId) ?? null;
             if (attRes.value.myShift?.shiftStart) start = attRes.value.myShift.shiftStart;
             if (attRes.value.myShift?.shiftEnd) end = attRes.value.myShift.shiftEnd;
+            const todayIst = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+            if (
+              todayRecord?.checkInAt &&
+              !todayRecord.checkOutAt &&
+              localMark.checkOutDate === todayIst
+            ) {
+              await clearLocalCheckOutMark(targetUser!.memberId, todayIst);
+              localMark = { ...localMark, checkOutDate: null, checkOutAt: null };
+            }
           }
         } catch {
           // Offline fallback continues cleanly
@@ -872,7 +883,7 @@ export default function App() {
           {serverWaking && (
             <View style={[styles.wakeupBanner, { top: getAndroidTopInset() + 6 }]}>
               <ActivityIndicator size="small" color={COLORS.amber} />
-              <Text style={styles.wakeupTxt}>Server start ho raha hai, please wait...</Text>
+              <Text style={styles.wakeupTxt}>Starting server, please wait...</Text>
             </View>
           )}
           <LoginScreen
@@ -945,7 +956,7 @@ export default function App() {
       {serverWaking && (
         <View style={[styles.wakeupBanner, { top: getAndroidTopInset() + 6 }]}>
           <ActivityIndicator size="small" color={COLORS.amber} />
-          <Text style={styles.wakeupTxt}>Server start ho raha hai, please wait...</Text>
+          <Text style={styles.wakeupTxt}>Starting server, please wait...</Text>
         </View>
       )}
 

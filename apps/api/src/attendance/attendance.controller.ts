@@ -46,6 +46,14 @@ const correctSchema = z.object({
   correctionReason: z.string().min(3).max(300),
 });
 
+const reopenSchema = z.object({
+  reason: z.string().min(3).max(300),
+});
+
+const requestReopenSchema = z.object({
+  reason: z.string().max(300).optional(),
+});
+
 const holdSchema = z.object({
   holdForAudit: z.boolean(),
 });
@@ -111,6 +119,26 @@ export class AttendanceController {
     @Body(new ZodValidationPipe(correctSchema)) body: z.infer<typeof correctSchema>,
   ) {
     return this.attendanceService.correctAttendance(user, id, body);
+  }
+
+  @Post(':id/reopen')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_CORRECT)
+  reopenCheckOut(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reopenSchema)) body: z.infer<typeof reopenSchema>,
+  ) {
+    return this.attendanceService.reopenCheckOut(user, id, body.reason);
+  }
+
+  @Post('request-reopen')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_SELF)
+  requestReopen(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(requestReopenSchema))
+    body: z.infer<typeof requestReopenSchema>,
+  ) {
+    return this.attendanceService.requestCheckOutReopen(user, body.reason);
   }
 
   @Post('mark')

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   StyleSheet,
   Text,
@@ -34,7 +35,7 @@ export function AttendancePromptModal({
 
   const isCheckIn = mode === 'CHECK_IN';
 
-  async function handleAction() {
+  async function runAttendanceAction() {
     setBusy(true);
     setError(null);
     try {
@@ -45,6 +46,21 @@ export function AttendancePromptModal({
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleAction() {
+    if (isCheckIn) {
+      void runAttendanceAction();
+      return;
+    }
+    Alert.alert(
+      'Confirm Duty Check-Out',
+      'Are you sure you want to check out for today? Once checked out, only your Administrator can reopen duty.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Yes, Check Out', style: 'destructive', onPress: () => void runAttendanceAction() },
+      ],
+    );
   }
 
   return (
