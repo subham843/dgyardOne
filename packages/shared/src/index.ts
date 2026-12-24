@@ -7,3 +7,4 @@ export * from './smart-scanner';
 export * from './attendance';
 export * from './licensing';
 export * from './industry';
+export * from './hsn-directory';

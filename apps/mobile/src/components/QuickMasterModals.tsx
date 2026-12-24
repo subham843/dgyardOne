@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { getBestHsnForItem, suggestHsnForItem } from '@dgyard/shared';
 import { mobileApiFetch } from '../lib/api';
 import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
 import { upsertCachedDealers, upsertCachedProducts } from '../lib/offline-db';
@@ -271,8 +272,10 @@ export function QuickProductModal({
   const [saleRate, setSaleRate] = useState('');
   const [purchaseRate, setPurchaseRate] = useState('');
   const [taxPercent, setTaxPercent] = useState('18');
+  const [taxEdited, setTaxEdited] = useState(false);
   const [sku, setSku] = useState('');
   const [hsnCode, setHsnCode] = useState('');
+  const [hsnEdited, setHsnEdited] = useState(false);
   const [barcode, setBarcode] = useState('');
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -283,9 +286,12 @@ export function QuickProductModal({
     setName(initialName);
     setSaleRate('');
     setPurchaseRate('');
-    setTaxPercent('18');
+    const best = initialName.trim() ? getBestHsnForItem(initialName) : null;
+    setTaxPercent(best ? String(best.gstPercent) : '18');
+    setTaxEdited(false);
     setSku('');
-    setHsnCode('');
+    setHsnCode(best ? best.code : '');
+    setHsnEdited(false);
     setBarcode('');
     setError(null);
   }, [visible, initialName]);
@@ -394,7 +400,16 @@ export function QuickProductModal({
         <Text style={commonStyles.label}>Item Name *</Text>
         <TextInput
           value={name}
-          onChangeText={setName}
+          onChangeText={(nextName) => {
+            setName(nextName);
+            const best = getBestHsnForItem(nextName);
+            if (!hsnEdited) {
+              setHsnCode(best ? best.code : '');
+            }
+            if (!taxEdited && best) {
+              setTaxPercent(String(best.gstPercent));
+            }
+          }}
           placeholder="e.g. Vitamin C Face Serum 30ml"
           placeholderTextColor={COLORS.mutedLight}
           style={commonStyles.input}
@@ -434,7 +449,10 @@ export function QuickProductModal({
             return (
               <TouchableOpacity
                 key={rate}
-                onPress={() => setTaxPercent(rate)}
+                onPress={() => {
+                  setTaxPercent(rate);
+                  setTaxEdited(true);
+                }}
                 style={[styles.gstChip, active && styles.gstChipActive]}
               >
                 <Text style={[styles.gstChipTxt, active && styles.gstChipTxtActive]}>
@@ -445,7 +463,10 @@ export function QuickProductModal({
           })}
           <TextInput
             value={taxPercent}
-            onChangeText={setTaxPercent}
+            onChangeText={(v) => {
+              setTaxPercent(v);
+              setTaxEdited(true);
+            }}
             keyboardType="numeric"
             style={[commonStyles.input, { width: 58, paddingVertical: 6, textAlign: 'center' }]}
           />
@@ -457,8 +478,11 @@ export function QuickProductModal({
           <Text style={commonStyles.label}>HSN Code</Text>
           <TextInput
             value={hsnCode}
-            onChangeText={setHsnCode}
-            placeholder="Optional"
+            onChangeText={(v) => {
+              setHsnCode(v);
+              setHsnEdited(v.trim().length > 0);
+            }}
+            placeholder="Auto from item name"
             placeholderTextColor={COLORS.mutedLight}
             style={commonStyles.input}
           />
@@ -474,6 +498,37 @@ export function QuickProductModal({
           />
         </View>
       </View>
+
+      {(() => {
+        const hsnMatches = suggestHsnForItem(name, { limit: 3 });
+        if (hsnMatches.length === 0) return null;
+        return (
+          <View style={styles.gstRow}>
+            {hsnMatches.map((m) => {
+              const selected = hsnCode.trim() === m.code;
+              return (
+                <TouchableOpacity
+                  key={m.code}
+                  onPress={() => {
+                    setHsnCode(m.code);
+                    setHsnEdited(true);
+                    setTaxPercent(String(m.gstPercent));
+                    setTaxEdited(true);
+                  }}
+                  style={[styles.gstChip, selected && styles.gstChipActive]}
+                >
+                  <Text
+                    style={[styles.gstChipTxt, selected && styles.gstChipTxtActive]}
+                    numberOfLines={1}
+                  >
+                    {m.code} ({m.gstPercent}%) • {m.description}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        );
+      })()}
 
       <View>
         <Text style={commonStyles.label}>Barcode (Optional)</Text>

@@ -5,6 +5,7 @@ import {
   applyBillDiscount,
   PAYMENT_MODES,
   calculateLineTotals,
+  getBestHsnForItem,
   isInterStateSupply,
   splitGstAmount,
   type PaymentMode,
@@ -941,17 +942,18 @@ export default function PurchasesPage() {
             .toUpperCase() || 'ITEM';
         const sku = `${baseSku}-${Math.floor(100 + Math.random() * 900)}`;
         const rate = Math.max(0, Number(row.purchaseRate) || 0);
+        const autoHsn = !row.scannedHsn ? getBestHsnForItem(cleanName) : null;
         const created = await apiFetch<{ id: string }>('/masters/products', {
           method: 'POST',
           body: JSON.stringify({
             name: cleanName,
             sku,
-            hsnCode: row.scannedHsn || undefined,
+            hsnCode: row.scannedHsn || autoHsn?.code || undefined,
             purchasePrice: rate,
             dealerPrice: rate,
             sellingPrice: rate,
             mrp: rate,
-            taxPercent: Math.max(0, Number(row.taxPercent) || 18),
+            taxPercent: Math.max(0, Number(row.taxPercent ?? autoHsn?.gstPercent) || 18),
             minStockLevel: 10,
             trackBatches: true,
           }),
