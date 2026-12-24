@@ -14,6 +14,15 @@ import {
   View,
 } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -76,7 +85,7 @@ import {
   setAutoSyncSetting,
 } from './src/lib/offline-db';
 import { runFullSync } from './src/lib/sync-engine';
-import { COLORS, RADIUS, SHADOWS } from './src/lib/theme';
+import { COLORS, FONT, RADIUS, SHADOWS } from './src/lib/theme';
 import type { MobileModuleKey, MobileSessionUser, SyncSettings } from './src/lib/types';
 import { AccountsScreen } from './src/screens/AccountsScreen';
 import { AppsLauncherScreen } from './src/screens/AppsLauncherScreen';
@@ -232,6 +241,14 @@ export default function App() {
 
   const historyRef = useRef<MobileModuleKey[]>([]);
   const lastBackPressRef = useRef<number>(0);
+  useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
   const [exitToast, setExitToast] = useState(false);
 
   const [attendancePhase, setAttendancePhase] = useState<StaffAttendancePhase>({
@@ -850,31 +867,40 @@ export default function App() {
   }
 
   const perms = user.permissions;
-  const dockItems: Array<{ key: MobileModuleKey; label: string; badge: string; show: boolean }> = [
-    { key: 'home', label: 'Home', badge: '⌂', show: true },
+  const dockItems: Array<{
+    key: MobileModuleKey;
+    label: string;
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+    activeIcon: React.ComponentProps<typeof Ionicons>['name'];
+    show: boolean;
+  }> = [
+    { key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home', show: true },
     {
       key: 'sales',
       label: 'Bills',
-      badge: '₹',
+      icon: 'receipt-outline',
+      activeIcon: 'receipt',
       show: hasAnyPermission(perms, [PERMISSIONS.SALES_CREATE, PERMISSIONS.SALES_VIEW]),
     },
     {
       key: 'products',
       label: 'Items',
-      badge: '◫',
+      icon: 'cube-outline',
+      activeIcon: 'cube',
       show: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
     },
     {
       key: 'orders',
       label: 'Orders',
-      badge: '☰',
+      icon: 'bag-handle-outline',
+      activeIcon: 'bag-handle',
       show: hasAnyPermission(perms, [
         PERMISSIONS.ORDERS_BOOK,
         PERMISSIONS.ORDERS_VIEW_OWN,
         PERMISSIONS.ORDERS_VIEW_ALL,
       ]),
     },
-    { key: 'apps', label: 'More', badge: '⊞', show: true },
+    { key: 'apps', label: 'More', icon: 'grid-outline', activeIcon: 'grid', show: true },
   ];
   const visibleDock = dockItems.filter((d) => d.show);
   const isSubModule = !CORE_DOCK_TABS.includes(activeModule);
@@ -885,13 +911,14 @@ export default function App() {
       <View style={styles.root}>
       <StatusBar barStyle="dark-content" />
 
-      {/* Clean Easy-Invoice Top Bar */}
-      <View style={[styles.header, { paddingTop: getAndroidTopInset() + 8 }]}>
+      {/* Apple iOS Compact Header */}
+      <View style={[styles.header, { paddingTop: getAndroidTopInset() + 7 }]}>
         <View style={styles.headerLeft}>
           {canGoBack ? (
-            <TouchableOpacity onPress={() => void handleBackNavigation()} style={styles.backPill}>
-              <Text style={styles.backPillTxt}>‹ Back</Text>
-            </TouchableOpacity>
+            <PressableScale onPress={() => void handleBackNavigation()} style={styles.backPill}>
+              <Ionicons name="chevron-back" size={14} color={COLORS.primary} />
+              <Text style={styles.backPillTxt}>Back</Text>
+            </PressableScale>
           ) : (
             <Image
               source={require('./assets/icon.png')}
@@ -914,15 +941,18 @@ export default function App() {
           </View>
         </View>
 
-        <TouchableOpacity
+        <PressableScale
           onPress={() => navigateTo('notifications')}
           style={[
             styles.bellBtn,
             activeModule === 'notifications' && styles.bellBtnActive,
           ]}
-          accessibilityLabel="Open Notifications"
         >
-          <Text style={styles.bellIcon}>🔔</Text>
+          <Ionicons
+            name={activeModule === 'notifications' ? 'notifications' : 'notifications-outline'}
+            size={16}
+            color={activeModule === 'notifications' ? COLORS.primary : COLORS.text}
+          />
           {unreadCount > 0 && (
             <View style={styles.bellBadge}>
               <Text style={styles.bellBadgeTxt}>
@@ -930,9 +960,9 @@ export default function App() {
               </Text>
             </View>
           )}
-        </TouchableOpacity>
+        </PressableScale>
 
-        <TouchableOpacity
+        <PressableScale
           onPress={() => {
             if (isOfflineToken && online) {
               void handleLogout();
@@ -945,11 +975,10 @@ export default function App() {
             { backgroundColor: online ? COLORS.emeraldSoft : COLORS.amberSoft },
           ]}
         >
-          <View
-            style={[
-              styles.syncDot,
-              { backgroundColor: online ? COLORS.emerald : COLORS.amber },
-            ]}
+          <Ionicons
+            name={syncing ? 'sync' : online ? 'cloud-done-outline' : 'cloud-offline-outline'}
+            size={13}
+            color={online ? COLORS.emerald : COLORS.amber}
           />
           <Text
             style={[
@@ -958,12 +987,12 @@ export default function App() {
             ]}
           >
             {syncing
-              ? 'Syncing...'
+              ? 'Sync...'
               : isOfflineToken && online
-                ? 'Re-Sign In'
-                : `${online ? 'Online' : 'Offline'}${pendingCount > 0 ? ` • ${pendingCount}` : ''}`}
+                ? 'Re-Login'
+                : `${online ? 'Live' : 'Offline'}${pendingCount > 0 ? ` · ${pendingCount}` : ''}`}
           </Text>
-        </TouchableOpacity>
+        </PressableScale>
       </View>
 
       {/* Main Content Area */}
@@ -1235,9 +1264,11 @@ export default function App() {
                 onPress={() => navigateTo(tab.key)}
                 style={[styles.dockItem, active && styles.dockItemActive]}
               >
-                <Text style={[styles.dockIcon, active && styles.dockTextActive]}>
-                  {tab.badge}
-                </Text>
+                <Ionicons
+                  name={active ? tab.activeIcon : tab.icon}
+                  size={18}
+                  color={active ? COLORS.primary : COLORS.muted}
+                />
                 <Text
                   numberOfLines={1}
                   style={[styles.dockLabel, active && styles.dockTextActive]}
@@ -1265,40 +1296,43 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
-    paddingHorizontal: 14,
-    paddingBottom: 10,
+    paddingHorizontal: 13,
+    paddingBottom: 9,
     gap: 8,
   },
-  headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
   miniBrandImg: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
+    width: 32,
+    height: 32,
+    borderRadius: 9,
   },
   backPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
     backgroundColor: COLORS.primarySoft,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingLeft: 8,
+    paddingRight: 11,
+    paddingVertical: 5,
   },
-  backPillTxt: { color: COLORS.primary, fontSize: 12, fontWeight: '800' },
-  headerTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text, letterSpacing: -0.3 },
-  headerSub: { fontSize: 11, color: COLORS.muted },
+  backPillTxt: { ...FONT.bold, color: COLORS.primary, fontSize: 11 },
+  headerTitle: { ...FONT.bold, fontSize: 14.5, color: COLORS.text, letterSpacing: -0.25 },
+  headerSub: { ...FONT.medium, fontSize: 10, color: COLORS.muted },
   syncPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
   },
-  syncDot: { width: 7, height: 7, borderRadius: 4 },
-  syncPillText: { fontSize: 11, fontWeight: '800' },
+  syncPillText: { ...FONT.bold, fontSize: 10 },
   bellBtn: {
     position: 'relative',
-    width: 36,
-    height: 34,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: '#FFFFFF',
@@ -1309,34 +1343,33 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
     backgroundColor: COLORS.primarySoft,
   },
-  bellIcon: { fontSize: 16 },
   bellBadge: {
     position: 'absolute',
     top: -4,
     right: -4,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 9,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 8,
     backgroundColor: COLORS.rose,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bellBadgeTxt: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
+  bellBadgeTxt: { ...FONT.bold, color: '#FFFFFF', fontSize: 8.5 },
   body: { flex: 1 },
   toastWrap: {
     position: 'absolute',
     alignSelf: 'center',
-    bottom: 128,
+    bottom: 120,
     backgroundColor: COLORS.dark,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     ...SHADOWS.floating,
   },
-  toastTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  toastTxt: { ...FONT.semibold, color: '#FFFFFF', fontSize: 11 },
   dockWrapper: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.bg,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
     paddingHorizontal: 10,
@@ -1345,31 +1378,31 @@ const styles = StyleSheet.create({
   dock: {
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
-    padding: 2,
-    gap: 4,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 4,
+    gap: 3,
+    ...SHADOWS.card,
   },
   dockItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
-    borderRadius: RADIUS.md,
+    paddingVertical: 6,
+    borderRadius: 13,
   },
   dockItemActive: {
     backgroundColor: COLORS.primarySoft,
   },
-  dockIcon: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.muted,
-  },
   dockLabel: {
+    ...FONT.semibold,
     marginTop: 2,
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: 9.5,
     color: COLORS.muted,
   },
   dockTextActive: {
+    ...FONT.bold,
     color: COLORS.primary,
   },
   updateBackdrop: {

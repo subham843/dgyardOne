@@ -1,15 +1,17 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { PERMISSIONS, hasAnyPermission } from '@dgyard/shared';
 import { SectionTitle, StatusPill } from '../components/IosUi';
-import { COLORS, RADIUS, SHADOWS, commonStyles } from '../lib/theme';
+import { PressableScale, StaggerCard } from '../components/MotionMobile';
+import { COLORS, FONT, RADIUS, SHADOWS, commonStyles } from '../lib/theme';
 import type { MobileModuleKey, MobileSessionUser } from '../lib/types';
 
 interface AppTileItem {
   key: MobileModuleKey;
   title: string;
   subtitle: string;
-  badge: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
   bg: string;
   fg: string;
   visible: boolean;
@@ -32,8 +34,8 @@ export function AppsLauncherScreen({
     {
       key: 'sales',
       title: 'Sales Bills',
-      subtitle: 'Create & share GST bills',
-      badge: 'INV',
+      subtitle: 'Invoices & GST share',
+      icon: 'receipt-outline',
       bg: COLORS.primarySoft,
       fg: COLORS.primary,
       visible: hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]),
@@ -42,16 +44,16 @@ export function AppsLauncherScreen({
       key: 'quotations',
       title: 'Estimates',
       subtitle: 'Quotes & convert to bill',
-      badge: 'EST',
+      icon: 'document-text-outline',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
       visible: hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]),
     },
     {
       key: 'challans',
-      title: 'Challans',
-      subtitle: 'Delivery slips',
-      badge: 'DC',
+      title: 'Delivery Challans',
+      subtitle: 'Dispatch slips',
+      icon: 'car-outline',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
       visible: hasAnyPermission(perms, [PERMISSIONS.SALES_VIEW, PERMISSIONS.SALES_CREATE]),
@@ -60,16 +62,16 @@ export function AppsLauncherScreen({
       key: 'purchases',
       title: 'Purchases',
       subtitle: 'Supplier bills & scan',
-      badge: 'PUR',
+      icon: 'cart-outline',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
       visible: hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]),
     },
     {
       key: 'products',
-      title: 'Items',
-      subtitle: perms.includes(PERMISSIONS.PRODUCTS_MANAGE) ? 'Rates & barcode scan' : 'Rate & stock list',
-      badge: 'SKU',
+      title: 'Items & Rates',
+      subtitle: perms.includes(PERMISSIONS.PRODUCTS_MANAGE) ? 'Catalog & barcode' : 'Price & stock list',
+      icon: 'cube-outline',
       bg: COLORS.primarySoft,
       fg: COLORS.primary,
       visible: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
@@ -77,8 +79,8 @@ export function AppsLauncherScreen({
     {
       key: 'inventory',
       title: 'Stock',
-      subtitle: 'Batches & transfers',
-      badge: 'STK',
+      subtitle: 'Batches & godowns',
+      icon: 'layers-outline',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
       visible: perms.includes(PERMISSIONS.INVENTORY_VIEW),
@@ -86,8 +88,8 @@ export function AppsLauncherScreen({
     {
       key: 'orders',
       title: 'Orders',
-      subtitle: 'Book & approve orders',
-      badge: 'ORD',
+      subtitle: 'Book & approve',
+      icon: 'bag-handle-outline',
       bg: COLORS.amberSoft,
       fg: COLORS.amber,
       visible: hasAnyPermission(perms, [PERMISSIONS.ORDERS_BOOK, PERMISSIONS.ORDERS_VIEW_OWN, PERMISSIONS.ORDERS_VIEW_ALL]),
@@ -96,7 +98,7 @@ export function AppsLauncherScreen({
       key: 'dealers',
       title: 'Parties',
       subtitle: 'Customers & dues',
-      badge: 'PTY',
+      icon: 'people-outline',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
       visible: hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_VIEW_ASSIGNED]),
@@ -105,7 +107,7 @@ export function AppsLauncherScreen({
       key: 'suppliers',
       title: 'Suppliers',
       subtitle: 'Vendor accounts',
-      badge: 'SUP',
+      icon: 'business-outline',
       bg: COLORS.roseSoft,
       fg: COLORS.rose,
       visible: perms.includes(PERMISSIONS.SUPPLIERS_VIEW),
@@ -114,7 +116,7 @@ export function AppsLauncherScreen({
       key: 'khata',
       title: 'Party Ledger',
       subtitle: 'Khata & reminders',
-      badge: 'LED',
+      icon: 'book-outline',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
       visible: hasAnyPermission(perms, [
@@ -127,7 +129,7 @@ export function AppsLauncherScreen({
       key: 'collections',
       title: 'Payments In',
       subtitle: 'Cash, UPI & cheque',
-      badge: 'PAY',
+      icon: 'wallet-outline',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
       visible: hasAnyPermission(perms, [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.COLLECTIONS_CREATE]),
@@ -135,8 +137,8 @@ export function AppsLauncherScreen({
     {
       key: 'deliveries',
       title: 'Deliveries',
-      subtitle: 'Dispatch & tracking',
-      badge: 'DLV',
+      subtitle: 'Dispatch tracking',
+      icon: 'navigate-outline',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
       visible: perms.includes(PERMISSIONS.DELIVERY_VIEW),
@@ -149,7 +151,7 @@ export function AppsLauncherScreen({
       key: 'visits',
       title: 'Field Visits',
       subtitle: 'Shop check-in log',
-      badge: 'VST',
+      icon: 'location-outline',
       bg: COLORS.amberSoft,
       fg: COLORS.amber,
       visible: hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]),
@@ -158,7 +160,7 @@ export function AppsLauncherScreen({
       key: 'attendance',
       title: 'Attendance',
       subtitle: 'Selfie + GPS punch',
-      badge: 'ATN',
+      icon: 'camera-outline',
       bg: COLORS.primarySoft,
       fg: COLORS.primary,
       visible: user.roleCode !== 'OWNER',
@@ -169,7 +171,7 @@ export function AppsLauncherScreen({
         ? 'Payroll'
         : 'My Payslips',
       subtitle: 'Salary slips & OT',
-      badge: 'SAL',
+      icon: 'cash-outline',
       bg: COLORS.emeraldSoft,
       fg: COLORS.emerald,
       visible: hasAnyPermission(perms, [
@@ -183,7 +185,7 @@ export function AppsLauncherScreen({
       key: 'expenses',
       title: perms.includes(PERMISSIONS.EXPENSES_VIEW) ? 'Expenses' : 'My Claims',
       subtitle: 'Daily spend & claims',
-      badge: 'EXP',
+      icon: 'card-outline',
       bg: COLORS.roseSoft,
       fg: COLORS.rose,
       visible: hasAnyPermission(perms, [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.ATTENDANCE_SELF]),
@@ -192,7 +194,7 @@ export function AppsLauncherScreen({
       key: 'tracking',
       title: 'Staff Map',
       subtitle: 'Live duty status',
-      badge: 'GPS',
+      icon: 'map-outline',
       bg: COLORS.skySoft,
       fg: COLORS.sky,
       visible: perms.includes(PERMISSIONS.LOCATION_VIEW_TEAM),
@@ -205,7 +207,7 @@ export function AppsLauncherScreen({
       key: 'accounts',
       title: 'Accounts',
       subtitle: 'Cash book & profit',
-      badge: 'ACC',
+      icon: 'briefcase-outline',
       bg: COLORS.cardMuted,
       fg: COLORS.text,
       visible: perms.includes(PERMISSIONS.ACCOUNTING_VIEW),
@@ -214,7 +216,7 @@ export function AppsLauncherScreen({
       key: 'daybook',
       title: 'Day Book',
       subtitle: 'Daily entries & dues',
-      badge: 'DAY',
+      icon: 'today-outline',
       bg: COLORS.amberSoft,
       fg: COLORS.amber,
       visible: perms.includes(PERMISSIONS.ACCOUNTING_VIEW),
@@ -223,7 +225,7 @@ export function AppsLauncherScreen({
       key: 'reports',
       title: 'Reports',
       subtitle: 'Sales & GST summary',
-      badge: 'RPT',
+      icon: 'bar-chart-outline',
       bg: COLORS.primarySoft,
       fg: COLORS.primary,
       visible: hasAnyPermission(perms, [
@@ -237,7 +239,7 @@ export function AppsLauncherScreen({
       key: 'staff',
       title: 'Staff',
       subtitle: 'Team & permissions',
-      badge: 'STF',
+      icon: 'id-card-outline',
       bg: COLORS.violetSoft,
       fg: COLORS.violet,
       visible: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE]),
@@ -246,7 +248,7 @@ export function AppsLauncherScreen({
       key: 'settings',
       title: 'Settings',
       subtitle: pendingCount > 0 ? `${pendingCount} offline pending` : 'Profile, sync & app',
-      badge: 'SET',
+      icon: 'settings-outline',
       bg: COLORS.cardMuted,
       fg: COLORS.text,
       visible: true,
@@ -254,36 +256,45 @@ export function AppsLauncherScreen({
   ];
   const financeSystemModules = financeRaw.filter((m) => m.visible);
 
-  const renderSection = (title: string, items: AppTileItem[]) => {
+  // Apple iOS Settings-style grouped list sections
+  const renderGroupedSection = (title: string, items: AppTileItem[], sectionIdx: number) => {
     if (items.length === 0) return null;
     return (
-      <View style={{ gap: 8 }}>
+      <StaggerCard index={sectionIdx} style={{ gap: 6 }}>
         <SectionTitle title={title} />
-        <View style={styles.grid}>
-          {items.map((item) => (
-            <TouchableOpacity
+        <View style={styles.groupCard}>
+          {items.map((item, idx) => (
+            <PressableScale
               key={item.key}
-              activeOpacity={0.8}
               onPress={() => onOpenModule(item.key)}
-              style={styles.tile}
+              style={[
+                styles.groupRow,
+                idx < items.length - 1 && styles.groupRowBorder,
+              ]}
             >
-              <View style={[styles.badge, { backgroundColor: item.bg }]}>
-                <Text style={[styles.badgeText, { color: item.fg }]}>{item.badge}</Text>
+              <View style={[styles.squircle, { backgroundColor: item.bg }]}>
+                <Ionicons name={item.icon} size={15} color={item.fg} />
               </View>
-              <Text style={styles.tileTitle}>{item.title}</Text>
-              <Text numberOfLines={1} style={styles.tileSub}>
-                {item.subtitle}
-              </Text>
-            </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowTitle}>{item.title}</Text>
+                <Text numberOfLines={1} style={styles.rowSub}>
+                  {item.subtitle}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={14} color={COLORS.mutedLight} />
+            </PressableScale>
           ))}
         </View>
-      </View>
+      </StaggerCard>
     );
   };
 
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
-      <View style={styles.profileBanner}>
+      <StaggerCard index={0} style={styles.profileBanner}>
+        <View style={styles.avatar}>
+          <Ionicons name="person" size={18} color={COLORS.primary} />
+        </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.bizLabel}>{user.business.name}</Text>
           <Text style={styles.nameLabel}>{user.fullName}</Text>
@@ -291,16 +302,17 @@ export function AppsLauncherScreen({
             {user.roleName} • {user.mobile}
           </Text>
         </View>
-        <StatusPill label="MENU" tone="indigo" />
-      </View>
+        <StatusPill label="MENU" icon="apps-outline" tone="indigo" />
+      </StaggerCard>
 
-      {renderSection('Billing & Parties', commerceModules)}
-      {renderSection('Field & Team', operationsModules)}
-      {renderSection('Accounts & Setup', financeSystemModules)}
+      {renderGroupedSection('Billing & Parties', commerceModules, 1)}
+      {renderGroupedSection('Field & Team', operationsModules, 2)}
+      {renderGroupedSection('Accounts & Setup', financeSystemModules, 3)}
 
-      <TouchableOpacity onPress={() => void onLogout()} style={styles.logoutBtn}>
+      <PressableScale onPress={() => void onLogout()} style={styles.logoutBtn}>
+        <Ionicons name="log-out-outline" size={15} color={COLORS.rose} />
         <Text style={styles.logoutText}>Sign Out</Text>
-      </TouchableOpacity>
+      </PressableScale>
       <View style={styles.footerBrand}>
         <Text style={styles.footerBrandTitle}>D.G.Yard One</Text>
       </View>
@@ -312,50 +324,66 @@ const styles = StyleSheet.create({
   profileBanner: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 11,
     backgroundColor: COLORS.card,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 14,
+    padding: 13,
     ...SHADOWS.card,
   },
-  bizLabel: { fontSize: 11, fontWeight: '700', color: COLORS.primary, textTransform: 'uppercase' },
-  nameLabel: { fontSize: 16, fontWeight: '800', color: COLORS.text, marginTop: 1 },
-  subLabel: { fontSize: 12, color: COLORS.muted, marginTop: 1 },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 9,
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  tile: {
-    width: '48.4%',
+  bizLabel: { ...FONT.bold, fontSize: 10, color: COLORS.primary, textTransform: 'uppercase' },
+  nameLabel: { ...FONT.bold, fontSize: 14, color: COLORS.text, marginTop: 1 },
+  subLabel: { ...FONT.medium, fontSize: 11, color: COLORS.muted, marginTop: 1 },
+  groupCard: {
     backgroundColor: COLORS.card,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 12,
-    gap: 4,
+    overflow: 'hidden',
+    ...SHADOWS.card,
   },
-  badge: {
-    alignSelf: 'flex-start',
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+  groupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
   },
-  badgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
-  tileTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text, marginTop: 2 },
-  tileSub: { fontSize: 11, color: COLORS.muted },
+  groupRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.cardMuted,
+  },
+  squircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: { ...FONT.semibold, fontSize: 12.5, color: COLORS.text },
+  rowSub: { ...FONT.regular, fontSize: 10.5, color: COLORS.muted, marginTop: 1 },
   logoutBtn: {
     marginTop: 6,
+    flexDirection: 'row',
+    gap: 6,
     backgroundColor: COLORS.roseSoft,
     borderWidth: 1,
     borderColor: '#FECACA',
     borderRadius: RADIUS.md,
-    paddingVertical: 13,
+    paddingVertical: 12,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  logoutText: { color: COLORS.rose, fontSize: 14, fontWeight: '700' },
+  logoutText: { ...FONT.bold, color: COLORS.rose, fontSize: 12.5 },
   footerBrand: { alignItems: 'center', paddingVertical: 6 },
-  footerBrandTitle: { fontSize: 12, fontWeight: '700', color: COLORS.muted },
+  footerBrandTitle: { ...FONT.semibold, fontSize: 10.5, color: COLORS.muted },
 });

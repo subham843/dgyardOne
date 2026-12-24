@@ -9,8 +9,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { IosSearchBar } from './IosUi';
-import { COLORS, RADIUS } from '../lib/theme';
+import { PressableScale } from './MotionMobile';
+import { COLORS, FONT, RADIUS } from '../lib/theme';
 
 export interface PickerItem {
   id: string;
@@ -65,7 +67,7 @@ export function SearchPickerModal({
   }
 
   return (
-    <Modal visible={visible} animationType="none" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="fade" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.container}>
         <View style={styles.header}>
           <Text numberOfLines={1} style={[styles.title, { flex: 1 }]}>
@@ -73,9 +75,10 @@ export function SearchPickerModal({
           </Text>
           <View style={styles.headerActions}>
             {onAddNew ? (
-              <TouchableOpacity onPress={triggerAddNew} style={styles.addBtn}>
-                <Text style={styles.addBtnText}>{addNewLabel || '+ New'}</Text>
-              </TouchableOpacity>
+              <PressableScale onPress={triggerAddNew} style={styles.addBtn}>
+                <Ionicons name="add-circle-outline" size={13} color="#FFFFFF" />
+                <Text style={styles.addBtnText}>{addNewLabel || 'New'}</Text>
+              </PressableScale>
             ) : null}
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Text style={styles.closeText}>Done</Text>
@@ -89,12 +92,11 @@ export function SearchPickerModal({
           data={filtered}
           keyExtractor={(it) => it.id}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: 14, gap: 8 }}
+          contentContainerStyle={{ padding: 12, gap: 7 }}
           renderItem={({ item }) => {
             const count = selectedCounts?.[item.id] ?? 0;
             return (
-              <TouchableOpacity
-                activeOpacity={0.78}
+              <PressableScale
                 onPress={() => {
                   if (!keepOpen) {
                     setQuery('');
@@ -108,35 +110,33 @@ export function SearchPickerModal({
                   {item.subtitle ? <Text style={styles.rowSub}>{item.subtitle}</Text> : null}
                 </View>
                 {count > 0 ? (
-                  <View
-                    style={{
-                      backgroundColor: COLORS.emeraldSoft,
-                      paddingHorizontal: 9,
-                      paddingVertical: 4,
-                      borderRadius: RADIUS.pill,
-                    }}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.emerald }}>
-                      ✓ {count} Added
-                    </Text>
+                  <View style={styles.addedPill}>
+                    <Ionicons name="checkmark-circle" size={13} color={COLORS.emerald} />
+                    <Text style={styles.addedTxt}>{count}</Text>
                   </View>
                 ) : (
-                  <Text style={styles.chevron}>{keepOpen ? '+ Add' : '›'}</Text>
+                  <Ionicons
+                    name={keepOpen ? 'add-circle-outline' : 'chevron-forward'}
+                    size={keepOpen ? 18 : 15}
+                    color={keepOpen ? COLORS.primary : COLORS.mutedLight}
+                  />
                 )}
-              </TouchableOpacity>
+              </PressableScale>
             );
           }}
           ListEmptyComponent={
             <View style={styles.emptyBox}>
+              <Ionicons name="search-outline" size={24} color={COLORS.mutedLight} />
               <Text style={styles.empty}>No matching items found.</Text>
               {onAddNew ? (
-                <TouchableOpacity onPress={triggerAddNew} style={styles.emptyAddBtn}>
+                <PressableScale onPress={triggerAddNew} style={styles.emptyAddBtn}>
+                  <Ionicons name="add-circle-outline" size={14} color="#FFFFFF" />
                   <Text style={styles.emptyAddTxt}>
                     {trimmedQuery
                       ? `${addNewLabel || '+ Add'} "${trimmedQuery}"`
                       : addNewLabel || '+ Add New'}
                   </Text>
-                </TouchableOpacity>
+                </PressableScale>
               ) : null}
             </View>
           }
@@ -157,8 +157,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     backgroundColor: COLORS.card,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
@@ -167,27 +167,30 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
-  title: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  title: { ...FONT.bold, fontSize: 15, color: COLORS.text },
   addBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  addBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  addBtnText: { ...FONT.bold, fontSize: 11, color: '#FFFFFF' },
   closeBtn: {
     backgroundColor: COLORS.primarySoft,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
-  closeText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  closeText: { ...FONT.bold, fontSize: 11, color: COLORS.primary },
   searchWrap: {
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 6,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 4,
   },
   row: {
     flexDirection: 'row',
@@ -196,20 +199,32 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     gap: 10,
   },
-  rowTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
-  rowSub: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
-  chevron: { fontSize: 18, color: COLORS.mutedLight, fontWeight: '600' },
-  emptyBox: { padding: 28, alignItems: 'center', gap: 12 },
-  empty: { fontSize: 13, color: COLORS.muted, textAlign: 'center' },
+  rowTitle: { ...FONT.semibold, fontSize: 13, color: COLORS.text },
+  rowSub: { ...FONT.regular, fontSize: 10.5, color: COLORS.muted, marginTop: 1 },
+  addedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.emeraldSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  addedTxt: { ...FONT.bold, fontSize: 10.5, color: COLORS.emerald },
+  emptyBox: { padding: 26, alignItems: 'center', gap: 10 },
+  empty: { ...FONT.medium, fontSize: 12, color: COLORS.muted, textAlign: 'center' },
   emptyAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.md,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
-  emptyAddTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  emptyAddTxt: { ...FONT.bold, color: '#FFFFFF', fontSize: 12 },
 });

@@ -13,6 +13,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { PressableScale } from '../components/MotionMobile';
 import {
   OFFLINE_MOBILE_TOKEN,
   isMobileNetworkError,
@@ -26,7 +28,7 @@ import {
   verifyOfflineAuthVerifier,
 } from '../lib/offline-db';
 import { pullMastersToCache } from '../lib/sync-engine';
-import { COLORS, RADIUS } from '../lib/theme';
+import { COLORS, FONT, RADIUS, SHADOWS } from '../lib/theme';
 import type { MobileSessionUser } from '../lib/types';
 
 export function LoginScreen({
@@ -185,7 +187,10 @@ export function LoginScreen({
             />
           </View>
           <Text style={styles.brandTitle}>D.G.Yard One</Text>
-          <Text style={styles.brandSub}>Billing, Inventory &amp; Team App</Text>
+          <View style={styles.badgePill}>
+            <Ionicons name="shield-checkmark-outline" size={11} color={COLORS.primary} />
+            <Text style={styles.brandSub}>Business Billing &amp; ERP</Text>
+          </View>
         </View>
 
         <View style={styles.card}>
@@ -199,6 +204,11 @@ export function LoginScreen({
               }}
               style={[styles.modeTab, mode === 'login' && styles.modeTabActive]}
             >
+              <Ionicons
+                name="log-in-outline"
+                size={13}
+                color={mode === 'login' ? COLORS.primary : COLORS.muted}
+              />
               <Text style={[styles.modeTabTxt, mode === 'login' && styles.modeTabTxtActive]}>
                 Sign In
               </Text>
@@ -212,14 +222,20 @@ export function LoginScreen({
               }}
               style={[styles.modeTab, mode === 'register' && styles.modeTabActive]}
             >
+              <Ionicons
+                name="person-add-outline"
+                size={13}
+                color={mode === 'register' ? COLORS.primary : COLORS.muted}
+              />
               <Text style={[styles.modeTabTxt, mode === 'register' && styles.modeTabTxtActive]}>
-                New User? Register
+                New User
               </Text>
             </TouchableOpacity>
           </View>
 
           {error ? (
             <View style={styles.errorBox}>
+              <Ionicons name="alert-circle-outline" size={14} color={COLORS.rose} />
               <Text style={styles.errorTxt}>{error}</Text>
             </View>
           ) : null}
@@ -227,6 +243,7 @@ export function LoginScreen({
           {mode === 'login' ? (
             <>
               <View style={styles.inputBox}>
+                <Ionicons name="person-outline" size={15} color={COLORS.mutedLight} />
                 <TextInput
                   value={identifier}
                   onChangeText={setIdentifier}
@@ -237,13 +254,14 @@ export function LoginScreen({
                   returnKeyType="next"
                   submitBehavior="submit"
                   onSubmitEditing={() => passwordInputRef.current?.focus()}
-                  placeholder="Mobile Number or Email"
+                  placeholder="Mobile or Email"
                   placeholderTextColor={COLORS.mutedLight}
                   style={styles.textInput}
                 />
               </View>
 
               <View style={[styles.inputBox, styles.passwordRow]}>
+                <Ionicons name="lock-closed-outline" size={15} color={COLORS.mutedLight} />
                 <TextInput
                   ref={passwordInputRef}
                   value={password}
@@ -264,12 +282,15 @@ export function LoginScreen({
                   style={styles.eyeBtn}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Text style={styles.eyeTxt}>{showPassword ? 'Hide' : 'Show'}</Text>
+                  <Ionicons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={16}
+                    color={COLORS.primary}
+                  />
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity
-                activeOpacity={0.85}
+              <PressableScale
                 disabled={loading}
                 onPress={() => void handleLogin()}
                 style={[styles.ctaBtn, { opacity: loading ? 0.72 : 1 }]}
@@ -277,17 +298,19 @@ export function LoginScreen({
                 {loading ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.ctaTxt}>Sign In</Text>
+                  <>
+                    <Text style={styles.ctaTxt}>Sign In</Text>
+                    <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+                  </>
                 )}
-              </TouchableOpacity>
+              </PressableScale>
             </>
           ) : (
             <>
-              <Text style={styles.trialNote}>
-                Start 7-day free business workspace.
-              </Text>
+              <Text style={styles.trialNote}>7-day free business workspace setup.</Text>
 
               <View style={styles.inputBox}>
+                <Ionicons name="storefront-outline" size={15} color={COLORS.mutedLight} />
                 <TextInput
                   value={companyName}
                   onChangeText={setCompanyName}
@@ -302,6 +325,7 @@ export function LoginScreen({
               </View>
 
               <View style={styles.inputBox}>
+                <Ionicons name="person-outline" size={15} color={COLORS.mutedLight} />
                 <TextInput
                   ref={fullNameInputRef}
                   value={fullName}
@@ -317,6 +341,7 @@ export function LoginScreen({
               </View>
 
               <View style={styles.inputBox}>
+                <Ionicons name="call-outline" size={15} color={COLORS.mutedLight} />
                 <TextInput
                   ref={regMobileInputRef}
                   value={regMobile}
@@ -333,6 +358,7 @@ export function LoginScreen({
               </View>
 
               <View style={styles.inputBox}>
+                <Ionicons name="mail-outline" size={15} color={COLORS.mutedLight} />
                 <TextInput
                   ref={regEmailInputRef}
                   value={regEmail}
@@ -351,6 +377,7 @@ export function LoginScreen({
               </View>
 
               <View style={[styles.inputBox, styles.passwordRow]}>
+                <Ionicons name="lock-closed-outline" size={15} color={COLORS.mutedLight} />
                 <TextInput
                   ref={regPassInputRef}
                   value={regPassword}
@@ -371,12 +398,15 @@ export function LoginScreen({
                   style={styles.eyeBtn}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Text style={styles.eyeTxt}>{showPassword ? 'Hide' : 'Show'}</Text>
+                  <Ionicons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={16}
+                    color={COLORS.primary}
+                  />
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity
-                activeOpacity={0.85}
+              <PressableScale
                 disabled={loading}
                 onPress={() => void handleRegister()}
                 style={[styles.ctaBtn, { opacity: loading ? 0.72 : 1 }]}
@@ -384,15 +414,19 @@ export function LoginScreen({
                 {loading ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.ctaTxt}>Create Workspace</Text>
+                  <>
+                    <Text style={styles.ctaTxt}>Create Workspace</Text>
+                    <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+                  </>
                 )}
-              </TouchableOpacity>
+              </PressableScale>
             </>
           )}
         </View>
 
         <View style={styles.footer}>
-          <Text style={styles.footerTxt}>Secure Cloud Workspace</Text>
+          <Ionicons name="lock-closed-outline" size={11} color={COLORS.emerald} />
+          <Text style={styles.footerTxt}>Encrypted Workspace</Text>
           <Text style={styles.footerTxt}>•</Text>
           <TouchableOpacity onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)}>
             <Text style={styles.privacyLink}>Privacy Policy</Text>
@@ -411,48 +445,59 @@ const styles = StyleSheet.create({
   scroll: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight ?? 32, 28) + 12 : 20,
     paddingBottom: Platform.OS === 'android' ? 40 : 24,
   },
   heroWrap: {
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 18,
   },
   logoFrame: {
-    width: 68,
-    height: 68,
-    borderRadius: 18,
+    width: 60,
+    height: 60,
+    borderRadius: 16,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: 3,
-    marginBottom: 10,
+    marginBottom: 9,
+    ...SHADOWS.card,
   },
   logoImg: {
     width: '100%',
     height: '100%',
-    borderRadius: 14,
+    borderRadius: 13,
   },
   brandTitle: {
-    fontSize: 23,
-    fontWeight: '800',
+    ...FONT.extrabold,
+    fontSize: 20,
     color: COLORS.text,
     letterSpacing: -0.4,
   },
+  badgePill: {
+    marginTop: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
+  },
   brandSub: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.muted,
-    marginTop: 2,
+    ...FONT.bold,
+    fontSize: 10,
+    color: COLORS.primary,
   },
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: RADIUS.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 18,
-    gap: 12,
+    padding: 16,
+    gap: 10,
+    ...SHADOWS.floating,
   },
   modeSwitch: {
     flexDirection: 'row',
@@ -465,101 +510,106 @@ const styles = StyleSheet.create({
   },
   modeTab: {
     flex: 1,
-    paddingVertical: 9,
+    flexDirection: 'row',
+    gap: 5,
+    paddingVertical: 8,
     borderRadius: 9,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modeTabActive: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: COLORS.border,
+    ...SHADOWS.card,
   },
   modeTabTxt: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...FONT.semibold,
+    fontSize: 11.5,
     color: COLORS.muted,
   },
   modeTabTxtActive: {
+    ...FONT.bold,
     color: COLORS.primary,
-    fontWeight: '800',
   },
   trialNote: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...FONT.medium,
+    fontSize: 11,
     color: COLORS.muted,
     textAlign: 'center',
   },
   errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
     backgroundColor: COLORS.roseSoft,
     borderWidth: 1,
     borderColor: '#FECACA',
     borderRadius: RADIUS.md,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   errorTxt: {
+    ...FONT.semibold,
     color: COLORS.rose,
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
+    fontSize: 11.5,
   },
   inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: COLORS.inputBg,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
   },
   passwordRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     paddingRight: 8,
   },
   textInput: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 14,
-    fontWeight: '500',
+    ...FONT.medium,
+    flex: 1,
+    paddingVertical: 11,
+    fontSize: 13,
     color: COLORS.text,
   },
   eyeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    padding: 6,
     borderRadius: 8,
     backgroundColor: COLORS.primarySoft,
   },
-  eyeTxt: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
   ctaBtn: {
     marginTop: 4,
-    height: 48,
+    height: 45,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.primary,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ctaTxt: {
+    ...FONT.bold,
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 13.5,
   },
   footer: {
-    marginTop: 18,
+    marginTop: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 6,
   },
   footerTxt: {
-    fontSize: 11,
-    fontWeight: '600',
+    ...FONT.medium,
+    fontSize: 10.5,
     color: COLORS.muted,
   },
   privacyLink: {
-    fontSize: 11,
-    fontWeight: '700',
+    ...FONT.bold,
+    fontSize: 10.5,
     color: COLORS.primary,
     textDecorationLine: 'underline',
   },

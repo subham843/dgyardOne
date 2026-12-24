@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   calculateLineTotals,
   DELIVERY_MODES,
@@ -31,7 +32,11 @@ import {
 } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
 import { QuickPartyModal, QuickProductModal } from '../components/QuickMasterModals';
-import { LottieSuccessBanner } from '../components/MotionMobile';
+import {
+  AnimatedIconToggle,
+  LottieSuccessBanner,
+  PressableScale,
+} from '../components/MotionMobile';
 import { mobileApiFetch } from '../lib/api';
 import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
 import {
@@ -42,7 +47,7 @@ import {
   getCachedInvoices,
   getCachedProducts,
 } from '../lib/offline-db';
-import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
+import { COLORS, FONT, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
 import type {
   CachedDealer,
   CachedProduct,
@@ -625,10 +630,14 @@ export function SalesScreen({
     });
   }
 
-  const salesTabs: Array<{ key: SalesTab; label: string }> = [
-    ...(canCreate ? [{ key: 'create' as const, label: '+ New Bill' }] : []),
-    { key: 'register' as const, label: `Bills (${invoices.length})` },
-    ...(canReturn ? [{ key: 'returns' as const, label: `Returns (${returnsList.length})` }] : []),
+  const salesTabs: Array<{
+    key: SalesTab;
+    label: string;
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+  }> = [
+    ...(canCreate ? [{ key: 'create' as const, label: 'New Bill', icon: 'add-circle-outline' as const }] : []),
+    { key: 'register' as const, label: `Bills (${invoices.length})`, icon: 'receipt-outline' as const },
+    ...(canReturn ? [{ key: 'returns' as const, label: `Returns (${returnsList.length})`, icon: 'return-down-back-outline' as const }] : []),
   ];
 
   return (
@@ -656,60 +665,68 @@ export function SalesScreen({
         <View style={commonStyles.card}>
           <View style={styles.rowBetween}>
             <Text style={commonStyles.cardTitle}>New Bill</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <TouchableOpacity
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <AnimatedIconToggle
+                active={isGst}
+                label={isGst ? 'GST On' : 'No GST'}
+                activeIcon="shield-checkmark"
+                inactiveIcon="shield-outline"
                 onPress={() => setIsGst((v) => !v)}
-                style={[styles.gstPill, isGst && styles.gstPillActive]}
-              >
-                <Text style={[styles.gstPillTxt, isGst && styles.gstPillTxtActive]}>
-                  {isGst ? 'GST ✓' : 'No GST'}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              />
+              <PressableScale
                 onPress={() => void handleBarcodeQuickAdd()}
                 disabled={scanningBarcode}
                 style={styles.scanChip}
               >
+                <Ionicons name="barcode-outline" size={13} color={COLORS.violet} />
                 <Text style={styles.scanChipTxt}>
                   {scanningBarcode ? 'Scan...' : 'Scan'}
                 </Text>
-              </TouchableOpacity>
+              </PressableScale>
             </View>
           </View>
 
           <View style={[styles.rowBetween, { marginBottom: 4 }]}>
             <Text style={[commonStyles.label, { marginBottom: 0 }]}>Customer / Party</Text>
             {canAddParty && (
-              <TouchableOpacity onPress={() => setQuickPartyFor({ target: 'sale', initial: '' })}>
-                <Text style={styles.moreToggleTxt}>+ New Party</Text>
+              <TouchableOpacity
+                onPress={() => setQuickPartyFor({ target: 'sale', initial: '' })}
+                style={styles.inlineAddLink}
+              >
+                <Ionicons name="person-add-outline" size={12} color={COLORS.primary} />
+                <Text style={styles.moreToggleTxt}>New Party</Text>
               </TouchableOpacity>
             )}
           </View>
           <TouchableOpacity
             onPress={() => setDealerPickerMode('sale')}
-            style={[commonStyles.input, { marginBottom: 12 }]}
+            style={[commonStyles.input, styles.pickerRow, { marginBottom: 11 }]}
           >
-            <Text style={{ color: selectedDealer ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
+            <Ionicons name="storefront-outline" size={14} color={selectedDealer ? COLORS.primary : COLORS.mutedLight} />
+            <Text numberOfLines={1} style={[{ flex: 1, fontSize: 12.5 }, FONT.semibold, { color: selectedDealer ? COLORS.text : COLORS.muted }]}>
               {selectedDealer
                 ? `${selectedDealer.shopName} (Due: ${formatInr(selectedDealer.outstanding)})`
-                : 'Tap to select party...'}
+                : 'Select party...'}
             </Text>
+            <Ionicons name="chevron-down" size={13} color={COLORS.mutedLight} />
           </TouchableOpacity>
 
           <View style={[styles.rowBetween, { marginBottom: 6 }]}>
             <Text style={[commonStyles.label, { marginBottom: 0 }]}>Items</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {canAddItem && (
-                <TouchableOpacity
+                <PressableScale
                   onPress={() => setQuickItemFor({ lineIdx: null, initial: quickProdQuery.trim() })}
                   style={[styles.multiAddBtn, { backgroundColor: COLORS.violetSoft }]}
                 >
-                  <Text style={[styles.multiAddTxt, { color: COLORS.violet }]}>+ New Item</Text>
-                </TouchableOpacity>
+                  <Ionicons name="add-circle-outline" size={12} color={COLORS.violet} />
+                  <Text style={[styles.multiAddTxt, { color: COLORS.violet }]}>New Item</Text>
+                </PressableScale>
               )}
-              <TouchableOpacity onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
-                <Text style={styles.multiAddTxt}>+ Pick Items</Text>
-              </TouchableOpacity>
+              <PressableScale onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
+                <Ionicons name="layers-outline" size={12} color={COLORS.primary} />
+                <Text style={styles.multiAddTxt}>Pick Items</Text>
+              </PressableScale>
             </View>
           </View>
 
@@ -775,12 +792,12 @@ export function SalesScreen({
                   {lineCalc ? (
                     <Text style={styles.lineAmt}>{formatInr(lineCalc.netAmount)}</Text>
                   ) : null}
-                  <TouchableOpacity
-                    onPress={() => setCart((p) => p.filter((_, i) => i !== idx))}
-                    style={styles.removeBtn}
-                  >
-                    <Text style={styles.removeTxt}>✕</Text>
-                  </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setCart((p) => p.filter((_, i) => i !== idx))}
+                      style={styles.removeBtn}
+                    >
+                      <Ionicons name="trash-outline" size={14} color={COLORS.rose} />
+                    </TouchableOpacity>
                 </View>
                 <View style={styles.qtyRow}>
                   <View style={{ flex: 1.35 }}>
@@ -798,7 +815,7 @@ export function SalesScreen({
                         }
                         style={styles.stepBtn}
                       >
-                        <Text style={styles.stepTxt}>-</Text>
+                        <Ionicons name="remove" size={14} color={COLORS.text} />
                       </TouchableOpacity>
                       <TextInput
                         value={row.quantity}
@@ -806,7 +823,7 @@ export function SalesScreen({
                           setCart((p) => p.map((r, i) => (i === idx ? { ...r, quantity: v } : r)))
                         }
                         keyboardType="numeric"
-                        style={[commonStyles.input, { flex: 1, textAlign: 'center', paddingVertical: 8 }]}
+                        style={[commonStyles.input, { flex: 1, textAlign: 'center', paddingVertical: 7, fontSize: 12.5 }]}
                       />
                       <TouchableOpacity
                         onPress={() =>
@@ -818,7 +835,7 @@ export function SalesScreen({
                         }
                         style={styles.stepBtn}
                       >
-                        <Text style={styles.stepTxt}>+</Text>
+                        <Ionicons name="add" size={14} color={COLORS.text} />
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -875,9 +892,15 @@ export function SalesScreen({
             onPress={() => setShowMoreOptions((v) => !v)}
             style={styles.moreToggle}
           >
+            <Ionicons name="options-outline" size={13} color={COLORS.primary} />
             <Text style={styles.moreToggleTxt}>
-              {showMoreOptions ? 'Hide Extra Options ▴' : 'Date, Godown, Coupon & Options ▾'}
+              {showMoreOptions ? 'Hide Extra Options' : 'Date, Godown & Coupon'}
             </Text>
+            <Ionicons
+              name={showMoreOptions ? 'chevron-up' : 'chevron-down'}
+              size={13}
+              color={COLORS.primary}
+            />
           </TouchableOpacity>
 
           {showMoreOptions && (
@@ -1040,7 +1063,7 @@ export function SalesScreen({
             )}
           </View>
 
-          <TouchableOpacity
+          <PressableScale
             onPress={() => void handleCreateInvoice()}
             disabled={busy}
             style={[commonStyles.primaryBtn, { marginTop: 12 }]}
@@ -1048,13 +1071,16 @@ export function SalesScreen({
             {busy ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={commonStyles.primaryBtnText}>
-                {online
-                  ? `Save Bill • ${formatInr(Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)))}`
-                  : `Save Offline • ${formatInr(Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)))}`}
-              </Text>
+              <>
+                <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
+                <Text style={commonStyles.primaryBtnText}>
+                  {online
+                    ? `Save Bill · ${formatInr(Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)))}`
+                    : `Save Offline · ${formatInr(Math.max(0, totals.grandTotal - (appliedCoupon?.discountAmount ?? 0)))}`}
+                </Text>
+              </>
             )}
-          </TouchableOpacity>
+          </PressableScale>
         </View>
       )}
 
@@ -1094,13 +1120,14 @@ export function SalesScreen({
                   </View>
                 </View>
                 <View style={styles.invFooter}>
-                  <Text style={styles.balTxt}>Balance: {formatInr(inv.balanceAmount)}</Text>
-                  <TouchableOpacity
+                  <Text style={styles.balTxt}>Due: {formatInr(inv.balanceAmount)}</Text>
+                  <PressableScale
                     onPress={() => setPreviewInvoice(inv)}
                     style={styles.previewBtn}
                   >
-                    <Text style={styles.previewBtnTxt}>Print Setup &amp; Share ›</Text>
-                  </TouchableOpacity>
+                    <Ionicons name="print-outline" size={13} color={COLORS.primary} />
+                    <Text style={styles.previewBtnTxt}>Print &amp; Share</Text>
+                  </PressableScale>
                 </View>
               </View>
             ))
@@ -1538,12 +1565,19 @@ const styles = StyleSheet.create({
   rowGap: { flexDirection: 'row', gap: 10, alignItems: 'flex-end' },
   gstSwitchWrap: { alignItems: 'center', paddingBottom: 4 },
   scanChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: COLORS.violetSoft,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: '#F3CFC1',
   },
-  scanChipTxt: { color: COLORS.violet, fontSize: 11, fontWeight: '800' },
+  scanChipTxt: { ...FONT.bold, color: COLORS.violet, fontSize: 10.5 },
+  inlineAddLink: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  pickerRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   gdnChip: {
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
@@ -1600,11 +1634,14 @@ const styles = StyleSheet.create({
   gstPillTxtActive: { color: COLORS.primary },
   lineAmt: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
   moreToggle: {
-    marginTop: 10,
+    marginTop: 8,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
     paddingVertical: 6,
   },
-  moreToggleTxt: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  moreToggleTxt: { ...FONT.bold, fontSize: 11, color: COLORS.primary },
   extraBox: {
     marginTop: 4,
     padding: 12,
@@ -1634,19 +1671,25 @@ const styles = StyleSheet.create({
   },
   balTxt: { fontSize: 12, fontWeight: '700', color: COLORS.amber },
   previewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: COLORS.primarySoft,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5.5,
   },
-  previewBtnTxt: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
+  previewBtnTxt: { ...FONT.bold, color: COLORS.primary, fontSize: 11 },
   multiAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: COLORS.primarySoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
     borderRadius: RADIUS.pill,
   },
-  multiAddTxt: { fontSize: 11, fontWeight: '800', color: COLORS.primary },
+  multiAddTxt: { ...FONT.bold, fontSize: 10.5, color: COLORS.primary },
   quickDrop: {
     borderWidth: 1,
     borderColor: COLORS.border,

@@ -9,9 +9,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { PERMISSIONS, hasAnyPermission, type StaffAttendancePhase } from '@dgyard/shared';
-import { KpiMetricCard, SegmentedControl, StatusPill } from '../components/IosUi';
-import { SkeletonPulseCard } from '../components/MotionMobile';
+import { KpiMetricCard, SectionTitle, SegmentedControl, StatusPill } from '../components/IosUi';
+import { PressableScale, SkeletonPulseCard, StaggerCard } from '../components/MotionMobile';
 import { mobileApiFetch } from '../lib/api';
 import {
   getCachedBusinessProfile,
@@ -19,7 +20,7 @@ import {
   getCachedOrders,
   getCachedProducts,
 } from '../lib/offline-db';
-import { COLORS, RADIUS, commonStyles, formatInr } from '../lib/theme';
+import { COLORS, FONT, RADIUS, SHADOWS, commonStyles, formatInr } from '../lib/theme';
 import type { MobileModuleKey, MobileSessionUser, SyncSettings } from '../lib/types';
 
 type RangePreset = 'today' | 'this_month';
@@ -148,17 +149,23 @@ export function HomeScreen({
 
   const k = summary?.kpis;
 
-  // Keep Home super clean: show up to 4 essential shortcuts only
-  type ShortTile = { key: MobileModuleKey; label: string; bg: string; fg: string; show: boolean };
+  type ShortTile = {
+    key: MobileModuleKey;
+    label: string;
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+    bg: string;
+    fg: string;
+    show: boolean;
+  };
   const quickRaw: ShortTile[] = [
-    { key: 'quotations', label: 'Estimate', bg: COLORS.violetSoft, fg: COLORS.violet, show: canCreateSales },
-    { key: 'dealers', label: 'Parties', bg: COLORS.amberSoft, fg: COLORS.amber, show: canDealers },
-    { key: 'products', label: 'Items', bg: COLORS.primarySoft, fg: COLORS.primary, show: canProducts },
-    { key: 'purchases', label: 'Purchase', bg: COLORS.skySoft, fg: COLORS.sky, show: hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]) },
-    { key: 'orders', label: 'Orders', bg: COLORS.cardMuted, fg: COLORS.text, show: canOrders },
-    { key: 'attendance', label: 'Check-In', bg: COLORS.primarySoft, fg: COLORS.primary, show: user.roleCode !== 'OWNER' },
-    { key: 'visits', label: 'Visits', bg: COLORS.amberSoft, fg: COLORS.amber, show: hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]) },
-    { key: 'expenses', label: 'Expenses', bg: COLORS.roseSoft, fg: COLORS.rose, show: hasAnyPermission(perms, [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.ATTENDANCE_SELF]) },
+    { key: 'quotations', label: 'Estimate', icon: 'document-text-outline', bg: COLORS.violetSoft, fg: COLORS.violet, show: canCreateSales },
+    { key: 'dealers', label: 'Parties', icon: 'people-outline', bg: COLORS.amberSoft, fg: COLORS.amber, show: canDealers },
+    { key: 'products', label: 'Items', icon: 'cube-outline', bg: COLORS.primarySoft, fg: COLORS.primary, show: canProducts },
+    { key: 'purchases', label: 'Purchase', icon: 'cart-outline', bg: COLORS.skySoft, fg: COLORS.sky, show: hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]) },
+    { key: 'orders', label: 'Orders', icon: 'bag-handle-outline', bg: COLORS.cardMuted, fg: COLORS.text, show: canOrders },
+    { key: 'attendance', label: 'Check-In', icon: 'camera-outline', bg: COLORS.primarySoft, fg: COLORS.primary, show: user.roleCode !== 'OWNER' },
+    { key: 'visits', label: 'Visits', icon: 'location-outline', bg: COLORS.amberSoft, fg: COLORS.amber, show: hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]) },
+    { key: 'expenses', label: 'Expenses', icon: 'card-outline', bg: COLORS.roseSoft, fg: COLORS.rose, show: hasAnyPermission(perms, [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.ATTENDANCE_SELF]) },
   ];
   const shortcuts = quickRaw.filter((s) => s.show).slice(0, 5);
 
@@ -168,15 +175,15 @@ export function HomeScreen({
       contentContainerStyle={commonStyles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />}
     >
-      {/* 1. Compact Business Card */}
-      <View style={styles.bizCard}>
+      {/* 1. Compact Apple Business Card */}
+      <StaggerCard index={0} style={styles.bizCard}>
         <View style={styles.logoFrame}>
           {logoDataUrl ? (
             <Image source={{ uri: logoDataUrl }} style={styles.logoImg} resizeMode="contain" />
           ) : (
             <Image
               source={require('../../assets/icon.png')}
-              style={[styles.logoImg, { borderRadius: 10 }]}
+              style={[styles.logoImg, { borderRadius: 9 }]}
               resizeMode="cover"
             />
           )}
@@ -189,12 +196,17 @@ export function HomeScreen({
             {user.fullName} • {user.roleName}
           </Text>
         </View>
-        <StatusPill label={online ? 'Online' : 'Offline'} tone={online ? 'emerald' : 'amber'} />
-      </View>
+        <StatusPill
+          label={online ? 'Online' : 'Offline'}
+          icon={online ? 'cloud-done-outline' : 'cloud-offline-outline'}
+          tone={online ? 'emerald' : 'amber'}
+        />
+      </StaggerCard>
 
-      {/* 2. Staff Attendance Banner (only for non-owner staff) */}
+      {/* 2. Staff Attendance Strip */}
       {attendancePhase?.isStaff && (
-        <View
+        <StaggerCard
+          index={1}
           style={[
             styles.attCard,
             attendancePhase.promptType === 'CHECK_OUT'
@@ -204,21 +216,33 @@ export function HomeScreen({
                 : { borderColor: '#BBF7D0', backgroundColor: COLORS.emeraldSoft },
           ]}
         >
+          <View style={styles.attIconWrap}>
+            <Ionicons
+              name={attendancePhase.checkedOut ? 'checkmark-circle' : 'camera-outline'}
+              size={15}
+              color={
+                attendancePhase.promptType === 'CHECK_OUT'
+                  ? COLORS.amber
+                  : attendancePhase.checkedOut
+                    ? COLORS.emerald
+                    : COLORS.primary
+              }
+            />
+          </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.attTitle}>
               {attendancePhase.promptType === 'CHECK_IN'
                 ? 'Duty Check-In Due'
                 : attendancePhase.promptType === 'CHECK_OUT'
-                  ? `Shift Done (${workingHoursEnd}) • Check Out`
+                  ? `Shift Done (${workingHoursEnd})`
                   : attendancePhase.checkedOut
-                    ? 'Attendance Done ✓'
+                    ? 'Attendance Done'
                     : `On Duty (${workingHoursStart}–${workingHoursEnd})`}
             </Text>
           </View>
           {attendancePhase.promptType === 'CHECK_IN' ||
           attendancePhase.promptType === 'CHECK_OUT' ? (
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <PressableScale
               onPress={() =>
                 onTriggerAttendancePrompt?.(attendancePhase.promptType as 'CHECK_IN' | 'CHECK_OUT')
               }
@@ -233,60 +257,50 @@ export function HomeScreen({
               <Text style={styles.attBtnTxt}>
                 {attendancePhase.promptType === 'CHECK_OUT' ? 'Check Out' : 'Check In'}
               </Text>
-            </TouchableOpacity>
+            </PressableScale>
           ) : (
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <PressableScale
               onPress={() => onNavigate('attendance')}
               style={[styles.attBtn, { backgroundColor: COLORS.emerald }]}
             >
               <Text style={styles.attBtnTxt}>View</Text>
-            </TouchableOpacity>
+            </PressableScale>
           )}
-        </View>
+        </StaggerCard>
       )}
 
-      {/* 3. Primary 1-Tap Counter Actions */}
+      {/* 3. Apple-Style 1-Tap Counter Actions */}
       {(canCreateSales || canCollections) && (
-        <View style={styles.counterRow}>
+        <StaggerCard index={2} style={styles.counterRow}>
           {canCreateSales && (
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => onNavigate('sales')}
-              style={styles.primaryCounterBtn}
-            >
-              <Text style={styles.primaryCounterTxt}>+ New Bill</Text>
-            </TouchableOpacity>
+            <PressableScale onPress={() => onNavigate('sales')} style={styles.primaryCounterBtn}>
+              <Ionicons name="add-circle" size={16} color="#FFFFFF" />
+              <Text style={styles.primaryCounterTxt}>New Bill</Text>
+            </PressableScale>
           )}
           {canCollections ? (
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => onNavigate('collections')}
-              style={styles.secondaryCounterBtn}
-            >
-              <Text style={styles.secondaryCounterTxt}>+ Payment In</Text>
-            </TouchableOpacity>
+            <PressableScale onPress={() => onNavigate('collections')} style={styles.secondaryCounterBtn}>
+              <Ionicons name="wallet-outline" size={15} color={COLORS.violet} />
+              <Text style={styles.secondaryCounterTxt}>Payment In</Text>
+            </PressableScale>
           ) : canCreateSales ? (
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => onNavigate('quotations')}
-              style={styles.secondaryCounterBtn}
-            >
-              <Text style={styles.secondaryCounterTxt}>+ Estimate</Text>
-            </TouchableOpacity>
+            <PressableScale onPress={() => onNavigate('quotations')} style={styles.secondaryCounterBtn}>
+              <Ionicons name="document-text-outline" size={15} color={COLORS.violet} />
+              <Text style={styles.secondaryCounterTxt}>Estimate</Text>
+            </PressableScale>
           ) : null}
-        </View>
+        </StaggerCard>
       )}
 
-      {/* 4. Simple Today / Month Summary */}
+      {/* 4. Period Toggle + Clean KPIs */}
       <View style={styles.rowBetween}>
-        <Text style={styles.secHeading}>Summary</Text>
+        <Text style={styles.secHeading}>OVERVIEW</Text>
         <SegmentedControl
           value={preset}
           onChange={setPreset}
           options={[
-            { key: 'today', label: 'Today' },
-            { key: 'this_month', label: 'This Month' },
+            { key: 'today', label: 'Today', icon: 'today-outline' },
+            { key: 'this_month', label: 'Month', icon: 'calendar-outline' },
           ]}
         />
       </View>
@@ -294,15 +308,16 @@ export function HomeScreen({
       {!summary ? (
         <View style={styles.kpiGrid}>
           {Array.from({ length: 4 }).map((_, idx) => (
-            <SkeletonPulseCard key={idx} height={78} style={{ width: '48.2%' }} />
+            <SkeletonPulseCard key={idx} height={74} style={{ width: '48.4%' }} />
           ))}
         </View>
       ) : (
-        <View style={styles.kpiGrid}>
+        <StaggerCard index={3} style={styles.kpiGrid}>
           {canCreateSales && (
             <KpiMetricCard
               label="Sales"
               value={formatInr(k?.totalSales)}
+              icon="receipt-outline"
               tone="indigo"
               onPress={() => onNavigate('sales')}
             />
@@ -311,6 +326,7 @@ export function HomeScreen({
             <KpiMetricCard
               label="Received"
               value={formatInr(k?.totalCollection)}
+              icon="wallet-outline"
               tone="emerald"
               onPress={() => onNavigate('collections')}
             />
@@ -319,6 +335,7 @@ export function HomeScreen({
             <KpiMetricCard
               label="Party Dues"
               value={formatInr(k?.dealerOutstanding)}
+              icon="people-outline"
               tone="amber"
               onPress={() => onNavigate('dealers')}
             />
@@ -328,6 +345,7 @@ export function HomeScreen({
               label="Stock Value"
               value={formatInr(k?.totalStockValue)}
               sub={k?.lowStockProductsCount ? `${k.lowStockProductsCount} low` : undefined}
+              icon="cube-outline"
               tone="violet"
               onPress={() => onNavigate('inventory')}
             />
@@ -335,59 +353,57 @@ export function HomeScreen({
             <KpiMetricCard
               label="Orders"
               value={formatInr(k?.totalOrders)}
+              icon="bag-handle-outline"
               tone="sky"
               onPress={() => onNavigate('orders')}
             />
           ) : null}
-        </View>
+        </StaggerCard>
       )}
 
-      {/* 5. Clean Quick Links Row */}
-      <View style={styles.rowBetween}>
-        <Text style={styles.secHeading}>Quick Access</Text>
-        <TouchableOpacity onPress={() => onNavigate('apps')}>
-          <Text style={styles.moreLink}>All Modules ›</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.chipGrid}>
+      {/* 5. Apple Squircle Quick Access */}
+      <SectionTitle title="Quick Access" actionLabel="All Modules" onAction={() => onNavigate('apps')} />
+      <StaggerCard index={4} style={styles.chipGrid}>
         {shortcuts.map((s) => (
-          <TouchableOpacity
+          <PressableScale
             key={s.key}
-            activeOpacity={0.8}
             onPress={() => onNavigate(s.key)}
             style={styles.quickChip}
           >
             <View style={[styles.chipDot, { backgroundColor: s.bg }]}>
-              <Text style={[styles.chipDotTxt, { color: s.fg }]}>›</Text>
+              <Ionicons name={s.icon} size={15} color={s.fg} />
             </View>
             <Text numberOfLines={1} style={styles.quickChipTxt}>
               {s.label}
             </Text>
-          </TouchableOpacity>
+          </PressableScale>
         ))}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => onNavigate('apps')}
-          style={styles.quickChip}
-        >
+        <PressableScale onPress={() => onNavigate('apps')} style={styles.quickChip}>
           <View style={[styles.chipDot, { backgroundColor: COLORS.cardMuted }]}>
-            <Text style={[styles.chipDotTxt, { color: COLORS.text }]}>⊞</Text>
+            <Ionicons name="grid-outline" size={14} color={COLORS.text} />
           </View>
           <Text numberOfLines={1} style={styles.quickChipTxt}>
             More
           </Text>
-        </TouchableOpacity>
-      </View>
+        </PressableScale>
+      </StaggerCard>
 
-      {/* 6. Compact Sync Banner (only when needed) */}
+      {/* 6. Compact Sync Card */}
       {(pendingCount > 0 || !online) && (
         <View style={styles.syncCard}>
-          <Text style={styles.syncTxt}>
-            {pendingCount > 0 ? `${pendingCount} offline saved` : 'Offline mode'}
-            {syncSettings.lastSyncAt
-              ? ` • ${new Date(syncSettings.lastSyncAt).toLocaleTimeString('en-IN')}`
-              : ''}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+            <Ionicons
+              name={pendingCount > 0 ? 'sync-circle-outline' : 'cloud-offline-outline'}
+              size={16}
+              color={pendingCount > 0 ? COLORS.amber : COLORS.muted}
+            />
+            <Text numberOfLines={1} style={styles.syncTxt}>
+              {pendingCount > 0 ? `${pendingCount} offline saved` : 'Offline mode'}
+              {syncSettings.lastSyncAt
+                ? ` • ${new Date(syncSettings.lastSyncAt).toLocaleTimeString('en-IN')}`
+                : ''}
+            </Text>
+          </View>
           <TouchableOpacity
             onPress={() => void onSyncNow()}
             disabled={syncing || !online}
@@ -414,12 +430,13 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 12,
+    padding: 11,
+    ...SHADOWS.card,
   },
   logoFrame: {
-    width: 40,
-    height: 40,
-    borderRadius: 11,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     backgroundColor: COLORS.bg,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -428,53 +445,68 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   logoImg: { width: '100%', height: '100%' },
-  bizName: { fontSize: 15, fontWeight: '800', color: COLORS.text },
-  userSub: { fontSize: 12, color: COLORS.muted, marginTop: 1 },
+  bizName: { ...FONT.bold, fontSize: 13.5, color: COLORS.text, letterSpacing: -0.2 },
+  userSub: { ...FONT.medium, fontSize: 10.5, color: COLORS.muted, marginTop: 1 },
   attCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
     borderRadius: RADIUS.md,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
   },
-  attTitle: { fontSize: 13, fontWeight: '700', color: COLORS.text },
+  attIconWrap: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attTitle: { ...FONT.bold, fontSize: 12, color: COLORS.text },
   attBtn: {
     borderRadius: RADIUS.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
-  attBtnTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  attBtnTxt: { ...FONT.bold, color: '#FFFFFF', fontSize: 11 },
   counterRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 9,
   },
   primaryCounterBtn: {
     flex: 1,
+    flexDirection: 'row',
+    gap: 6,
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.md,
-    paddingVertical: 14,
+    paddingVertical: 12,
     alignItems: 'center',
+    justifyContent: 'center',
+    ...SHADOWS.card,
   },
   primaryCounterTxt: {
+    ...FONT.bold,
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 13,
   },
   secondaryCounterBtn: {
     flex: 1,
+    flexDirection: 'row',
+    gap: 6,
     backgroundColor: COLORS.violetSoft,
     borderWidth: 1,
     borderColor: '#F3CFC1',
     borderRadius: RADIUS.md,
-    paddingVertical: 14,
+    paddingVertical: 12,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   secondaryCounterTxt: {
+    ...FONT.bold,
     color: COLORS.violet,
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 13,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -482,13 +514,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 2,
   },
-  secHeading: { fontSize: 14, fontWeight: '800', color: COLORS.text },
-  moreLink: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  secHeading: {
+    ...FONT.bold,
+    fontSize: 11,
+    color: COLORS.muted,
+    letterSpacing: 0.45,
+  },
   kpiGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 9,
   },
   chipGrid: {
     flexDirection: 'row',
@@ -498,25 +534,25 @@ const styles = StyleSheet.create({
   },
   quickChip: {
     width: '31.5%',
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 9,
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: 8,
     paddingVertical: 11,
+    ...SHADOWS.card,
   },
   chipDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 7,
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipDotTxt: { fontSize: 13, fontWeight: '800' },
-  quickChipTxt: { flex: 1, fontSize: 12, fontWeight: '700', color: COLORS.text },
+  quickChipTxt: { ...FONT.semibold, fontSize: 11, color: COLORS.text },
   syncCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -525,15 +561,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
   },
-  syncTxt: { fontSize: 12, fontWeight: '600', color: COLORS.muted },
+  syncTxt: { ...FONT.medium, fontSize: 11, color: COLORS.muted, flex: 1 },
   syncBtn: {
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.sm,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 6,
   },
-  syncBtnTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  syncBtnTxt: { ...FONT.bold, color: '#FFFFFF', fontSize: 11 },
 });

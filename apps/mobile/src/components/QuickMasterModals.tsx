@@ -11,10 +11,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { mobileApiFetch } from '../lib/api';
 import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
 import { upsertCachedDealers, upsertCachedProducts } from '../lib/offline-db';
-import { COLORS, RADIUS, commonStyles } from '../lib/theme';
+import { COLORS, FONT, RADIUS, commonStyles } from '../lib/theme';
 import type { CachedDealer, CachedProduct } from '../lib/types';
 
 export interface QuickSupplierResult {
@@ -49,7 +50,7 @@ function QuickModalFrame({
           <View style={styles.header}>
             <Text style={styles.title}>{title}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Text style={styles.closeTxt}>Cancel</Text>
+              <Ionicons name="close" size={14} color={COLORS.muted} />
             </TouchableOpacity>
           </View>
           <ScrollView
@@ -487,8 +488,9 @@ export function QuickProductModal({
           <TouchableOpacity
             onPress={() => void handleBarcodeScan()}
             disabled={scanning}
-            style={styles.scanBtn}
+            style={[styles.scanBtn, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}
           >
+            <Ionicons name="barcode-outline" size={14} color={COLORS.violet} />
             <Text style={styles.scanBtnTxt}>{scanning ? '...' : 'Scan'}</Text>
           </TouchableOpacity>
         </View>
@@ -678,38 +680,36 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
     backgroundColor: COLORS.bg,
   },
-  title: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  title: { ...FONT.bold, fontSize: 14.5, color: COLORS.text },
   closeBtn: {
     backgroundColor: COLORS.cardMuted,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    padding: 6,
   },
-  closeTxt: { fontSize: 12, fontWeight: '700', color: COLORS.muted },
-  body: { padding: 16, gap: 12 },
-  row2: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  body: { padding: 14, gap: 10 },
+  row2: { flexDirection: 'row', gap: 9, alignItems: 'center' },
   gstRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   gstChip: {
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.bg,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
   },
   gstChipActive: {
     borderColor: COLORS.primary,
     backgroundColor: COLORS.primarySoft,
   },
-  gstChipTxt: { fontSize: 12, fontWeight: '700', color: COLORS.muted },
+  gstChipTxt: { ...FONT.bold, fontSize: 11, color: COLORS.muted },
   gstChipTxtActive: { color: COLORS.primary },
   scanBtn: {
     backgroundColor: COLORS.violetSoft,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: '#F3CFC1',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
   },
-  scanBtnTxt: { fontSize: 12, fontWeight: '800', color: COLORS.violet },
+  scanBtnTxt: { ...FONT.bold, fontSize: 11, color: COLORS.violet },
 });
