@@ -1,0 +1,92 @@
+{
+  "id": "56dae9da-4b6d-4f3d-89ca-f3a2dbc4f741",
+  "createdAt": "2026-12-18T12:37:49.510Z",
+  "runtimeVersion": "1",
+  "launchAsset": {
+    "hash": "pvvraoRKztqXfy3LbO_CVKwECDV_oAx1JBuIswuuWJI",
+    "key": "f85086c96acf41cf52ac69d56bc92495",
+    "contentType": "application/javascript",
+    "fileExtension": ".hbc",
+    "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/1/_expo/static/js/android/index-d5765ac17059a9e004f73f5b2fde16fe.hbc"
+  },
+  "assets": [
+    {
+      "hash": "ccGXGiGxP0XWT7yNN_yLFZA-zShuCux9FsThlN_N8cE",
+      "key": "a6182ee94560d093bd9205dd8b2b5bec",
+      "contentType": "image/png",
+      "fileExtension": ".png",
+      "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/1/assets/a6182ee94560d093bd9205dd8b2b5bec"
+    }
+  ],
+  "metadata": {},
+  "extra": {
+    "expoClient": {
+      "name": "D.G.Yard One",
+      "slug": "dgyard-cosmetic-erp",
+      "version": "0.2.11",
+      "runtimeVersion": "1",
+      "updates": {
+        "enabled": true,
+        "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/1/manifest.json",
+        "checkAutomatically": "ON_LOAD",
+        "fallbackToCacheTimeout": 0
+      },
+      "orientation": "portrait",
+      "icon": "./assets/icon.png",
+      "userInterfaceStyle": "light",
+      "splash": {
+        "image": "./assets/splash-icon.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#F4F7FF"
+      },
+      "android": {
+        "package": "com.dgyard.erp",
+        "versionCode": 13,
+        "googleServicesFile": "./google-services.json",
+        "adaptiveIcon": {
+          "foregroundImage": "./assets/adaptive-icon.png",
+          "backgroundColor": "#4338CA"
+        },
+        "permissions": [
+          "CAMERA",
+          "ACCESS_COARSE_LOCATION",
+          "ACCESS_FINE_LOCATION",
+          "FOREGROUND_SERVICE",
+          "FOREGROUND_SERVICE_LOCATION",
+          "POST_NOTIFICATIONS"
+        ]
+      },
+      "plugins": [
+        "expo-secure-store",
+        "expo-sqlite",
+        "expo-updates",
+        "expo-sharing",
+        "expo-mail-composer",
+        "./plugins/withWindowsCmakeFix",
+        [
+          "expo-notifications",
+          {
+            "icon": "./assets/notification-icon.png",
+            "color": "#4F46E5"
+          }
+        ],
+        [
+          "expo-location",
+          {
+            "locationWhenInUsePermission": "D.G.Yard One uses GPS for attendance check-in/out and field visit verification.",
+            "locationAlwaysAndWhenInUsePermission": "D.G.Yard One shares duty location during working hours (09:00-20:00 IST) when consented."
+          }
+        ],
+        [
+          "expo-image-picker",
+          {
+            "cameraPermission": "D.G.Yard One captures compressed attendance check-in/out selfies."
+          }
+        ]
+      ],
+      "extra": {
+        "apiBaseUrl": "https://dgyard-one-api.onrender.com/api/v1"
+      }
+    }
+  }
+}
