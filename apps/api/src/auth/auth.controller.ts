@@ -51,6 +51,21 @@ const createCompanySchema = z.object({
   platform: z.enum(['WEB', 'ANDROID', 'DESKTOP']).optional(),
 });
 
+function extractClientIp(req: Request): string | undefined {
+  const cfIp = req.headers['cf-connecting-ip'];
+  if (typeof cfIp === 'string' && cfIp.trim()) {
+    return cfIp.trim();
+  }
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0]?.trim();
+  }
+  if (Array.isArray(forwarded) && forwarded.length > 0) {
+    return forwarded[0]?.split(',')[0]?.trim();
+  }
+  return req.ip;
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -63,7 +78,7 @@ export class AuthController {
   ) {
     return this.authService.login({
       ...body,
-      ipAddress: req.ip,
+      ipAddress: extractClientIp(req),
     });
   }
 
@@ -73,7 +88,7 @@ export class AuthController {
     @Body(new ZodValidationPipe(refreshSchema)) body: z.infer<typeof refreshSchema>,
     @Req() req: Request,
   ) {
-    return this.authService.refresh(body.refreshToken, req.ip);
+    return this.authService.refresh(body.refreshToken, extractClientIp(req));
   }
 
   @Post('logout')
@@ -109,7 +124,7 @@ export class AuthController {
   ) {
     return this.authService.switchCompany(user.profileId, {
       ...body,
-      ipAddress: req.ip,
+      ipAddress: extractClientIp(req),
     });
   }
 
@@ -122,7 +137,7 @@ export class AuthController {
   ) {
     return this.authService.createCompany(user, {
       ...body,
-      ipAddress: req.ip,
+      ipAddress: extractClientIp(req),
     });
   }
 }

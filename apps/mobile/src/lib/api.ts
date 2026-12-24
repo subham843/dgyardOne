@@ -165,7 +165,11 @@ async function performSingleFlightRefresh(
 
       const res = await fetch(`${baseUrl}/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'DGYardOne-Mobile/1.0 (Android)',
+        },
         body: JSON.stringify({ refreshToken: latest.refreshToken }),
       });
 
@@ -225,6 +229,51 @@ export async function ensureMobileSessionFresh(): Promise<MobileSessionUser | nu
   return updated.user;
 }
 
+const MOBILE_CLIENT_HEADERS: Record<string, string> = {
+  Accept: 'application/json',
+  'Content-Type': 'application/json',
+  'User-Agent': 'DGYardOne-Mobile/1.0 (Android)',
+};
+
+function parseRetryDelayMs(res: Response, attempt: number): number {
+  const retryAfter = res.headers?.get?.('Retry-After');
+  if (retryAfter) {
+    const secs = Number(retryAfter);
+    if (Number.isFinite(secs) && secs > 0) {
+      return Math.min(4500, Math.max(800, Math.round(secs * 1000)));
+    }
+  }
+  return attempt === 0 ? 1200 : 2500;
+}
+
+async function readApiErrorMessage(res: Response): Promise<{ msg: string; isApiLockout: boolean }> {
+  let msg =
+    res.status === 429
+      ? 'Too many requests right now (429). Please wait 10-15 seconds and try again.'
+      : `Request failed (${res.status})`;
+  let isApiLockout = false;
+  try {
+    const raw = await res.text();
+    const trimmed = raw.trim();
+    if (trimmed && !trimmed.startsWith('<')) {
+      try {
+        const errBody = JSON.parse(trimmed) as { message?: string | string[]; error?: string };
+        if (Array.isArray(errBody.message) && errBody.message.length > 0) {
+          msg = errBody.message.join(', ');
+        } else if (typeof errBody.message === 'string' && errBody.message.trim()) {
+          msg = errBody.message.trim();
+        }
+        isApiLockout = /too many failed login attempts/i.test(msg);
+      } catch {
+        // Non-JSON plain-text error (e.g., Render/Cloudflare proxy 429) keeps friendly message
+      }
+    }
+  } catch {
+    // ignore body read failures
+  }
+  return { msg, isApiLockout };
+}
+
 export async function mobileApiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -237,35 +286,46 @@ export async function mobileApiFetch<T>(
   }
 
   const buildHeaders = (token: string | null) => ({
-    'Content-Type': 'application/json',
+    ...MOBILE_CLIENT_HEADERS,
     ...(token && token !== OFFLINE_MOBILE_TOKEN ? { Authorization: `Bearer ${token}` } : {}),
     ...((options.headers as Record<string, string>) || {}),
   });
 
-  let res = await fetch(`${baseUrl}${path}`, {
-    ...options,
-    headers: buildHeaders(accessToken),
-  });
+  const executeFetch = async (token: string | null): Promise<Response> => {
+    const maxEdge429Retries = 2;
+    for (let attempt = 0; attempt <= maxEdge429Retries; attempt += 1) {
+      const response = await fetch(`${baseUrl}${path}`, {
+        ...options,
+        headers: buildHeaders(token),
+      });
+      if (response.status !== 429 || attempt === maxEdge429Retries) {
+        return response;
+      }
+      // Inspect cloned response so we do not retry explicit credential lockouts
+      const { isApiLockout } = await readApiErrorMessage(response.clone());
+      if (isApiLockout) {
+        return response;
+      }
+      const delayMs = parseRetryDelayMs(response, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    return fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers: buildHeaders(token),
+    });
+  };
+
+  let res = await executeFetch(accessToken);
 
   if (res.status === 401 && refreshToken && !path.startsWith('/auth/')) {
     const nextToken = await performSingleFlightRefresh(baseUrl, accessToken);
     if (nextToken) {
-      res = await fetch(`${baseUrl}${path}`, {
-        ...options,
-        headers: buildHeaders(nextToken),
-      });
+      res = await executeFetch(nextToken);
     }
   }
 
   if (!res.ok) {
-    let msg = `Request failed (${res.status})`;
-    try {
-      const errBody = (await res.json()) as { message?: string | string[] };
-      if (Array.isArray(errBody.message)) msg = errBody.message.join(', ');
-      else if (errBody.message) msg = errBody.message;
-    } catch {
-      // ignore non-json error body
-    }
+    const { msg } = await readApiErrorMessage(res);
     throw new Error(msg);
   }
 

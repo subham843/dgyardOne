@@ -55,6 +55,7 @@ export function LoginScreen({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitLockRef = useRef(false);
 
   async function completeCloudSignIn(loginId: string, loginSecret: string) {
     const data = await mobileApiFetch<{
@@ -82,10 +83,12 @@ export function LoginScreen({
   }
 
   async function handleLogin() {
+    if (submitLockRef.current || loading) return;
     if (!identifier.trim() || !password) {
       setError('Enter mobile/email and password.');
       return;
     }
+    submitLockRef.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -110,11 +113,13 @@ export function LoginScreen({
         setError(msg || 'Invalid mobile/email or password.');
       }
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   }
 
   async function handleRegister() {
+    if (submitLockRef.current || loading) return;
     const cleanBiz = companyName.trim();
     const cleanName = fullName.trim();
     const cleanMobile = regMobile.trim();
@@ -141,6 +146,7 @@ export function LoginScreen({
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -160,6 +166,7 @@ export function LoginScreen({
       const msg = err instanceof Error ? err.message : '';
       setError(msg || 'Unable to create workspace. Check internet and try again.');
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   }

@@ -10,6 +10,9 @@ dns.setDefaultResultOrder('ipv4first');
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const httpAdapter = app.getHttpAdapter().getInstance();
+  if (typeof httpAdapter?.set === 'function') {
+    httpAdapter.set('trust proxy', true);
+  }
   if (typeof httpAdapter?.disable === 'function') {
     httpAdapter.disable('x-powered-by');
   }

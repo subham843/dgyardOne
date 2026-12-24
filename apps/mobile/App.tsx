@@ -281,15 +281,19 @@ export default function App() {
   );
   const bootDoneRef = useRef(false);
   const syncInFlight = useRef(false);
+  const lastNotifFetchAtRef = useRef(0);
 
   useEffect(() => {
     activeSessionScopeRef.current = user ? `${user.business.id}:${user.memberId}` : null;
   }, [user?.business?.id, user?.memberId]);
 
   const refreshUnreadNotifications = useCallback(
-    async (targetUser?: MobileSessionUser | null) => {
+    async (targetUser?: MobileSessionUser | null, force = false) => {
       const activeUser = targetUser ?? user;
       if (!activeUser || !online || isOfflineToken) return;
+      const now = Date.now();
+      if (!force && now - lastNotifFetchAtRef.current < 15_000) return;
+      lastNotifFetchAtRef.current = now;
       const reqScope = `${activeUser.business.id}:${activeUser.memberId}`;
       try {
         const rows = await mobileApiFetch<
@@ -680,9 +684,11 @@ export default function App() {
     if (!user) return;
     void refreshUnreadNotifications(user);
     const timer = setInterval(() => {
-      void refreshAttendanceGate(user, false);
+      if (isStaffAttendanceEligible(user) && !(attendancePhase.checkedIn && attendancePhase.checkedOut)) {
+        void refreshAttendanceGate(user, false);
+      }
       void refreshUnreadNotifications(user);
-    }, 15_000);
+    }, 60_000);
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         void (async () => {
@@ -699,7 +705,7 @@ export default function App() {
               });
             }
           }
-          await refreshUnreadNotifications(user);
+          await refreshUnreadNotifications(user, true);
           await refreshAttendanceGate(user, false);
         })();
       }
@@ -708,7 +714,15 @@ export default function App() {
       clearInterval(timer);
       appStateSub.remove();
     };
-  }, [user, online, isOfflineToken, refreshAttendanceGate, refreshUnreadNotifications]);
+  }, [
+    user,
+    online,
+    isOfflineToken,
+    attendancePhase.checkedIn,
+    attendancePhase.checkedOut,
+    refreshAttendanceGate,
+    refreshUnreadNotifications,
+  ]);
 
   useEffect(() => {
     if (user && activeModule !== 'notifications') {
