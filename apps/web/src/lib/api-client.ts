@@ -14,6 +14,106 @@ const USER_KEY = 'dgyard_user_session';
 const PLATFORM_RETURN_KEY = 'dgyard_platform_return_session';
 export const OFFLINE_SESSION_TOKEN = 'OFFLINE_MODE';
 let webRefreshInFlight: Promise<string | null> | null = null;
+let serverWakeupInFlight: Promise<boolean> | null = null;
+let serverWakingState = false;
+const serverWakingListeners = new Set<(waking: boolean) => void>();
+
+function setServerWakingState(next: boolean) {
+  if (serverWakingState === next) return;
+  serverWakingState = next;
+  serverWakingListeners.forEach((cb) => {
+    try {
+      cb(next);
+    } catch {
+      // ignore listener error
+    }
+  });
+}
+
+export function isServerWaking(): boolean {
+  return serverWakingState;
+}
+
+export function subscribeToServerWaking(cb: (waking: boolean) => void): () => void {
+  serverWakingListeners.add(cb);
+  return () => {
+    serverWakingListeners.delete(cb);
+  };
+}
+
+function isColdStartStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
+async function pingHealthOnce(baseUrl: string, timeoutMs = 8000): Promise<boolean> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(`${baseUrl}/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
+}
+
+export async function waitForWebServerWakeup(baseUrl = getWebApiBaseUrl()): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return false;
+  }
+  if (serverWakeupInFlight) {
+    return serverWakeupInFlight;
+  }
+
+  serverWakeupInFlight = (async () => {
+    setServerWakingState(true);
+    const deadline = Date.now() + 55_000;
+    try {
+      while (Date.now() < deadline) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          return false;
+        }
+        const ok = await pingHealthOnce(baseUrl, 8000);
+        if (ok) return true;
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
+      return false;
+    } finally {
+      setServerWakingState(false);
+      serverWakeupInFlight = null;
+    }
+  })();
+
+  return serverWakeupInFlight;
+}
+
+export async function warmUpWebApiServer(): Promise<void> {
+  if (typeof window === 'undefined' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    return;
+  }
+  const baseUrl = getWebApiBaseUrl();
+  let bannerTimer: number | null = window.setTimeout(() => {
+    setServerWakingState(true);
+  }, 1800);
+
+  const ok = await pingHealthOnce(baseUrl, 8000);
+  if (bannerTimer !== null) {
+    window.clearTimeout(bannerTimer);
+    bannerTimer = null;
+  }
+
+  if (ok) {
+    if (!serverWakeupInFlight) setServerWakingState(false);
+    return;
+  }
+
+  await waitForWebServerWakeup(baseUrl);
+}
 
 async function refreshWebAccessToken(
   baseUrl: string,
@@ -176,9 +276,35 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
 
+  const runFetch = async (): Promise<Response> => {
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, { ...options, headers });
+    } catch (err) {
+      if (isNetworkError(err) && (typeof navigator === 'undefined' || navigator.onLine)) {
+        const woke = await waitForWebServerWakeup(baseUrl);
+        if (woke) {
+          return fetch(`${baseUrl}${path}`, { ...options, headers });
+        }
+      }
+      throw err;
+    }
+
+    if (
+      isColdStartStatus(response.status) &&
+      (typeof navigator === 'undefined' || navigator.onLine)
+    ) {
+      const woke = await waitForWebServerWakeup(baseUrl);
+      if (woke) {
+        response = await fetch(`${baseUrl}${path}`, { ...options, headers });
+      }
+    }
+    return response;
+  };
+
   let res: Response;
   try {
-    res = await fetch(`${baseUrl}${path}`, { ...options, headers });
+    res = await runFetch();
   } catch (err) {
     if (method === 'GET' && isNetworkError(err)) {
       const cached = getLocalFallbackForPath<T>(path);
@@ -193,7 +319,7 @@ export async function apiFetch<T>(
       const nextToken = await refreshWebAccessToken(baseUrl, accessToken);
       if (nextToken) {
         headers.set('Authorization', `Bearer ${nextToken}`);
-        res = await fetch(`${baseUrl}${path}`, { ...options, headers });
+        res = await runFetch();
       }
     }
   }

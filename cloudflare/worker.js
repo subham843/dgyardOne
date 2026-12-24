@@ -120,4 +120,26 @@ export default {
       publicPrefix: '',
     });
   },
+
+  async scheduled(_event, _env, ctx) {
+    const keepWarm = async () => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      try {
+        await fetch('https://dgyard-one-api.onrender.com/api/v1/health', {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'DGYardOne-KeepWarm/1.0',
+          },
+          signal: controller.signal,
+        });
+      } catch {
+        // Ignore transient timeout while origin wakes up
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    };
+    ctx.waitUntil(keepWarm());
+  },
 };

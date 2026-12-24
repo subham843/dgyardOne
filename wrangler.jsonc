@@ -3,6 +3,9 @@
   "main": "cloudflare/worker.js",
   "compatibility_date": "2025-05-01",
   "workers_dev": true,
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
   "routes": [
     { "pattern": "dgyard.com/dgyardone", "zone_name": "dgyard.com" },
     { "pattern": "dgyard.com/dgyardone/*", "zone_name": "dgyard.com" },

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   AppState,
   BackHandler,
   Dimensions,
@@ -47,8 +48,10 @@ import {
   ensureMobileSessionFresh,
   getStoredSession,
   mobileApiFetch,
+  subscribeToMobileServerWaking,
   subscribeToSessionExpired,
   subscribeToSessionUserUpdated,
+  warmUpMobileServer,
 } from './src/lib/api';
 import {
   cancelLocalAttendanceReminders,
@@ -271,6 +274,7 @@ export default function App() {
     lastSyncAt: null,
   });
   const [syncing, setSyncing] = useState(false);
+  const [serverWaking, setServerWaking] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [updatePrompt, setUpdatePrompt] = useState<MobileUpdateCheckResult | null>(null);
   const updateCheckedAtRef = useRef<number>(0);
@@ -567,9 +571,13 @@ export default function App() {
     const unsubUser = subscribeToSessionUserUpdated((updatedUser) => {
       setUser(updatedUser);
     });
+    const unsubWaking = subscribeToMobileServerWaking((waking) => {
+      setServerWaking(waking);
+    });
     return () => {
       unsubExp();
       unsubUser();
+      unsubWaking();
     };
   }, [resetLocalSessionState]);
 
@@ -601,6 +609,9 @@ export default function App() {
         setBooting(false);
       }
 
+      if (!offline && netUp) {
+        void warmUpMobileServer();
+      }
       if (restoredUser) {
         let activeUser = restoredUser;
         if (!offline && netUp) {
@@ -693,6 +704,7 @@ export default function App() {
       if (nextState === 'active') {
         void (async () => {
           if (online && !isOfflineToken) {
+            void warmUpMobileServer();
             const fresh = await ensureMobileSessionFresh();
             if (!fresh) return;
             await registerDevicePushToken();
@@ -857,6 +869,12 @@ export default function App() {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
         <View style={[styles.root, { backgroundColor: COLORS.bg }]}>
+          {serverWaking && (
+            <View style={[styles.wakeupBanner, { top: getAndroidTopInset() + 6 }]}>
+              <ActivityIndicator size="small" color={COLORS.amber} />
+              <Text style={styles.wakeupTxt}>Server start ho raha hai, please wait...</Text>
+            </View>
+          )}
           <LoginScreen
             onLoggedIn={(u, isOffline = false) => {
               historyRef.current = [];
@@ -924,6 +942,12 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <View style={styles.root}>
       <StatusBar barStyle="dark-content" />
+      {serverWaking && (
+        <View style={[styles.wakeupBanner, { top: getAndroidTopInset() + 6 }]}>
+          <ActivityIndicator size="small" color={COLORS.amber} />
+          <Text style={styles.wakeupTxt}>Server start ho raha hai, please wait...</Text>
+        </View>
+      )}
 
       {/* Apple iOS Compact Header */}
       <View style={[styles.header, { paddingTop: getAndroidTopInset() + 7 }]}>
@@ -1482,5 +1506,29 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  wakeupBanner: {
+    position: 'absolute',
+    alignSelf: 'center',
+    zIndex: 99,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  wakeupTxt: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#78350F',
   },
 });

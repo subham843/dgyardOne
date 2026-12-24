@@ -1,3 +1,4 @@
+import NetInfo from '@react-native-community/netinfo';
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 import type { MobileSessionUser } from './types';
@@ -14,8 +15,110 @@ const DEFAULT_API_URL =
 
 let memoryApiUrl: string | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
+let mobileWakeupInFlight: Promise<boolean> | null = null;
+let mobileServerWaking = false;
 const sessionExpiredListeners = new Set<() => void>();
 const sessionUserUpdatedListeners = new Set<(user: MobileSessionUser) => void>();
+const mobileWakingListeners = new Set<(waking: boolean) => void>();
+
+function setMobileServerWaking(next: boolean) {
+  if (mobileServerWaking === next) return;
+  mobileServerWaking = next;
+  mobileWakingListeners.forEach((cb) => {
+    try {
+      cb(next);
+    } catch {
+      // ignore listener error
+    }
+  });
+}
+
+export function subscribeToMobileServerWaking(cb: (waking: boolean) => void): () => void {
+  mobileWakingListeners.add(cb);
+  cb(mobileServerWaking);
+  return () => {
+    mobileWakingListeners.delete(cb);
+  };
+}
+
+async function isMobileInternetReachable(): Promise<boolean> {
+  try {
+    const net = await NetInfo.fetch();
+    return Boolean(net.isConnected && net.isInternetReachable !== false);
+  } catch {
+    return true;
+  }
+}
+
+async function pingMobileHealthOnce(baseUrl: string, timeoutMs = 8000): Promise<boolean> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(`${baseUrl}/health`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'DGYardOne-Mobile/1.0 (Android)',
+      },
+      signal: controller?.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+export async function waitForMobileServerWakeup(baseUrl?: string): Promise<boolean> {
+  if (!(await isMobileInternetReachable())) {
+    return false;
+  }
+  if (mobileWakeupInFlight) {
+    return mobileWakeupInFlight;
+  }
+
+  const targetBase = baseUrl || (await getApiBaseUrl());
+  mobileWakeupInFlight = (async () => {
+    setMobileServerWaking(true);
+    const deadline = Date.now() + 48_000;
+    try {
+      while (Date.now() < deadline) {
+        if (!(await isMobileInternetReachable())) {
+          return false;
+        }
+        const ok = await pingMobileHealthOnce(targetBase, 8000);
+        if (ok) return true;
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
+      return false;
+    } finally {
+      setMobileServerWaking(false);
+      mobileWakeupInFlight = null;
+    }
+  })();
+
+  return mobileWakeupInFlight;
+}
+
+export async function warmUpMobileServer(): Promise<void> {
+  if (!(await isMobileInternetReachable())) return;
+  const baseUrl = await getApiBaseUrl();
+  let bannerTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    setMobileServerWaking(true);
+  }, 1800);
+
+  const ok = await pingMobileHealthOnce(baseUrl, 8000);
+  if (bannerTimer !== null) {
+    clearTimeout(bannerTimer);
+    bannerTimer = null;
+  }
+  if (ok) {
+    if (!mobileWakeupInFlight) setMobileServerWaking(false);
+    return;
+  }
+  await waitForMobileServerWakeup(baseUrl);
+}
 
 export function subscribeToSessionExpired(cb: () => void): () => void {
   sessionExpiredListeners.add(cb);
@@ -163,15 +266,31 @@ async function performSingleFlightRefresh(
         return latest.accessToken;
       }
 
-      const res = await fetch(`${baseUrl}/auth/refresh`, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          'User-Agent': 'DGYardOne-Mobile/1.0 (Android)',
-        },
-        body: JSON.stringify({ refreshToken: latest.refreshToken }),
-      });
+      const sendRefresh = () =>
+        fetch(`${baseUrl}/auth/refresh`, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'User-Agent': 'DGYardOne-Mobile/1.0 (Android)',
+          },
+          body: JSON.stringify({ refreshToken: latest.refreshToken }),
+        });
+
+      let res: Response;
+      try {
+        res = await sendRefresh();
+      } catch {
+        const woke = await waitForMobileServerWakeup(baseUrl);
+        if (!woke) return null;
+        res = await sendRefresh();
+      }
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        const woke = await waitForMobileServerWakeup(baseUrl);
+        if (woke) {
+          res = await sendRefresh();
+        }
+      }
 
       if (res.status === 401 || res.status === 403) {
         await clearStoredSession();
@@ -292,12 +411,39 @@ export async function mobileApiFetch<T>(
   });
 
   const executeFetch = async (token: string | null): Promise<Response> => {
+    const runAttempt = async (): Promise<Response> => {
+      try {
+        const r = await fetch(`${baseUrl}${path}`, {
+          ...options,
+          headers: buildHeaders(token),
+        });
+        if (r.status === 502 || r.status === 503 || r.status === 504) {
+          const woke = await waitForMobileServerWakeup(baseUrl);
+          if (woke) {
+            return fetch(`${baseUrl}${path}`, {
+              ...options,
+              headers: buildHeaders(token),
+            });
+          }
+        }
+        return r;
+      } catch (err) {
+        if (isMobileNetworkError(err)) {
+          const woke = await waitForMobileServerWakeup(baseUrl);
+          if (woke) {
+            return fetch(`${baseUrl}${path}`, {
+              ...options,
+              headers: buildHeaders(token),
+            });
+          }
+        }
+        throw err;
+      }
+    };
+
     const maxEdge429Retries = 2;
     for (let attempt = 0; attempt <= maxEdge429Retries; attempt += 1) {
-      const response = await fetch(`${baseUrl}${path}`, {
-        ...options,
-        headers: buildHeaders(token),
-      });
+      const response = await runAttempt();
       if (response.status !== 429 || attempt === maxEdge429Retries) {
         return response;
       }
@@ -309,10 +455,7 @@ export async function mobileApiFetch<T>(
       const delayMs = parseRetryDelayMs(response, attempt);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
-    return fetch(`${baseUrl}${path}`, {
-      ...options,
-      headers: buildHeaders(token),
-    });
+    return runAttempt();
   };
 
   let res = await executeFetch(accessToken);

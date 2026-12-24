@@ -3,6 +3,7 @@ import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/jetbrains-mono';
 import './globals.css';
 import { MotionRootProvider } from '@/components/motion-primitives';
+import { ServerWakeupBanner } from '@/components/server-wakeup-banner';
 import { AuthProvider } from '@/lib/auth-context';
 import { withBasePath } from '@/lib/base-path';
 
@@ -32,7 +33,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         <MotionRootProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            <ServerWakeupBanner />
+            {children}
+          </AuthProvider>
         </MotionRootProvider>
       </body>
     </html>
