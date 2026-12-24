@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -11,11 +10,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { PERMISSIONS, hasAnyPermission, type StaffAttendancePhase } from '@dgyard/shared';
-import { KpiMetricCard, SectionTitle, SegmentedControl, StatusPill } from '../components/IosUi';
+import { KpiMetricCard, SectionTitle, SegmentedControl } from '../components/IosUi';
 import { PressableScale, SkeletonPulseCard, StaggerCard } from '../components/MotionMobile';
 import { mobileApiFetch } from '../lib/api';
 import {
-  getCachedBusinessProfile,
+  getCachedDealers,
   getCachedInvoices,
   getCachedOrders,
   getCachedProducts,
@@ -36,8 +35,63 @@ interface DashboardSummary {
     totalStockValue: number;
     lowStockProductsCount: number;
     pendingOrdersCount: number;
+    pendingDeliveriesCount?: number;
+    dealerVisitsCount?: number;
   };
 }
+
+interface RoleHomeProfile {
+  badge: string;
+  badgeIcon: React.ComponentProps<typeof Ionicons>['name'];
+  primaryCta: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; target: MobileModuleKey } | null;
+  secondaryCta: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; target: MobileModuleKey } | null;
+  shortcutKeys: MobileModuleKey[];
+}
+
+const ROLE_HOME_PROFILES: Record<MobileSessionUser['roleCode'], RoleHomeProfile> = {
+  OWNER: {
+    badge: 'Owner Command Desk',
+    badgeIcon: 'shield-checkmark-outline',
+    primaryCta: { label: 'New Bill', icon: 'add-circle', target: 'sales' },
+    secondaryCta: { label: 'Payment In', icon: 'wallet-outline', target: 'collections' },
+    shortcutKeys: ['quotations', 'purchases', 'dealers', 'staff', 'tracking', 'accounts', 'reports'],
+  },
+  ACCOUNTANT: {
+    badge: 'Accounts & GST Desk',
+    badgeIcon: 'calculator-outline',
+    primaryCta: { label: 'New Bill', icon: 'receipt-outline', target: 'sales' },
+    secondaryCta: { label: 'Add Purchase', icon: 'cart-outline', target: 'purchases' },
+    shortcutKeys: ['collections', 'khata', 'daybook', 'accounts', 'expenses', 'reports', 'attendance'],
+  },
+  SALES_MANAGER: {
+    badge: 'Sales Manager Hub',
+    badgeIcon: 'trending-up-outline',
+    primaryCta: { label: 'Approve Orders', icon: 'bag-handle-outline', target: 'orders' },
+    secondaryCta: { label: 'Parties & Team', icon: 'people-outline', target: 'dealers' },
+    shortcutKeys: ['sales', 'tracking', 'visits', 'deliveries', 'reports', 'products', 'attendance'],
+  },
+  SALES_REP: {
+    badge: 'Field Sales Workspace',
+    badgeIcon: 'compass-outline',
+    primaryCta: { label: 'Start Shop Visit', icon: 'location-outline', target: 'visits' },
+    secondaryCta: { label: 'Book Order', icon: 'bag-handle-outline', target: 'orders' },
+    shortcutKeys: ['collections', 'dealers', 'products', 'attendance', 'expenses', 'payroll'],
+  },
+  STORE_MANAGER: {
+    badge: 'Store & Dispatch Hub',
+    badgeIcon: 'cube-outline',
+    primaryCta: { label: 'Manage Stock', icon: 'layers-outline', target: 'inventory' },
+    secondaryCta: { label: 'Deliveries', icon: 'car-outline', target: 'deliveries' },
+    shortcutKeys: ['purchases', 'products', 'orders', 'attendance', 'expenses', 'payroll'],
+  },
+  TELECALLER: {
+    badge: 'Order Booking Desk',
+    badgeIcon: 'call-outline',
+    primaryCta: { label: 'Book Order', icon: 'bag-handle-outline', target: 'orders' },
+    secondaryCta: { label: 'Party Lookup', icon: 'people-outline', target: 'dealers' },
+    shortcutKeys: ['products', 'inventory', 'attendance', 'expenses', 'payroll'],
+  },
+};
 
 export function HomeScreen({
   user,
@@ -67,19 +121,22 @@ export function HomeScreen({
   onNavigate: (tab: MobileModuleKey) => void;
 }) {
   const perms = user.permissions;
+  const roleCode = user.roleCode;
+  const roleProfile = ROLE_HOME_PROFILES[roleCode] ?? ROLE_HOME_PROFILES.SALES_REP;
+
   const [preset, setPreset] = useState<RangePreset>('today');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+  const [localCounts, setLocalCounts] = useState({ dealers: 0, products: 0, orders: 0 });
   const [refreshing, setRefreshing] = useState(false);
 
   const loadDashboard = useCallback(async () => {
-    const [biz, prods, ords, invs] = await Promise.all([
-      getCachedBusinessProfile(),
+    const [dealers, prods, ords, invs] = await Promise.all([
+      getCachedDealers(),
       getCachedProducts(),
       getCachedOrders(),
       getCachedInvoices(),
     ]);
-    if (biz?.logoDataUrl) setLogoDataUrl(biz.logoDataUrl);
+    setLocalCounts({ dealers: dealers.length, products: prods.length, orders: ords.length });
 
     if (online) {
       try {
@@ -92,7 +149,6 @@ export function HomeScreen({
     }
 
     const totalSales = invs.reduce((s, i) => s + i.totalAmount, 0);
-    const totalOrders = ords.reduce((s, o) => s + o.totalAmount, 0);
     const totalStockValue = prods.reduce(
       (s, p) => s + p.currentStock * (p.purchasePrice ?? p.dealerPrice),
       0,
@@ -101,7 +157,7 @@ export function HomeScreen({
     setSummary({
       kpis: {
         totalSales,
-        totalOrders,
+        totalOrders: ords.length,
         totalPurchase: 0,
         totalCollection: invs.reduce((s, i) => s + i.paidAmount, 0),
         dealerOutstanding: invs.reduce((s, i) => s + i.balanceAmount, 0),
@@ -109,8 +165,10 @@ export function HomeScreen({
         totalStockValue,
         lowStockProductsCount,
         pendingOrdersCount: ords.filter((o) =>
-          ['PENDING', 'APPROVED', 'PARTIAL'].includes(o.status),
+          ['PENDING', 'APPROVED', 'PARTIAL', 'SUBMITTED'].includes(o.status),
         ).length,
+        pendingDeliveriesCount: 0,
+        dealerVisitsCount: 0,
       },
     });
   }, [online, preset]);
@@ -147,27 +205,324 @@ export function HomeScreen({
     PERMISSIONS.ORDERS_VIEW_OWN,
   ]);
 
+  const SHORTCUT_META: Record<
+    MobileModuleKey,
+    { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; bg: string; fg: string; show: boolean }
+  > = {
+    home: { label: 'Home', icon: 'home-outline', bg: COLORS.cardMuted, fg: COLORS.text, show: false },
+    apps: { label: 'More', icon: 'grid-outline', bg: COLORS.cardMuted, fg: COLORS.text, show: false },
+    notifications: { label: 'Alerts', icon: 'notifications-outline', bg: COLORS.cardMuted, fg: COLORS.text, show: false },
+    settings: { label: 'Settings', icon: 'settings-outline', bg: COLORS.cardMuted, fg: COLORS.text, show: true },
+    sales: { label: 'Bills', icon: 'receipt-outline', bg: COLORS.primarySoft, fg: COLORS.primary, show: canCreateSales },
+    quotations: { label: 'Estimate', icon: 'document-text-outline', bg: COLORS.violetSoft, fg: COLORS.violet, show: canCreateSales },
+    challans: { label: 'Challans', icon: 'car-outline', bg: COLORS.skySoft, fg: COLORS.sky, show: canCreateSales },
+    purchases: { label: 'Purchase', icon: 'cart-outline', bg: COLORS.skySoft, fg: COLORS.sky, show: hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]) },
+    inventory: { label: 'Stock', icon: 'layers-outline', bg: COLORS.emeraldSoft, fg: COLORS.emerald, show: perms.includes(PERMISSIONS.INVENTORY_VIEW) },
+    products: {
+      label: perms.includes(PERMISSIONS.PRODUCTS_MANAGE) ? 'Items' : 'Item Rates',
+      icon: 'cube-outline',
+      bg: COLORS.primarySoft,
+      fg: COLORS.primary,
+      show: canProducts,
+    },
+    orders: { label: 'Orders', icon: 'bag-handle-outline', bg: COLORS.amberSoft, fg: COLORS.amber, show: canOrders },
+    dealers: {
+      label: perms.includes(PERMISSIONS.DEALERS_VIEW) ? 'Parties' : 'My Parties',
+      icon: 'people-outline',
+      bg: COLORS.amberSoft,
+      fg: COLORS.amber,
+      show: canDealers,
+    },
+    suppliers: { label: 'Suppliers', icon: 'business-outline', bg: COLORS.roseSoft, fg: COLORS.rose, show: perms.includes(PERMISSIONS.SUPPLIERS_VIEW) },
+    collections: { label: 'Collect', icon: 'wallet-outline', bg: COLORS.emeraldSoft, fg: COLORS.emerald, show: canCollections },
+    khata: {
+      label: 'Khata',
+      icon: 'book-outline',
+      bg: COLORS.emeraldSoft,
+      fg: COLORS.emerald,
+      show: hasAnyPermission(perms, [PERMISSIONS.COLLECTIONS_VIEW, PERMISSIONS.DEALERS_VIEW, PERMISSIONS.ACCOUNTING_VIEW]),
+    },
+    deliveries: { label: 'Delivery', icon: 'navigate-outline', bg: COLORS.skySoft, fg: COLORS.sky, show: perms.includes(PERMISSIONS.DELIVERY_VIEW) },
+    visits: { label: 'Visits', icon: 'location-outline', bg: COLORS.amberSoft, fg: COLORS.amber, show: hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]) },
+    attendance: { label: 'Check-In', icon: 'camera-outline', bg: COLORS.primarySoft, fg: COLORS.primary, show: roleCode !== 'OWNER' },
+    payroll: {
+      label: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.ACCOUNTING_VIEW]) ? 'Payroll' : 'Payslips',
+      icon: 'cash-outline',
+      bg: COLORS.emeraldSoft,
+      fg: COLORS.emerald,
+      show: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.ACCOUNTING_VIEW, PERMISSIONS.ATTENDANCE_SELF]),
+    },
+    expenses: {
+      label: perms.includes(PERMISSIONS.EXPENSES_VIEW) ? 'Expenses' : 'My Claims',
+      icon: 'card-outline',
+      bg: COLORS.roseSoft,
+      fg: COLORS.rose,
+      show: hasAnyPermission(perms, [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.ATTENDANCE_SELF]),
+    },
+    accounts: { label: 'Accounts', icon: 'briefcase-outline', bg: COLORS.cardMuted, fg: COLORS.text, show: perms.includes(PERMISSIONS.ACCOUNTING_VIEW) },
+    daybook: { label: 'Day Book', icon: 'today-outline', bg: COLORS.amberSoft, fg: COLORS.amber, show: perms.includes(PERMISSIONS.ACCOUNTING_VIEW) },
+    reports: {
+      label: 'Reports',
+      icon: 'bar-chart-outline',
+      bg: COLORS.primarySoft,
+      fg: COLORS.primary,
+      show: hasAnyPermission(perms, [PERMISSIONS.REPORTS_SALES, PERMISSIONS.REPORTS_INVENTORY, PERMISSIONS.REPORTS_FINANCIAL, PERMISSIONS.REPORTS_STAFF]),
+    },
+    staff: { label: 'Staff', icon: 'id-card-outline', bg: COLORS.violetSoft, fg: COLORS.violet, show: hasAnyPermission(perms, [PERMISSIONS.STAFF_VIEW, PERMISSIONS.STAFF_MANAGE]) },
+    tracking: { label: 'Staff Map', icon: 'map-outline', bg: COLORS.skySoft, fg: COLORS.sky, show: perms.includes(PERMISSIONS.LOCATION_VIEW_TEAM) },
+  };
+
+  const shortcuts = roleProfile.shortcutKeys
+    .map((key) => ({ key, ...SHORTCUT_META[key] }))
+    .filter((item) => item.show)
+    .slice(0, 5);
+
+  const primaryCta =
+    roleProfile.primaryCta && SHORTCUT_META[roleProfile.primaryCta.target].show
+      ? roleProfile.primaryCta
+      : null;
+  const secondaryCta =
+    roleProfile.secondaryCta && SHORTCUT_META[roleProfile.secondaryCta.target].show
+      ? roleProfile.secondaryCta
+      : null;
+
   const k = summary?.kpis;
 
-  type ShortTile = {
-    key: MobileModuleKey;
-    label: string;
-    icon: React.ComponentProps<typeof Ionicons>['name'];
-    bg: string;
-    fg: string;
-    show: boolean;
-  };
-  const quickRaw: ShortTile[] = [
-    { key: 'quotations', label: 'Estimate', icon: 'document-text-outline', bg: COLORS.violetSoft, fg: COLORS.violet, show: canCreateSales },
-    { key: 'dealers', label: 'Parties', icon: 'people-outline', bg: COLORS.amberSoft, fg: COLORS.amber, show: canDealers },
-    { key: 'products', label: 'Items', icon: 'cube-outline', bg: COLORS.primarySoft, fg: COLORS.primary, show: canProducts },
-    { key: 'purchases', label: 'Purchase', icon: 'cart-outline', bg: COLORS.skySoft, fg: COLORS.sky, show: hasAnyPermission(perms, [PERMISSIONS.PURCHASE_VIEW, PERMISSIONS.PURCHASE_MANAGE]) },
-    { key: 'orders', label: 'Orders', icon: 'bag-handle-outline', bg: COLORS.cardMuted, fg: COLORS.text, show: canOrders },
-    { key: 'attendance', label: 'Check-In', icon: 'camera-outline', bg: COLORS.primarySoft, fg: COLORS.primary, show: user.roleCode !== 'OWNER' },
-    { key: 'visits', label: 'Visits', icon: 'location-outline', bg: COLORS.amberSoft, fg: COLORS.amber, show: hasAnyPermission(perms, [PERMISSIONS.VISITS_SELF, PERMISSIONS.VISITS_VIEW_ALL]) },
-    { key: 'expenses', label: 'Expenses', icon: 'card-outline', bg: COLORS.roseSoft, fg: COLORS.rose, show: hasAnyPermission(perms, [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.ATTENDANCE_SELF]) },
-  ];
-  const shortcuts = quickRaw.filter((s) => s.show).slice(0, 5);
+  function renderRoleKpis() {
+    if (!summary) {
+      return (
+        <View style={styles.kpiGrid}>
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <SkeletonPulseCard key={idx} height={74} style={{ width: '48.4%' }} />
+          ))}
+        </View>
+      );
+    }
+
+    if (roleCode === 'SALES_REP') {
+      return (
+        <StaggerCard index={3} style={styles.kpiGrid}>
+          <KpiMetricCard
+            label="Field Visits"
+            value={String(k?.dealerVisitsCount ?? 0)}
+            sub={preset === 'today' ? 'Today logged' : 'This month'}
+            icon="location-outline"
+            tone="amber"
+            onPress={() => onNavigate('visits')}
+          />
+          <KpiMetricCard
+            label="Orders Booked"
+            value={String(k?.totalOrders ?? localCounts.orders)}
+            sub={k?.pendingOrdersCount ? `${k.pendingOrdersCount} pending` : undefined}
+            icon="bag-handle-outline"
+            tone="indigo"
+            onPress={() => onNavigate('orders')}
+          />
+          <KpiMetricCard
+            label="My Parties"
+            value={String(localCounts.dealers)}
+            sub="Assigned shops"
+            icon="people-outline"
+            tone="violet"
+            onPress={() => onNavigate('dealers')}
+          />
+          <KpiMetricCard
+            label="Payment Entry"
+            value="Collect"
+            sub="Cash / UPI / Cheque"
+            icon="wallet-outline"
+            tone="emerald"
+            onPress={() => onNavigate('collections')}
+          />
+        </StaggerCard>
+      );
+    }
+
+    if (roleCode === 'STORE_MANAGER') {
+      return (
+        <StaggerCard index={3} style={styles.kpiGrid}>
+          <KpiMetricCard
+            label="Stock Value"
+            value={formatInr(k?.totalStockValue)}
+            sub={k?.lowStockProductsCount ? `${k.lowStockProductsCount} low stock` : undefined}
+            icon="layers-outline"
+            tone="violet"
+            onPress={() => onNavigate('inventory')}
+          />
+          <KpiMetricCard
+            label="Pending Orders"
+            value={String(k?.pendingOrdersCount ?? 0)}
+            sub="Ready to dispatch"
+            icon="bag-handle-outline"
+            tone="indigo"
+            onPress={() => onNavigate('orders')}
+          />
+          <KpiMetricCard
+            label="Deliveries"
+            value={String(k?.pendingDeliveriesCount ?? 0)}
+            sub="Open dispatches"
+            icon="car-outline"
+            tone="sky"
+            onPress={() => onNavigate('deliveries')}
+          />
+          <KpiMetricCard
+            label="Catalog Items"
+            value={String(localCounts.products)}
+            sub="Active SKUs"
+            icon="cube-outline"
+            tone="emerald"
+            onPress={() => onNavigate('products')}
+          />
+        </StaggerCard>
+      );
+    }
+
+    if (roleCode === 'TELECALLER') {
+      return (
+        <StaggerCard index={3} style={styles.kpiGrid}>
+          <KpiMetricCard
+            label="Orders Booked"
+            value={String(k?.totalOrders ?? localCounts.orders)}
+            sub={k?.pendingOrdersCount ? `${k.pendingOrdersCount} pending` : undefined}
+            icon="bag-handle-outline"
+            tone="indigo"
+            onPress={() => onNavigate('orders')}
+          />
+          <KpiMetricCard
+            label="Active Parties"
+            value={String(localCounts.dealers)}
+            sub="Search directory"
+            icon="people-outline"
+            tone="amber"
+            onPress={() => onNavigate('dealers')}
+          />
+          <KpiMetricCard
+            label="Item Rates"
+            value={String(localCounts.products)}
+            sub="Check prices & stock"
+            icon="pricetag-outline"
+            tone="emerald"
+            onPress={() => onNavigate('products')}
+          />
+          <KpiMetricCard
+            label="Low Stock Alerts"
+            value={String(k?.lowStockProductsCount ?? 0)}
+            sub="Check before booking"
+            icon="alert-circle-outline"
+            tone="violet"
+            onPress={() => onNavigate('inventory')}
+          />
+        </StaggerCard>
+      );
+    }
+
+    if (roleCode === 'ACCOUNTANT') {
+      return (
+        <StaggerCard index={3} style={styles.kpiGrid}>
+          <KpiMetricCard
+            label="Sales"
+            value={formatInr(k?.totalSales)}
+            icon="receipt-outline"
+            tone="indigo"
+            onPress={() => onNavigate('sales')}
+          />
+          <KpiMetricCard
+            label="Collected"
+            value={formatInr(k?.totalCollection)}
+            icon="wallet-outline"
+            tone="emerald"
+            onPress={() => onNavigate('collections')}
+          />
+          <KpiMetricCard
+            label="Party Dues"
+            value={formatInr(k?.dealerOutstanding)}
+            icon="people-outline"
+            tone="amber"
+            onPress={() => onNavigate('khata')}
+          />
+          <KpiMetricCard
+            label="Supplier Payable"
+            value={formatInr(k?.supplierOutstanding)}
+            sub={k?.totalPurchase ? `${formatInr(k.totalPurchase)} purchased` : undefined}
+            icon="cart-outline"
+            tone="violet"
+            onPress={() => onNavigate('purchases')}
+          />
+        </StaggerCard>
+      );
+    }
+
+    if (roleCode === 'SALES_MANAGER') {
+      return (
+        <StaggerCard index={3} style={styles.kpiGrid}>
+          <KpiMetricCard
+            label="Sales"
+            value={formatInr(k?.totalSales)}
+            icon="receipt-outline"
+            tone="indigo"
+            onPress={() => onNavigate('sales')}
+          />
+          <KpiMetricCard
+            label="Orders"
+            value={String(k?.totalOrders ?? 0)}
+            sub={k?.pendingOrdersCount ? `${k.pendingOrdersCount} pending` : undefined}
+            icon="bag-handle-outline"
+            tone="sky"
+            onPress={() => onNavigate('orders')}
+          />
+          <KpiMetricCard
+            label="Party Dues"
+            value={formatInr(k?.dealerOutstanding)}
+            icon="people-outline"
+            tone="amber"
+            onPress={() => onNavigate('dealers')}
+          />
+          <KpiMetricCard
+            label="Field Visits"
+            value={String(k?.dealerVisitsCount ?? 0)}
+            icon="location-outline"
+            tone="emerald"
+            onPress={() => onNavigate('visits')}
+          />
+        </StaggerCard>
+      );
+    }
+
+    // OWNER default
+    return (
+      <StaggerCard index={3} style={styles.kpiGrid}>
+        <KpiMetricCard
+          label="Sales"
+          value={formatInr(k?.totalSales)}
+          icon="receipt-outline"
+          tone="indigo"
+          onPress={() => onNavigate('sales')}
+        />
+        <KpiMetricCard
+          label="Received"
+          value={formatInr(k?.totalCollection)}
+          icon="wallet-outline"
+          tone="emerald"
+          onPress={() => onNavigate('collections')}
+        />
+        <KpiMetricCard
+          label="Party Dues"
+          value={formatInr(k?.dealerOutstanding)}
+          icon="people-outline"
+          tone="amber"
+          onPress={() => onNavigate('dealers')}
+        />
+        <KpiMetricCard
+          label="Stock Value"
+          value={formatInr(k?.totalStockValue)}
+          sub={k?.lowStockProductsCount ? `${k.lowStockProductsCount} low` : undefined}
+          icon="cube-outline"
+          tone="violet"
+          onPress={() => onNavigate('inventory')}
+        />
+      </StaggerCard>
+    );
+  }
 
   return (
     <ScrollView
@@ -175,35 +530,19 @@ export function HomeScreen({
       contentContainerStyle={commonStyles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />}
     >
-      {/* 1. Compact Apple Business Card */}
-      <StaggerCard index={0} style={styles.bizCard}>
-        <View style={styles.logoFrame}>
-          {logoDataUrl ? (
-            <Image source={{ uri: logoDataUrl }} style={styles.logoImg} resizeMode="contain" />
-          ) : (
-            <Image
-              source={require('../../assets/icon.png')}
-              style={[styles.logoImg, { borderRadius: 9 }]}
-              resizeMode="cover"
-            />
-          )}
+      {/* 1. Role Workspace Badge + Staff Attendance (No duplicate D.G.Yard One header bar) */}
+      <StaggerCard index={0} style={styles.roleStrip}>
+        <View style={styles.rolePill}>
+          <Ionicons name={roleProfile.badgeIcon} size={13} color={COLORS.primary} />
+          <Text style={styles.rolePillTxt}>{roleProfile.badge}</Text>
         </View>
-        <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={styles.bizName}>
-            {user.business.name}
+        {user.branch?.name ? (
+          <Text numberOfLines={1} style={styles.branchTxt}>
+            {user.branch.name}
           </Text>
-          <Text numberOfLines={1} style={styles.userSub}>
-            {user.fullName} • {user.roleName}
-          </Text>
-        </View>
-        <StatusPill
-          label={online ? 'Online' : 'Offline'}
-          icon={online ? 'cloud-done-outline' : 'cloud-offline-outline'}
-          tone={online ? 'emerald' : 'amber'}
-        />
+        ) : null}
       </StaggerCard>
 
-      {/* 2. Staff Attendance Strip */}
       {attendancePhase?.isStaff && (
         <StaggerCard
           index={1}
@@ -232,11 +571,11 @@ export function HomeScreen({
           <View style={{ flex: 1 }}>
             <Text style={styles.attTitle}>
               {attendancePhase.promptType === 'CHECK_IN'
-                ? 'Duty Check-In Due'
+                ? 'Duty Check-In Required'
                 : attendancePhase.promptType === 'CHECK_OUT'
-                  ? `Shift Done (${workingHoursEnd})`
+                  ? `Shift Done (${workingHoursEnd}) — Check Out`
                   : attendancePhase.checkedOut
-                    ? 'Attendance Done'
+                    ? 'Today Duty Completed'
                     : `On Duty (${workingHoursStart}–${workingHoursEnd})`}
             </Text>
           </View>
@@ -269,32 +608,43 @@ export function HomeScreen({
         </StaggerCard>
       )}
 
-      {/* 3. Apple-Style 1-Tap Counter Actions */}
-      {(canCreateSales || canCollections) && (
+      {/* 2. Role-Specific 1-Tap Action Row */}
+      {(primaryCta || secondaryCta) && (
         <StaggerCard index={2} style={styles.counterRow}>
-          {canCreateSales && (
-            <PressableScale onPress={() => onNavigate('sales')} style={styles.primaryCounterBtn}>
-              <Ionicons name="add-circle" size={16} color="#FFFFFF" />
-              <Text style={styles.primaryCounterTxt}>New Bill</Text>
+          {primaryCta && (
+            <PressableScale
+              onPress={() => onNavigate(primaryCta.target)}
+              style={styles.primaryCounterBtn}
+            >
+              <Ionicons name={primaryCta.icon} size={16} color="#FFFFFF" />
+              <Text style={styles.primaryCounterTxt}>{primaryCta.label}</Text>
             </PressableScale>
           )}
-          {canCollections ? (
-            <PressableScale onPress={() => onNavigate('collections')} style={styles.secondaryCounterBtn}>
-              <Ionicons name="wallet-outline" size={15} color={COLORS.violet} />
-              <Text style={styles.secondaryCounterTxt}>Payment In</Text>
+          {secondaryCta && (
+            <PressableScale
+              onPress={() => onNavigate(secondaryCta.target)}
+              style={styles.secondaryCounterBtn}
+            >
+              <Ionicons name={secondaryCta.icon} size={15} color={COLORS.violet} />
+              <Text style={styles.secondaryCounterTxt}>{secondaryCta.label}</Text>
             </PressableScale>
-          ) : canCreateSales ? (
-            <PressableScale onPress={() => onNavigate('quotations')} style={styles.secondaryCounterBtn}>
-              <Ionicons name="document-text-outline" size={15} color={COLORS.violet} />
-              <Text style={styles.secondaryCounterTxt}>Estimate</Text>
-            </PressableScale>
-          ) : null}
+          )}
         </StaggerCard>
       )}
 
-      {/* 4. Period Toggle + Clean KPIs */}
+      {/* 3. Period Toggle + Role-Specific KPIs */}
       <View style={styles.rowBetween}>
-        <Text style={styles.secHeading}>OVERVIEW</Text>
+        <Text style={styles.secHeading}>
+          {roleCode === 'OWNER'
+            ? 'BUSINESS OVERVIEW'
+            : roleCode === 'SALES_REP'
+              ? 'MY FIELD ACTIVITY'
+              : roleCode === 'STORE_MANAGER'
+                ? 'WAREHOUSE & DISPATCH'
+                : roleCode === 'ACCOUNTANT'
+                  ? 'ACCOUNTS & CASHFLOW'
+                  : 'WORKSPACE OVERVIEW'}
+        </Text>
         <SegmentedControl
           value={preset}
           onChange={setPreset}
@@ -305,63 +655,9 @@ export function HomeScreen({
         />
       </View>
 
-      {!summary ? (
-        <View style={styles.kpiGrid}>
-          {Array.from({ length: 4 }).map((_, idx) => (
-            <SkeletonPulseCard key={idx} height={74} style={{ width: '48.4%' }} />
-          ))}
-        </View>
-      ) : (
-        <StaggerCard index={3} style={styles.kpiGrid}>
-          {canCreateSales && (
-            <KpiMetricCard
-              label="Sales"
-              value={formatInr(k?.totalSales)}
-              icon="receipt-outline"
-              tone="indigo"
-              onPress={() => onNavigate('sales')}
-            />
-          )}
-          {canCollections && (
-            <KpiMetricCard
-              label="Received"
-              value={formatInr(k?.totalCollection)}
-              icon="wallet-outline"
-              tone="emerald"
-              onPress={() => onNavigate('collections')}
-            />
-          )}
-          {canDealers && (
-            <KpiMetricCard
-              label="Party Dues"
-              value={formatInr(k?.dealerOutstanding)}
-              icon="people-outline"
-              tone="amber"
-              onPress={() => onNavigate('dealers')}
-            />
-          )}
-          {perms.includes(PERMISSIONS.INVENTORY_VIEW) ? (
-            <KpiMetricCard
-              label="Stock Value"
-              value={formatInr(k?.totalStockValue)}
-              sub={k?.lowStockProductsCount ? `${k.lowStockProductsCount} low` : undefined}
-              icon="cube-outline"
-              tone="violet"
-              onPress={() => onNavigate('inventory')}
-            />
-          ) : canOrders ? (
-            <KpiMetricCard
-              label="Orders"
-              value={formatInr(k?.totalOrders)}
-              icon="bag-handle-outline"
-              tone="sky"
-              onPress={() => onNavigate('orders')}
-            />
-          ) : null}
-        </StaggerCard>
-      )}
+      {renderRoleKpis()}
 
-      {/* 5. Apple Squircle Quick Access */}
+      {/* 4. Role Quick Access */}
       <SectionTitle title="Quick Access" actionLabel="All Modules" onAction={() => onNavigate('apps')} />
       <StaggerCard index={4} style={styles.chipGrid}>
         {shortcuts.map((s) => (
@@ -388,7 +684,7 @@ export function HomeScreen({
         </PressableScale>
       </StaggerCard>
 
-      {/* 6. Compact Sync Card */}
+      {/* 5. Compact Sync Card */}
       {(pendingCount > 0 || !online) && (
         <View style={styles.syncCard}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
@@ -422,31 +718,25 @@ export function HomeScreen({
 }
 
 const styles = StyleSheet.create({
-  bizCard: {
+  roleStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 11,
-    ...SHADOWS.card,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  logoFrame: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.bg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 2,
+  rolePill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: '#C9DBD5',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  logoImg: { width: '100%', height: '100%' },
-  bizName: { ...FONT.bold, fontSize: 13.5, color: COLORS.text, letterSpacing: -0.2 },
-  userSub: { ...FONT.medium, fontSize: 10.5, color: COLORS.muted, marginTop: 1 },
+  rolePillTxt: { ...FONT.bold, fontSize: 11, color: COLORS.primary },
+  branchTxt: { ...FONT.medium, fontSize: 11, color: COLORS.muted, flexShrink: 1 },
   attCard: {
     flexDirection: 'row',
     alignItems: 'center',

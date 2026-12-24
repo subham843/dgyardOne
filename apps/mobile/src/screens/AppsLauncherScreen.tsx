@@ -289,6 +289,25 @@ export function AppsLauncherScreen({
     );
   };
 
+  const isStaffMember = user.roleCode !== 'OWNER';
+  const roleBadgeLabel =
+    user.roleCode === 'OWNER'
+      ? 'OWNER'
+      : user.roleCode.replace(/_/g, ' ');
+
+  const sectionLabels =
+    user.roleCode === 'SALES_REP'
+      ? { first: 'Field Sales', second: 'My Duty & Claims', third: 'Account & App' }
+      : user.roleCode === 'STORE_MANAGER'
+        ? { first: 'Inventory & Dispatch', second: 'My Duty & Claims', third: 'Account & App' }
+        : user.roleCode === 'TELECALLER'
+          ? { first: 'Order Desk & Catalog', second: 'My Duty & Claims', third: 'Account & App' }
+          : user.roleCode === 'ACCOUNTANT'
+            ? { first: 'Billing, Purchase & Parties', second: 'My Duty & Claims', third: 'Accounts & Reports' }
+            : isStaffMember
+              ? { first: 'Sales & Parties', second: 'Team & Duty', third: 'Reports & App' }
+              : { first: 'Billing & Parties', second: 'Team & Operations', third: 'Accounts & Setup' };
+
   return (
     <ScrollView style={commonStyles.screen} contentContainerStyle={commonStyles.content}>
       <StaggerCard index={0} style={styles.profileBanner}>
@@ -302,12 +321,12 @@ export function AppsLauncherScreen({
             {user.roleName} • {user.mobile}
           </Text>
         </View>
-        <StatusPill label="MENU" icon="apps-outline" tone="indigo" />
+        <StatusPill label={roleBadgeLabel} icon="shield-outline" tone="indigo" />
       </StaggerCard>
 
-      {renderGroupedSection('Billing & Parties', commerceModules, 1)}
-      {renderGroupedSection('Field & Team', operationsModules, 2)}
-      {renderGroupedSection('Accounts & Setup', financeSystemModules, 3)}
+      {renderGroupedSection(sectionLabels.first, commerceModules, 1)}
+      {renderGroupedSection(sectionLabels.second, operationsModules, 2)}
+      {renderGroupedSection(sectionLabels.third, financeSystemModules, 3)}
 
       <PressableScale onPress={() => void onLogout()} style={styles.logoutBtn}>
         <Ionicons name="log-out-outline" size={15} color={COLORS.rose} />

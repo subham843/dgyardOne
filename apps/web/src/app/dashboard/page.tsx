@@ -354,9 +354,85 @@ export default function DashboardPage() {
     PERMISSIONS.ATTENDANCE_VIEW_ALL,
   ]);
 
+  const roleCode = user?.roleCode ?? 'OWNER';
+  const roleHeroConfig: Record<
+    string,
+    { badge: string; heading: string; subtitle: string; gradient: string }
+  > = {
+    OWNER: {
+      badge: 'Owner Command Center',
+      heading:
+        loading || !k
+          ? 'Loading business overview...'
+          : `${formatInr(k.totalSales)} Sales • ${formatInr(k.totalCollection)} Collected`,
+      subtitle:
+        loading || !k
+          ? 'Syncing live billing, stock, and team operations.'
+          : `${k.pendingOrdersCount} pending order(s), ${k.pendingDeliveriesCount} pending delivery(s), ${k.lowStockProductsCount} low-stock alert(s)`,
+      gradient: 'from-slate-900 via-emerald-950 to-slate-900',
+    },
+    ACCOUNTANT: {
+      badge: 'Accounts & GST Desk',
+      heading:
+        loading || !k
+          ? 'Loading accounts overview...'
+          : `${formatInr(k.totalCollection)} Collected • ${formatInr(k.totalPurchase)} Purchases`,
+      subtitle:
+        loading || !k
+          ? 'Syncing invoices, payables, receivables, and ledgers.'
+          : `Party Dues: ${formatInr(k.dealerOutstanding)} • Supplier Payable: ${formatInr(k.supplierOutstanding)}`,
+      gradient: 'from-slate-900 via-slate-800 to-emerald-950',
+    },
+    SALES_MANAGER: {
+      badge: 'Sales Manager Hub',
+      heading:
+        loading || !k
+          ? 'Loading sales team overview...'
+          : `${formatInr(k.totalSales)} Sales • ${k.totalOrders} Order(s)`,
+      subtitle:
+        loading || !k
+          ? 'Syncing order approvals, party dues, and field activity.'
+          : `${k.pendingOrdersCount} pending order approval(s) • ${k.dealerVisitsCount} field visit(s)`,
+      gradient: 'from-slate-900 via-teal-950 to-slate-900',
+    },
+    SALES_REP: {
+      badge: 'Field Sales Executive Workspace',
+      heading: `Welcome, ${user?.fullName || 'Executive'}`,
+      subtitle:
+        loading || !k
+          ? 'Mark your Check-In to start field visits, dealer orders, and collections.'
+          : `${k.dealerVisitsCount} field visit(s) logged • ${k.totalOrders} order(s) active`,
+      gradient: 'from-emerald-950 via-teal-900 to-slate-900',
+    },
+    TELECALLER: {
+      badge: 'Order Booking Desk',
+      heading: `Order Desk • ${user?.fullName || 'Operator'}`,
+      subtitle:
+        loading || !k
+          ? 'Ready to book party orders and verify live stock rates.'
+          : `${k.pendingOrdersCount} pending order(s) • ${k.lowStockProductsCount} low-stock item(s)`,
+      gradient: 'from-slate-900 via-indigo-950 to-slate-900',
+    },
+    STORE_MANAGER: {
+      badge: 'Store & Dispatch Hub',
+      heading:
+        loading || !k
+          ? 'Loading warehouse & stock...'
+          : `${formatInr(k.totalStockValue)} Stock Value • ${k.pendingDeliveriesCount} Dispatches`,
+      subtitle:
+        loading || !k
+          ? 'Syncing batches, low stock, and pending dispatches.'
+          : `${k.lowStockProductsCount} low stock • ${k.nearExpiryProductsCount} near expiry • ${k.pendingOrdersCount} orders to pack`,
+      gradient: 'from-slate-900 via-amber-950 to-slate-900',
+    },
+  };
+  const activeHero = roleHeroConfig[roleCode] ?? roleHeroConfig.OWNER;
+
+  const isFieldOrDeskOnly = roleCode === 'SALES_REP' || roleCode === 'TELECALLER';
+
   const primaryCards = k
     ? [
-        ...(canViewSales
+        ...(canViewSales && !isFieldOrDeskOnly
           ? [
               {
                 label: 'Total Sales',
@@ -368,7 +444,7 @@ export default function DashboardPage() {
               },
             ]
           : []),
-        ...(canViewCollections
+        ...(canViewCollections && roleCode !== 'SALES_REP'
           ? [
               {
                 label: 'Collections',
@@ -380,7 +456,7 @@ export default function DashboardPage() {
               },
             ]
           : []),
-        ...(canViewDealers
+        ...(canViewDealers && roleCode !== 'SALES_REP'
           ? [
               {
                 label: userPerms.includes(PERMISSIONS.DEALERS_VIEW)
@@ -394,7 +470,7 @@ export default function DashboardPage() {
               },
             ]
           : []),
-        ...(canViewInventory
+        ...(canViewInventory && !isFieldOrDeskOnly
           ? [
               {
                 label: 'Stock Value',
@@ -443,41 +519,54 @@ export default function DashboardPage() {
       title="Home"
       subtitle="Sales, stock, payments & team overview"
     >
-      {/* Hero Summary & Quick Launch Strip */}
+      {/* Hero Summary & Role Quick Launch Strip */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-        className="mb-6 overflow-hidden rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 p-6 text-white shadow-xl shadow-indigo-950/15"
+        className={`mb-6 overflow-hidden rounded-3xl bg-gradient-to-r ${activeHero.gradient} p-6 text-white shadow-xl shadow-slate-950/15`}
       >
         <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-indigo-200 backdrop-blur-md">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-emerald-200 backdrop-blur-md">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              D.G.Yard One Command Center
+              {activeHero.badge}
             </div>
             <h2 className="mt-2.5 text-xl font-bold tracking-tight sm:text-2xl">
-              {loading || !k
-                ? 'Loading business overview...'
-                : canViewSales
-                  ? `${formatInr(k.totalSales)} Sales • ${formatInr(k.totalCollection)} Collected`
-                  : `Welcome, ${user?.fullName || 'Team'} (${user?.roleName || 'Staff'})`}
+              {activeHero.heading}
             </h2>
-            <p className="mt-1 text-xs text-slate-300">
-              {loading || !k
-                ? 'Syncing live billing, inventory, and field performance.'
-                : [
-                    canViewOrders ? `${k.pendingOrdersCount} pending order(s)` : null,
-                    canViewDeliveries ? `${k.pendingDeliveriesCount} pending delivery(s)` : null,
-                    canViewInventory ? `${k.lowStockProductsCount} low-stock alert(s)` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(', ') || `${user?.business.name || 'Workspace'} active`}
-            </p>
+            <p className="mt-1 text-xs text-slate-300">{activeHero.subtitle}</p>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {canCreateSale && (
+            {roleCode === 'SALES_REP' && (
+              <Link
+                href="/visits"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-emerald-50"
+              >
+                <span>Start Field Visit</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-emerald-700" />
+              </Link>
+            )}
+            {roleCode === 'STORE_MANAGER' && (
+              <>
+                <Link
+                  href="/inventory"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-emerald-50"
+                >
+                  <span>Stock &amp; Batches</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-emerald-700" />
+                </Link>
+                <Link
+                  href="/deliveries"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-white/25"
+                >
+                  <span>Deliveries</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </>
+            )}
+            {roleCode !== 'SALES_REP' && roleCode !== 'STORE_MANAGER' && canCreateSale && (
               <Link
                 href="/sales"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-indigo-50"
@@ -486,16 +575,31 @@ export default function DashboardPage() {
                 <ArrowUpRight className="h-3.5 w-3.5 text-indigo-600" />
               </Link>
             )}
-            {!canCreateSale && canBookOrder && (
+            {(!canCreateSale || roleCode === 'SALES_REP' || roleCode === 'TELECALLER' || roleCode === 'SALES_MANAGER') &&
+              canBookOrder &&
+              roleCode !== 'STORE_MANAGER' && (
+                <Link
+                  href="/order-booking"
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold shadow-sm transition-all ${
+                    roleCode === 'TELECALLER' || !canCreateSale
+                      ? 'bg-white text-slate-900 hover:bg-indigo-50'
+                      : 'bg-white/15 text-white backdrop-blur-md hover:bg-white/25'
+                  }`}
+                >
+                  <span>Book New Order</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
+            {roleCode === 'ACCOUNTANT' && (
               <Link
-                href="/order-booking"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-indigo-50"
+                href="/accounts"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-white/25"
               >
-                <span>Book New Order</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Accounts &amp; Cash Book</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
               </Link>
             )}
-            {canViewPurchases && (
+            {roleCode !== 'SALES_REP' && roleCode !== 'TELECALLER' && canViewPurchases && (
               <Link
                 href="/purchases"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-white/25"
@@ -509,7 +613,7 @@ export default function DashboardPage() {
                 href="/products"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-white/25"
               >
-                <span>Products &amp; Brands</span>
+                <span>{userPerms.includes(PERMISSIONS.PRODUCTS_MANAGE) ? 'Products & Brands' : 'Item Rates'}</span>
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </Link>
             )}

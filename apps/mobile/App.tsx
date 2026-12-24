@@ -118,7 +118,7 @@ import { SuppliersScreen } from './src/screens/SuppliersScreen';
 import { VisitsScreen } from './src/screens/VisitsScreen';
 
 const MODULE_TITLES: Record<MobileModuleKey, string> = {
-  home: 'D.G.Yard One',
+  home: 'Home',
   sales: 'Bills',
   products: 'Items',
   orders: 'Orders',
@@ -145,7 +145,58 @@ const MODULE_TITLES: Record<MobileModuleKey, string> = {
   settings: 'Settings',
 };
 
-const CORE_DOCK_TABS: MobileModuleKey[] = ['home', 'sales', 'products', 'orders', 'apps'];
+interface DockTabDef {
+  key: MobileModuleKey;
+  label: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  activeIcon: React.ComponentProps<typeof Ionicons>['name'];
+}
+
+function getRoleDockTabs(activeUser: MobileSessionUser | null): DockTabDef[] {
+  const homeTab: DockTabDef = { key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home' };
+  const moreTab: DockTabDef = { key: 'apps', label: 'More', icon: 'grid-outline', activeIcon: 'grid' };
+  if (!activeUser) return [homeTab, moreTab];
+
+  const roleTabsMap: Record<MobileSessionUser['roleCode'], DockTabDef[]> = {
+    OWNER: [
+      { key: 'sales', label: 'Bills', icon: 'receipt-outline', activeIcon: 'receipt' },
+      { key: 'products', label: 'Items', icon: 'cube-outline', activeIcon: 'cube' },
+      { key: 'staff', label: 'Staff', icon: 'people-outline', activeIcon: 'people' },
+    ],
+    ACCOUNTANT: [
+      { key: 'sales', label: 'Bills', icon: 'receipt-outline', activeIcon: 'receipt' },
+      { key: 'purchases', label: 'Purchase', icon: 'cart-outline', activeIcon: 'cart' },
+      { key: 'accounts', label: 'Accounts', icon: 'briefcase-outline', activeIcon: 'briefcase' },
+    ],
+    SALES_MANAGER: [
+      { key: 'orders', label: 'Orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle' },
+      { key: 'sales', label: 'Bills', icon: 'receipt-outline', activeIcon: 'receipt' },
+      { key: 'dealers', label: 'Parties', icon: 'people-outline', activeIcon: 'people' },
+    ],
+    SALES_REP: [
+      { key: 'visits', label: 'Visits', icon: 'location-outline', activeIcon: 'location' },
+      { key: 'orders', label: 'Orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle' },
+      { key: 'dealers', label: 'Parties', icon: 'people-outline', activeIcon: 'people' },
+    ],
+    STORE_MANAGER: [
+      { key: 'inventory', label: 'Stock', icon: 'layers-outline', activeIcon: 'layers' },
+      { key: 'products', label: 'Items', icon: 'cube-outline', activeIcon: 'cube' },
+      { key: 'orders', label: 'Orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle' },
+    ],
+    TELECALLER: [
+      { key: 'orders', label: 'Orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle' },
+      { key: 'dealers', label: 'Parties', icon: 'people-outline', activeIcon: 'people' },
+      { key: 'products', label: 'Rates', icon: 'pricetag-outline', activeIcon: 'pricetag' },
+    ],
+  };
+
+  const candidates = roleTabsMap[activeUser.roleCode] ?? roleTabsMap.SALES_REP;
+  return [
+    homeTab,
+    ...candidates.filter((t) => canOpenMobileModule(t.key, activeUser)),
+    moreTab,
+  ];
+}
 
 function canOpenMobileModule(
   mod: MobileModuleKey,
@@ -405,7 +456,8 @@ export default function App() {
     }
 
     if (activeModule !== 'home') {
-      const fallback: MobileModuleKey = CORE_DOCK_TABS.includes(activeModule) ? 'home' : 'apps';
+      const roleDockKeys = getRoleDockTabs(user).map((t) => t.key);
+      const fallback: MobileModuleKey = roleDockKeys.includes(activeModule) ? 'home' : 'apps';
       setActiveModule(fallback);
       return true;
     }
@@ -910,43 +962,8 @@ export default function App() {
   }
 
   const perms = user.permissions;
-  const dockItems: Array<{
-    key: MobileModuleKey;
-    label: string;
-    icon: React.ComponentProps<typeof Ionicons>['name'];
-    activeIcon: React.ComponentProps<typeof Ionicons>['name'];
-    show: boolean;
-  }> = [
-    { key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home', show: true },
-    {
-      key: 'sales',
-      label: 'Bills',
-      icon: 'receipt-outline',
-      activeIcon: 'receipt',
-      show: hasAnyPermission(perms, [PERMISSIONS.SALES_CREATE, PERMISSIONS.SALES_VIEW]),
-    },
-    {
-      key: 'products',
-      label: 'Items',
-      icon: 'cube-outline',
-      activeIcon: 'cube',
-      show: hasAnyPermission(perms, [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_MANAGE]),
-    },
-    {
-      key: 'orders',
-      label: 'Orders',
-      icon: 'bag-handle-outline',
-      activeIcon: 'bag-handle',
-      show: hasAnyPermission(perms, [
-        PERMISSIONS.ORDERS_BOOK,
-        PERMISSIONS.ORDERS_VIEW_OWN,
-        PERMISSIONS.ORDERS_VIEW_ALL,
-      ]),
-    },
-    { key: 'apps', label: 'More', icon: 'grid-outline', activeIcon: 'grid', show: true },
-  ];
-  const visibleDock = dockItems.filter((d) => d.show);
-  const isSubModule = !CORE_DOCK_TABS.includes(activeModule);
+  const visibleDock = getRoleDockTabs(user);
+  const isSubModule = !visibleDock.some((d) => d.key === activeModule);
   const canGoBack = isSubModule || activeModule !== 'home';
 
   return (
@@ -977,15 +994,19 @@ export default function App() {
           )}
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.headerTitle}>
-              {activeModule === 'dealers' &&
-              hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE])
-                ? 'Parties'
-                : activeModule === 'products' && !perms.includes(PERMISSIONS.PRODUCTS_MANAGE)
-                  ? 'Item Rates'
-                  : MODULE_TITLES[activeModule]}
+              {activeModule === 'home'
+                ? user.business.name
+                : activeModule === 'dealers' &&
+                    hasAnyPermission(perms, [PERMISSIONS.DEALERS_VIEW, PERMISSIONS.DEALERS_MANAGE])
+                  ? 'Parties'
+                  : activeModule === 'products' && !perms.includes(PERMISSIONS.PRODUCTS_MANAGE)
+                    ? 'Item Rates'
+                    : MODULE_TITLES[activeModule]}
             </Text>
             <Text numberOfLines={1} style={styles.headerSub}>
-              {user.business.name}
+              {activeModule === 'home'
+                ? `${user.fullName} • ${user.roleName}`
+                : `${user.business.name} • ${user.roleName}`}
             </Text>
           </View>
         </View>
