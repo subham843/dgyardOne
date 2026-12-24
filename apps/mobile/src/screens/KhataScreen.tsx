@@ -14,6 +14,7 @@ import {
 import { PAYMENT_MODES, PERMISSIONS, hasAnyPermission, type PaymentMode } from '@dgyard/shared';
 import { EmptyNotice, IosSearchBar, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { QuickPartyModal, QuickSupplierModal } from '../components/QuickMasterModals';
 import { mobileApiFetch } from '../lib/api';
 import { COLORS, RADIUS, commonStyles, formatInr, formatShortDate } from '../lib/theme';
 
@@ -70,6 +71,10 @@ export function KhataScreen({
     PERMISSIONS.SUPPLIERS_VIEW,
     PERMISSIONS.ACCOUNTING_VIEW,
   ]);
+  const canAddDealer = permissions.includes(PERMISSIONS.DEALERS_MANAGE);
+  const canAddSupplier = permissions.includes(PERMISSIONS.SUPPLIERS_MANAGE);
+  const [quickDealerInitial, setQuickDealerInitial] = useState<string | null>(null);
+  const [quickSupInitial, setQuickSupInitial] = useState<string | null>(null);
 
   const [tab, setTab] = useState<KhataTab>('receivable');
   const [search, setSearch] = useState('');
@@ -509,11 +514,92 @@ export function KhataScreen({
         title={partyType === 'DEALER' ? 'Select Customer / Dealer' : 'Select Supplier'}
         placeholder="Search party name or mobile..."
         items={pickerItems}
+        addNewLabel={
+          partyType === 'DEALER'
+            ? canAddDealer
+              ? '+ New Party'
+              : undefined
+            : canAddSupplier
+              ? '+ New Supplier'
+              : undefined
+        }
+        onAddNew={
+          partyType === 'DEALER' && canAddDealer
+            ? (q) => {
+                setPickerOpen(false);
+                setQuickDealerInitial(q);
+              }
+            : partyType === 'SUPPLIER' && canAddSupplier
+              ? (q) => {
+                  setPickerOpen(false);
+                  setQuickSupInitial(q);
+                }
+              : undefined
+        }
         onSelect={(item) => {
           setPartyId(item.id);
           setPickerOpen(false);
         }}
         onClose={() => setPickerOpen(false)}
+      />
+
+      <QuickPartyModal
+        visible={quickDealerInitial !== null}
+        online={online}
+        initialName={quickDealerInitial ?? ''}
+        onClose={() => setQuickDealerInitial(null)}
+        onCreated={(created) => {
+          setSummary((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  dealers: [
+                    {
+                      id: created.id,
+                      name: created.name,
+                      shopName: created.shopName,
+                      mobile: created.mobile,
+                      netBalance: created.outstanding,
+                      overdueAmount: 0,
+                      maxOverdueDays: 0,
+                    },
+                    ...prev.dealers.filter((d) => d.id !== created.id),
+                  ],
+                }
+              : prev,
+          );
+          setPartyId(created.id);
+          setQuickDealerInitial(null);
+          setSuccess(`Party "${created.shopName}" created & selected.`);
+        }}
+      />
+
+      <QuickSupplierModal
+        visible={quickSupInitial !== null}
+        online={online}
+        initialName={quickSupInitial ?? ''}
+        onClose={() => setQuickSupInitial(null)}
+        onCreated={(created) => {
+          setSummary((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  suppliers: [
+                    {
+                      id: created.id,
+                      name: created.name,
+                      mobile: created.mobile,
+                      netPayable: created.openingBalance,
+                    },
+                    ...prev.suppliers.filter((s) => s.id !== created.id),
+                  ],
+                }
+              : prev,
+          );
+          setPartyId(created.id);
+          setQuickSupInitial(null);
+          setSuccess(`Supplier "${created.name}" created & selected.`);
+        }}
       />
     </ScrollView>
   );

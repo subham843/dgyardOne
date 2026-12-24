@@ -26,6 +26,8 @@ export function SearchPickerModal({
   items,
   keepOpen = false,
   selectedCounts,
+  addNewLabel,
+  onAddNew,
   onSelect,
   onClose,
 }: {
@@ -35,6 +37,8 @@ export function SearchPickerModal({
   items: PickerItem[];
   keepOpen?: boolean;
   selectedCounts?: Record<string, number>;
+  addNewLabel?: string;
+  onAddNew?: (initialQuery: string) => void;
   onSelect: (item: PickerItem) => void;
   onClose: () => void;
 }) {
@@ -51,14 +55,32 @@ export function SearchPickerModal({
       .slice(0, 80);
   }, [items, query]);
 
+  const trimmedQuery = query.trim();
+
+  function triggerAddNew() {
+    if (!onAddNew) return;
+    const typed = trimmedQuery;
+    setQuery('');
+    onAddNew(typed);
+  }
+
   return (
     <Modal visible={visible} animationType="none" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.title}>{title}</Text>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Text style={styles.closeText}>Done</Text>
-          </TouchableOpacity>
+          <Text numberOfLines={1} style={[styles.title, { flex: 1 }]}>
+            {title}
+          </Text>
+          <View style={styles.headerActions}>
+            {onAddNew ? (
+              <TouchableOpacity onPress={triggerAddNew} style={styles.addBtn}>
+                <Text style={styles.addBtnText}>{addNewLabel || '+ New'}</Text>
+              </TouchableOpacity>
+            ) : null}
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+              <Text style={styles.closeText}>Done</Text>
+            </TouchableOpacity>
+          </View>
         </View>
         <View style={styles.searchWrap}>
           <IosSearchBar value={query} onChangeText={setQuery} placeholder={placeholder} />
@@ -106,7 +128,16 @@ export function SearchPickerModal({
           }}
           ListEmptyComponent={
             <View style={styles.emptyBox}>
-              <Text style={styles.empty}>No matching items found. Sync masters if offline.</Text>
+              <Text style={styles.empty}>No matching items found.</Text>
+              {onAddNew ? (
+                <TouchableOpacity onPress={triggerAddNew} style={styles.emptyAddBtn}>
+                  <Text style={styles.emptyAddTxt}>
+                    {trimmedQuery
+                      ? `${addNewLabel || '+ Add'} "${trimmedQuery}"`
+                      : addNewLabel || '+ Add New'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           }
         />
@@ -131,8 +162,21 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.card,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+    gap: 8,
   },
-  title: { fontSize: 17, fontWeight: '800', color: COLORS.text },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  title: { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  addBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  addBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   closeBtn: {
     backgroundColor: COLORS.primarySoft,
     borderRadius: RADIUS.pill,
@@ -159,6 +203,13 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
   rowSub: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
   chevron: { fontSize: 18, color: COLORS.mutedLight, fontWeight: '600' },
-  emptyBox: { padding: 28, alignItems: 'center' },
+  emptyBox: { padding: 28, alignItems: 'center', gap: 12 },
   empty: { fontSize: 13, color: COLORS.muted, textAlign: 'center' },
+  emptyAddBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  emptyAddTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
 });

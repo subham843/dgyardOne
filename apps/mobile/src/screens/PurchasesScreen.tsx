@@ -17,6 +17,7 @@ import {
   StatusPill,
 } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { QuickProductModal, QuickSupplierModal } from '../components/QuickMasterModals';
 import { mobileApiFetch } from '../lib/api';
 import { scanPurchaseBillFromCameraOrGallery } from '../lib/mlkit-scanner';
 import {
@@ -99,6 +100,10 @@ export function PurchasesScreen({
   onQueueUpdated: () => Promise<void>;
 }) {
   const canManage = permissions.includes(PERMISSIONS.PURCHASE_MANAGE);
+  const canAddSupplier = permissions.includes(PERMISSIONS.SUPPLIERS_MANAGE);
+  const canAddItem = permissions.includes(PERMISSIONS.PRODUCTS_MANAGE);
+  const [quickSupFor, setQuickSupFor] = useState<{ target: 'bill' | 'pay'; initial: string } | null>(null);
+  const [quickItemFor, setQuickItemFor] = useState<{ lineIdx: number | null; initial: string } | null>(null);
   const [tab, setTab] = useState<PurchaseTab>(canManage ? 'create' : 'bills');
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
@@ -629,9 +634,19 @@ export function PurchasesScreen({
 
           <View style={[styles.rowBetween, { marginTop: 12 }]}>
             <Text style={commonStyles.label}>Items &amp; Batch Stock-In</Text>
-            <TouchableOpacity onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
-              <Text style={styles.multiAddTxt}>+ Multi-Add Products</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {canAddItem && (
+                <TouchableOpacity
+                  onPress={() => setQuickItemFor({ lineIdx: null, initial: quickProdQuery.trim() })}
+                  style={[styles.multiAddBtn, { backgroundColor: COLORS.violetSoft }]}
+                >
+                  <Text style={[styles.multiAddTxt, { color: COLORS.violet }]}>+ New Item</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
+                <Text style={styles.multiAddTxt}>+ Multi-Add Products</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           <TextInput
@@ -962,6 +977,16 @@ export function PurchasesScreen({
         title="Select Supplier"
         placeholder="Search supplier name, mobile or GSTIN..."
         items={supplierPickerItems}
+        addNewLabel={canAddSupplier ? '+ New Supplier' : undefined}
+        onAddNew={
+          canAddSupplier
+            ? (q) => {
+                const target = supplierPickerTarget === 'pay' ? 'pay' : 'bill';
+                setSupplierPickerTarget(null);
+                setQuickSupFor({ target, initial: q });
+              }
+            : undefined
+        }
         onClose={() => setSupplierPickerTarget(null)}
         onSelect={(item) => {
           if (supplierPickerTarget === 'bill') setSupplierId(item.id);
@@ -979,6 +1004,16 @@ export function PurchasesScreen({
           title: p.name,
           subtitle: `${p.sku} • Cost: ${formatInr(p.purchasePrice ?? p.dealerPrice)}`,
         }))}
+        addNewLabel={canAddItem ? '+ New Item' : undefined}
+        onAddNew={
+          canAddItem
+            ? (q) => {
+                const idx = productPickerIdx;
+                setProductPickerIdx(null);
+                setQuickItemFor({ lineIdx: idx, initial: q });
+              }
+            : undefined
+        }
         onClose={() => setProductPickerIdx(null)}
         onSelect={(item) => {
           const prod = productMap.get(item.id);
@@ -1025,8 +1060,70 @@ export function PurchasesScreen({
         }))}
         keepOpen
         selectedCounts={lineCounts}
+        addNewLabel={canAddItem ? '+ New Item' : undefined}
+        onAddNew={
+          canAddItem
+            ? (q) => {
+                setMultiAddOpen(false);
+                setQuickItemFor({ lineIdx: null, initial: q });
+              }
+            : undefined
+        }
         onClose={() => setMultiAddOpen(false)}
         onSelect={(item) => quickAddBillLine(item.id)}
+      />
+
+      <QuickSupplierModal
+        visible={quickSupFor !== null}
+        online={online}
+        initialName={quickSupFor?.initial ?? ''}
+        onClose={() => setQuickSupFor(null)}
+        onCreated={(created) => {
+          setSuppliers((prev) => [
+            { id: created.id, name: created.name, mobile: created.mobile, gstin: created.gstin },
+            ...prev.filter((s) => s.id !== created.id),
+          ]);
+          if (quickSupFor?.target === 'pay') setPaySupplierId(created.id);
+          else setSupplierId(created.id);
+          setQuickSupFor(null);
+          setSuccess(`Supplier "${created.name}" created & selected.`);
+        }}
+      />
+
+      <QuickProductModal
+        visible={quickItemFor !== null}
+        online={online}
+        initialName={quickItemFor?.initial ?? ''}
+        onClose={() => setQuickItemFor(null)}
+        onCreated={(created) => {
+          setProducts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+          const costRate = String(created.purchasePrice ?? created.dealerPrice);
+          const taxPct = String(created.taxPercent || 18);
+          const idx = quickItemFor?.lineIdx ?? null;
+          setLines((prev) => {
+            if (idx !== null && prev[idx]) {
+              return prev.map((r, i) =>
+                i === idx
+                  ? { ...r, productId: created.id, purchaseRate: costRate, taxPercent: taxPct, customRate: false }
+                  : r,
+              );
+            }
+            return [
+              ...prev,
+              {
+                productId: created.id,
+                quantity: '1',
+                purchaseRate: costRate,
+                taxPercent: taxPct,
+                batchNumber: '',
+                expiryDate: '',
+              },
+            ];
+          });
+          setQuickProdQuery('');
+          setQuickItemFor(null);
+          setSuccess(`Item "${created.name}" created & added.`);
+        }}
       />
     </ScrollView>
   );

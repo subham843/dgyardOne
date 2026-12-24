@@ -30,6 +30,7 @@ import {
   StatusPill,
 } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { QuickPartyModal, QuickProductModal } from '../components/QuickMasterModals';
 import { LottieSuccessBanner } from '../components/MotionMobile';
 import { mobileApiFetch } from '../lib/api';
 import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
@@ -98,6 +99,8 @@ export function SalesScreen({
 }) {
   const canCreate = permissions.includes(PERMISSIONS.SALES_CREATE);
   const canReturn = permissions.includes(PERMISSIONS.SALES_RETURN);
+  const canAddParty = permissions.includes(PERMISSIONS.DEALERS_MANAGE);
+  const canAddItem = permissions.includes(PERMISSIONS.PRODUCTS_MANAGE);
   const [tab, setTab] = useState<SalesTab>(canCreate ? 'create' : 'register');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
@@ -195,6 +198,8 @@ export function SalesScreen({
   const [previewInvoice, setPreviewInvoice] = useState<MobileInvoiceDetail | null>(null);
 
   const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [quickPartyFor, setQuickPartyFor] = useState<{ target: 'sale' | 'return'; initial: string } | null>(null);
+  const [quickItemFor, setQuickItemFor] = useState<{ lineIdx: number | null; initial: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [scanningBarcode, setScanningBarcode] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -672,7 +677,14 @@ export function SalesScreen({
             </View>
           </View>
 
-          <Text style={commonStyles.label}>Customer / Party</Text>
+          <View style={[styles.rowBetween, { marginBottom: 4 }]}>
+            <Text style={[commonStyles.label, { marginBottom: 0 }]}>Customer / Party</Text>
+            {canAddParty && (
+              <TouchableOpacity onPress={() => setQuickPartyFor({ target: 'sale', initial: '' })}>
+                <Text style={styles.moreToggleTxt}>+ New Party</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <TouchableOpacity
             onPress={() => setDealerPickerMode('sale')}
             style={[commonStyles.input, { marginBottom: 12 }]}
@@ -685,10 +697,20 @@ export function SalesScreen({
           </TouchableOpacity>
 
           <View style={[styles.rowBetween, { marginBottom: 6 }]}>
-            <Text style={commonStyles.label}>Items</Text>
-            <TouchableOpacity onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
-              <Text style={styles.multiAddTxt}>+ Pick Items</Text>
-            </TouchableOpacity>
+            <Text style={[commonStyles.label, { marginBottom: 0 }]}>Items</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {canAddItem && (
+                <TouchableOpacity
+                  onPress={() => setQuickItemFor({ lineIdx: null, initial: quickProdQuery.trim() })}
+                  style={[styles.multiAddBtn, { backgroundColor: COLORS.violetSoft }]}
+                >
+                  <Text style={[styles.multiAddTxt, { color: COLORS.violet }]}>+ New Item</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity onPress={() => setMultiAddOpen(true)} style={styles.multiAddBtn}>
+                <Text style={styles.multiAddTxt}>+ Pick Items</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           <TextInput
@@ -1145,6 +1167,16 @@ export function SalesScreen({
         title="Select Dealer"
         placeholder="Search shop, owner, mobile or city..."
         items={dealerPickerItems}
+        addNewLabel={canAddParty ? '+ New Party' : undefined}
+        onAddNew={
+          canAddParty
+            ? (q) => {
+                const target = dealerPickerMode === 'return' ? 'return' : 'sale';
+                setDealerPickerMode(null);
+                setQuickPartyFor({ target, initial: q });
+              }
+            : undefined
+        }
         onClose={() => setDealerPickerMode(null)}
         onSelect={(item) => {
           if (dealerPickerMode === 'sale') setDealerId(item.id);
@@ -1174,6 +1206,16 @@ export function SalesScreen({
         title="Select Product"
         placeholder="Search product name, SKU or barcode..."
         items={productPickerItems}
+        addNewLabel={canAddItem ? '+ New Item' : undefined}
+        onAddNew={
+          canAddItem
+            ? (q) => {
+                const idx = productPickerIdx;
+                setProductPickerIdx(null);
+                setQuickItemFor({ lineIdx: idx, initial: q });
+              }
+            : undefined
+        }
         onClose={() => setProductPickerIdx(null)}
         onSelect={(item) => {
           if (productPickerIdx !== null) {
@@ -1207,8 +1249,65 @@ export function SalesScreen({
         items={productPickerItems}
         keepOpen
         selectedCounts={cartCounts}
+        addNewLabel={canAddItem ? '+ New Item' : undefined}
+        onAddNew={
+          canAddItem
+            ? (q) => {
+                setMultiAddOpen(false);
+                setQuickItemFor({ lineIdx: null, initial: q });
+              }
+            : undefined
+        }
         onClose={() => setMultiAddOpen(false)}
         onSelect={(item) => quickAddCartProduct(item.id)}
+      />
+
+      <QuickPartyModal
+        visible={quickPartyFor !== null}
+        online={online}
+        initialName={quickPartyFor?.initial ?? ''}
+        onClose={() => setQuickPartyFor(null)}
+        onCreated={(created) => {
+          setDealers((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+          if (quickPartyFor?.target === 'return') setRetDealerId(created.id);
+          else setDealerId(created.id);
+          setQuickPartyFor(null);
+          setSuccess(`Party "${created.shopName}" created & selected.`);
+        }}
+      />
+
+      <QuickProductModal
+        visible={quickItemFor !== null}
+        online={online}
+        initialName={quickItemFor?.initial ?? ''}
+        onClose={() => setQuickItemFor(null)}
+        onCreated={(created) => {
+          setProducts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+          const rate = String(created.dealerPrice > 0 ? created.dealerPrice : created.sellingPrice);
+          const targetIdx = quickItemFor?.lineIdx ?? null;
+          setCart((prev) => {
+            if (targetIdx !== null && prev[targetIdx]) {
+              return prev.map((r, i) =>
+                i === targetIdx
+                  ? { ...r, productId: created.id, unitPrice: rate, discountPercent: '0', customRate: false }
+                  : r,
+              );
+            }
+            return [
+              ...prev,
+              {
+                productId: created.id,
+                quantity: '1',
+                freeQuantity: '0',
+                discountPercent: '0',
+                unitPrice: rate,
+              },
+            ];
+          });
+          setQuickProdQuery('');
+          setQuickItemFor(null);
+          setSuccess(`Item "${created.name}" created & added to bill.`);
+        }}
       />
 
       <InvoiceSheetModal

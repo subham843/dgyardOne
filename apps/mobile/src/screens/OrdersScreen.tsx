@@ -16,6 +16,7 @@ import {
   StatusPill,
 } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { QuickPartyModal, QuickProductModal } from '../components/QuickMasterModals';
 import { mobileApiFetch } from '../lib/api';
 import { scanBarcodeFromCamera } from '../lib/mlkit-scanner';
 import {
@@ -65,6 +66,10 @@ export function OrdersScreen({
 }) {
   const canBook = permissions.includes(PERMISSIONS.ORDERS_BOOK);
   const canApprove = permissions.includes(PERMISSIONS.ORDERS_APPROVE);
+  const canAddParty = permissions.includes(PERMISSIONS.DEALERS_MANAGE);
+  const canAddItem = permissions.includes(PERMISSIONS.PRODUCTS_MANAGE);
+  const [quickPartyInitial, setQuickPartyInitial] = useState<string | null>(null);
+  const [quickItemFor, setQuickItemFor] = useState<{ lineIdx: number | null; initial: string } | null>(null);
   const [tab, setTab] = useState<OrderTab>(canBook ? 'book' : 'list');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [products, setProducts] = useState<CachedProduct[]>([]);
@@ -739,6 +744,15 @@ export function OrdersScreen({
         title="Select Customer / Dealer"
         placeholder="Search shop, owner or city..."
         items={dealerItems}
+        addNewLabel={canAddParty ? '+ New Party' : undefined}
+        onAddNew={
+          canAddParty
+            ? (q) => {
+                setDealerPickerOpen(false);
+                setQuickPartyInitial(q);
+              }
+            : undefined
+        }
         onClose={() => setDealerPickerOpen(false)}
         onSelect={(item) => {
           setDealerId(item.id);
@@ -751,6 +765,16 @@ export function OrdersScreen({
         title="Select Product"
         placeholder="Search product, SKU or barcode..."
         items={productItems}
+        addNewLabel={canAddItem ? '+ New Item' : undefined}
+        onAddNew={
+          canAddItem
+            ? (q) => {
+                const idx = productPickerIdx;
+                setProductPickerIdx(null);
+                setQuickItemFor({ lineIdx: idx, initial: q });
+              }
+            : undefined
+        }
         onClose={() => setProductPickerIdx(null)}
         onSelect={(item) => {
           if (productPickerIdx !== null) {
@@ -784,8 +808,63 @@ export function OrdersScreen({
         items={productItems}
         keepOpen
         selectedCounts={cartCounts}
+        addNewLabel={canAddItem ? '+ New Item' : undefined}
+        onAddNew={
+          canAddItem
+            ? (q) => {
+                setMultiAddOpen(false);
+                setQuickItemFor({ lineIdx: null, initial: q });
+              }
+            : undefined
+        }
         onClose={() => setMultiAddOpen(false)}
         onSelect={(item) => quickAddCartProduct(item.id)}
+      />
+
+      <QuickPartyModal
+        visible={quickPartyInitial !== null}
+        online={online}
+        initialName={quickPartyInitial ?? ''}
+        onClose={() => setQuickPartyInitial(null)}
+        onCreated={(created) => {
+          setDealers((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+          setDealerId(created.id);
+          setQuickPartyInitial(null);
+          setSuccess(`Party "${created.shopName}" created & selected.`);
+        }}
+      />
+
+      <QuickProductModal
+        visible={quickItemFor !== null}
+        online={online}
+        initialName={quickItemFor?.initial ?? ''}
+        onClose={() => setQuickItemFor(null)}
+        onCreated={(created) => {
+          setProducts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+          const rate = String(created.dealerPrice > 0 ? created.dealerPrice : created.sellingPrice);
+          const idx = quickItemFor?.lineIdx ?? null;
+          setCart((prev) => {
+            if (idx !== null && prev[idx]) {
+              return prev.map((r, i) =>
+                i === idx
+                  ? { ...r, productId: created.id, unitPrice: rate, discountPercent: '0', customRate: false }
+                  : r,
+              );
+            }
+            return [
+              ...prev,
+              {
+                productId: created.id,
+                quantity: '1',
+                freeQuantity: '0',
+                discountPercent: '0',
+                unitPrice: rate,
+              },
+            ];
+          });
+          setQuickItemFor(null);
+          setSuccess(`Item "${created.name}" created & added to order.`);
+        }}
       />
     </ScrollView>
   );

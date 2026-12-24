@@ -9,7 +9,9 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import { PERMISSIONS } from '@dgyard/shared';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { QuickPartyModal } from '../components/QuickMasterModals';
 import { mobileApiFetch } from '../lib/api';
 import { requestForegroundLocationWithDisclosure } from '../lib/location-permission';
 import { enqueueOfflineAction, getCachedDealers } from '../lib/offline-db';
@@ -36,14 +38,20 @@ interface VisitRow {
 }
 
 export function VisitsScreen({
+  online = true,
+  permissions = [],
   preselectedDealerId,
   onClearPreselect,
   onQueueUpdated,
 }: {
+  online?: boolean;
+  permissions?: string[];
   preselectedDealerId?: string | null;
   onClearPreselect?: () => void;
   onQueueUpdated: () => Promise<void>;
 }) {
+  const canAddParty = permissions.includes(PERMISSIONS.DEALERS_MANAGE);
+  const [quickPartyInitial, setQuickPartyInitial] = useState<string | null>(null);
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [dealerId, setDealerId] = useState('');
   const [note, setNote] = useState('');
@@ -391,10 +399,31 @@ export function VisitsScreen({
         title="Select Dealer for Visit"
         placeholder="Search shop or mobile..."
         items={dealerItems}
+        addNewLabel={canAddParty ? '+ New Party' : undefined}
+        onAddNew={
+          canAddParty
+            ? (q) => {
+                setPickerOpen(false);
+                setQuickPartyInitial(q);
+              }
+            : undefined
+        }
         onClose={() => setPickerOpen(false)}
         onSelect={(item) => {
           setDealerId(item.id);
           setPickerOpen(false);
+        }}
+      />
+
+      <QuickPartyModal
+        visible={quickPartyInitial !== null}
+        online={online}
+        initialName={quickPartyInitial ?? ''}
+        onClose={() => setQuickPartyInitial(null)}
+        onCreated={(created) => {
+          setDealers((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+          setDealerId(created.id);
+          setQuickPartyInitial(null);
         }}
       />
     </ScrollView>

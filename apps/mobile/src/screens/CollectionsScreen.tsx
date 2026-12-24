@@ -15,6 +15,7 @@ import {
   StatusPill,
 } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { QuickPartyModal } from '../components/QuickMasterModals';
 import { mobileApiFetch } from '../lib/api';
 import {
   enqueueOfflineAction,
@@ -51,6 +52,8 @@ export function CollectionsScreen({
   onQueueUpdated: () => Promise<void>;
 }) {
   const canCreate = permissions.includes(PERMISSIONS.COLLECTIONS_CREATE);
+  const canAddParty = permissions.includes(PERMISSIONS.DEALERS_MANAGE);
+  const [quickPartyInitial, setQuickPartyInitial] = useState<string | null>(null);
   const [tab, setTab] = useState<'create' | 'list'>(canCreate ? 'create' : 'list');
   const [dealers, setDealers] = useState<CachedDealer[]>([]);
   const [receipts, setReceipts] = useState<CollectionRow[]>([]);
@@ -208,7 +211,14 @@ export function CollectionsScreen({
         <View style={commonStyles.card}>
           <Text style={commonStyles.cardTitle}>Record Customer / Dealer Payment</Text>
 
-          <Text style={commonStyles.label}>Customer / Dealer *</Text>
+          <View style={styles.rowBetween}>
+            <Text style={commonStyles.label}>Customer / Dealer *</Text>
+            {canAddParty && (
+              <TouchableOpacity onPress={() => setQuickPartyInitial('')}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primary }}>+ New Party</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <TouchableOpacity
             onPress={() => setPickerOpen(true)}
             style={[commonStyles.input, { marginBottom: 12 }]}
@@ -356,11 +366,34 @@ export function CollectionsScreen({
         title="Select Customer / Dealer"
         placeholder="Search shop name or mobile..."
         items={pickerItems}
+        addNewLabel={canAddParty ? '+ New Party' : undefined}
+        onAddNew={
+          canAddParty
+            ? (q) => {
+                setPickerOpen(false);
+                setQuickPartyInitial(q);
+              }
+            : undefined
+        }
         onClose={() => setPickerOpen(false)}
         onSelect={(item) => {
           setDealerId(item.id);
           setInvoiceId('');
           setPickerOpen(false);
+        }}
+      />
+
+      <QuickPartyModal
+        visible={quickPartyInitial !== null}
+        online={online}
+        initialName={quickPartyInitial ?? ''}
+        onClose={() => setQuickPartyInitial(null)}
+        onCreated={(created) => {
+          setDealers((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+          setDealerId(created.id);
+          setInvoiceId('');
+          setQuickPartyInitial(null);
+          setSuccess(`Party "${created.shopName}" created & selected.`);
         }}
       />
     </ScrollView>

@@ -1064,6 +1064,8 @@ export default function App() {
         )}
         {activeModule === 'visits' && (
           <VisitsScreen
+            online={online}
+            permissions={user.permissions}
             preselectedDealerId={preselectDealerId}
             onClearPreselect={() => setPreselectDealerId(null)}
             onQueueUpdated={refreshSyncMeta}

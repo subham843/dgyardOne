@@ -17,6 +17,7 @@ import {
 } from '@dgyard/shared';
 import { EmptyNotice, SegmentedControl, StatusPill } from '../components/IosUi';
 import { SearchPickerModal, type PickerItem } from '../components/SearchPickerModal';
+import { QuickPartyModal, QuickProductModal } from '../components/QuickMasterModals';
 import { mobileApiFetch } from '../lib/api';
 import { formatMobileCompanySignature } from '../lib/email-share';
 import {
@@ -79,6 +80,10 @@ export function QuotationsScreen({
   permissions?: string[];
 }) {
   const canCreate = permissions.includes(PERMISSIONS.SALES_CREATE);
+  const canAddParty = permissions.includes(PERMISSIONS.DEALERS_MANAGE);
+  const canAddItem = permissions.includes(PERMISSIONS.PRODUCTS_MANAGE);
+  const [quickPartyInitial, setQuickPartyInitial] = useState<string | null>(null);
+  const [quickItemFor, setQuickItemFor] = useState<{ lineIdx: number; initial: string } | null>(null);
   const [tab, setTab] = useState<QuoteTab>('list');
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -446,7 +451,14 @@ export function QuotationsScreen({
         <View style={commonStyles.card}>
           <Text style={commonStyles.cardTitle}>New Quotation / Estimate</Text>
 
-          <Text style={commonStyles.label}>Customer / Dealer *</Text>
+          <View style={styles.rowBetween}>
+            <Text style={commonStyles.label}>Customer / Dealer *</Text>
+            {canAddParty && (
+              <TouchableOpacity onPress={() => setQuickPartyInitial('')}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primary }}>+ New Party</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <TouchableOpacity onPress={() => setDealerPickerOpen(true)} style={[commonStyles.input, { marginBottom: 10 }]}>
             <Text style={{ color: dealerId ? COLORS.text : COLORS.muted, fontWeight: '600' }}>
               {dealers.find((d) => d.id === dealerId)?.shopName || 'Select Customer / Dealer...'}
@@ -589,6 +601,15 @@ export function QuotationsScreen({
         title="Select Customer / Dealer"
         placeholder="Search customer or dealer..."
         items={dealerPickerItems}
+        addNewLabel={canAddParty ? '+ New Party' : undefined}
+        onAddNew={
+          canAddParty
+            ? (q) => {
+                setDealerPickerOpen(false);
+                setQuickPartyInitial(q);
+              }
+            : undefined
+        }
         onSelect={(item) => {
           setDealerId(item.id);
           setDealerPickerOpen(false);
@@ -601,6 +622,16 @@ export function QuotationsScreen({
         title="Select Product"
         placeholder="Search product name or SKU..."
         items={productPickerItems}
+        addNewLabel={canAddItem ? '+ New Item' : undefined}
+        onAddNew={
+          canAddItem
+            ? (q) => {
+                const idx = prodPickerIdx ?? 0;
+                setProdPickerIdx(null);
+                setQuickItemFor({ lineIdx: idx, initial: q });
+              }
+            : undefined
+        }
         onSelect={(item) => {
           if (prodPickerIdx === null) return;
           const p = productMap.get(item.id);
@@ -611,6 +642,36 @@ export function QuotationsScreen({
           setProdPickerIdx(null);
         }}
         onClose={() => setProdPickerIdx(null)}
+      />
+
+      <QuickPartyModal
+        visible={quickPartyInitial !== null}
+        online={online}
+        initialName={quickPartyInitial ?? ''}
+        onClose={() => setQuickPartyInitial(null)}
+        onCreated={(created) => {
+          setDealers((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+          setDealerId(created.id);
+          setQuickPartyInitial(null);
+          setSuccess(`Party "${created.shopName}" created & selected.`);
+        }}
+      />
+
+      <QuickProductModal
+        visible={quickItemFor !== null}
+        online={online}
+        initialName={quickItemFor?.initial ?? ''}
+        onClose={() => setQuickItemFor(null)}
+        onCreated={(created) => {
+          setProducts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+          const rate = String(created.dealerPrice > 0 ? created.dealerPrice : created.sellingPrice);
+          const idx = quickItemFor?.lineIdx ?? 0;
+          setLines((prev) =>
+            prev.map((r, i) => (i === idx ? { ...r, productId: created.id, unitPrice: rate } : r)),
+          );
+          setQuickItemFor(null);
+          setSuccess(`Item "${created.name}" created & added.`);
+        }}
       />
     </ScrollView>
   );
