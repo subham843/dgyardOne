@@ -24,108 +24,158 @@ export interface ExistingProductHsnRef {
 }
 
 export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
-  // Cosmetics, Beauty & Personal Care (Chapter 33 / 34)
+  // Cosmetics, Beauty & Personal Care (Chapter 33 / 34 / 82 / 96)
   {
     code: '33041000',
     description: 'Lip Make-up (Lipstick, Lip Gloss, Lip Balm)',
     gstPercent: 18,
-    keywords: ['lipstick', 'lip gloss', 'lipgloss', 'lip balm', 'lipbalm', 'lip liner', 'lip tint', 'lipstain', 'matte lip'],
+    keywords: [
+      'lipstick', 'lipstik', 'lip gloss', 'lipgloss', 'lip balm', 'lipbalm',
+      'lip liner', 'lip tint', 'lipstain', 'matte lip', 'liquid lip', 'lip',
+    ],
   },
   {
     code: '33042000',
     description: 'Eye Make-up (Kajal, Mascara, Eyeliner, Eyeshadow)',
     gstPercent: 18,
-    keywords: ['kajal', 'mascara', 'eyeliner', 'eye liner', 'eyeshadow', 'eye shadow', 'eyebrow', 'kohl', 'lash'],
+    keywords: [
+      'kajal', 'mascara', 'eyeliner', 'eye liner', 'eyeshadow', 'eye shadow',
+      'eyebrow', 'eye brow', 'kohl', 'lash', 'eyelash',
+    ],
   },
   {
     code: '33043000',
-    description: 'Manicure & Pedicure (Nail Polish, Nail Remover)',
+    description: 'Manicure & Pedicure (Nail Polish, Remover)',
     gstPercent: 18,
-    keywords: ['nail polish', 'nailpaint', 'nail paint', 'nail enamel', 'nail remover', 'manicure', 'pedicure', 'cuticle'],
+    keywords: [
+      'nail polish', 'nailpolish', 'nailpaint', 'nail paint', 'nail enamel',
+      'nail remover', 'manicure', 'pedicure', 'cuticle', 'acetone',
+    ],
   },
   {
     code: '330491',
-    description: 'Face Powder, Compact & Talcum Powder',
+    description: 'Face Powder, Compact, Talcum & Sindoor',
     gstPercent: 18,
-    keywords: ['compact', 'face powder', 'talcum', 'talc', 'loose powder', 'setting powder', 'blush powder', 'sindoor'],
+    keywords: [
+      'compact', 'face powder', 'talcum', 'talc', 'loose powder', 'setting powder',
+      'blush', 'bronzer', 'sindoor', 'sindur', 'kumkum', 'powder',
+    ],
   },
   {
     code: '330499',
-    description: 'Skin Care, Face Cream, Serum, Lotion, Sunscreen & Foundation',
+    description: 'Skin Care, Cream, Face Wash, Serum, Lotion, Makeup & Cosmetics',
     gstPercent: 18,
     keywords: [
-      'cream', 'moisturizer', 'moisturiser', 'face wash', 'facewash', 'cleanser', 'serum',
-      'toner', 'sunscreen', 'spf', 'lotion', 'body lotion', 'cold cream', 'day cream',
-      'night cream', 'bb cream', 'cc cream', 'foundation', 'concealer', 'primer',
-      'highlighter', 'contour', 'facial', 'scrub', 'face mask', 'sheet mask', 'cosmetic',
-      'makeup', 'make-up', 'aloe vera gel', 'vitamin c', 'niacinamide', 'retinol', 'hyaluronic',
+      'cream', 'moisturizer', 'moisturiser', 'face wash', 'facewash', 'face pack', 'facepack',
+      'cleanser', 'micellar', 'serum', 'toner', 'sunscreen', 'sunblock', 'spf',
+      'lotion', 'body lotion', 'cold cream', 'day cream', 'night cream', 'bb cream',
+      'cc cream', 'foundation', 'concealer', 'primer', 'highlighter', 'contour',
+      'facial', 'scrub', 'face mask', 'sheet mask', 'peel off', 'ubtan', 'bleach',
+      'rose water', 'gulab jal', 'cosmetic', 'cosmetics', 'makeup', 'make-up', 'beauty',
+      'aloe vera', 'aloe', 'vitamin c', 'niacinamide', 'retinol', 'hyaluronic',
+      'charcoal', 'wax', 'hair removal', 'veet', 'boroplus', 'boroline',
+      'lakme', 'maybelline', 'loreal', 'garnier', 'nivea', 'ponds', 'vaseline',
+      'mamaearth', 'cetaphil', 'minimalist', 'plum', 'biotique', 'olay', 'lotus', 'vlcc',
     ],
   },
   {
     code: '330300',
     description: 'Perfumes, Eau de Parfum, Attar & Body Mist',
     gstPercent: 18,
-    keywords: ['perfume', 'edp', 'edt', 'cologne', 'fragrance', 'attar', 'itra', 'body mist', 'scent'],
+    keywords: [
+      'perfume', 'edp', 'edt', 'cologne', 'fragrance', 'attar', 'itra',
+      'body mist', 'mist', 'scent', 'bellavita', 'bella vita',
+    ],
   },
   {
     code: '33072000',
-    description: 'Deodorants, Roll-ons & Antiperspirants',
+    description: 'Deodorants, Roll-ons & Body Spray',
     gstPercent: 18,
-    keywords: ['deodorant', 'deo', 'body spray', 'roll on', 'antiperspirant'],
+    keywords: ['deodorant', 'deo', 'body spray', 'roll on', 'antiperspirant', 'fogg', 'wild stone', 'denver', 'engage'],
   },
   {
     code: '330510',
     description: 'Hair Shampoo & Anti-Dandruff Shampoo',
     gstPercent: 18,
-    keywords: ['shampoo', 'anti dandruff', 'hair cleanser', 'dry shampoo'],
+    keywords: ['shampoo', 'anti dandruff', 'hair cleanser', 'dry shampoo', 'sunsilk', 'clinic plus', 'pantene', 'tresemme', 'head shoulders'],
   },
   {
     code: '33059010',
-    description: 'Hair Oil & Herbal Hair Oils',
+    description: 'Hair Oil, Coconut Oil & Herbal Hair Oils',
     gstPercent: 18,
-    keywords: ['hair oil', 'hairoil', 'amla oil', 'bhringraj', 'argan oil', 'onion oil', 'coconut hair oil'],
+    keywords: [
+      'hair oil', 'hairoil', 'amla oil', 'bhringraj', 'argan oil', 'onion oil',
+      'coconut oil', 'almond oil', 'castor oil', 'parachute', 'navratna', 'kesh king', 'indulekha',
+    ],
   },
   {
     code: '330590',
-    description: 'Hair Conditioner, Hair Serum, Hair Color, Dye, Gel & Wax',
+    description: 'Hair Conditioner, Serum, Hair Color, Dye, Mehndi & Gel',
     gstPercent: 18,
-    keywords: ['conditioner', 'hair mask', 'hair serum', 'hair colour', 'hair color', 'hair dye', 'mehndi', 'henna', 'hair gel', 'hair wax', 'hair spray', 'pomade'],
+    keywords: [
+      'conditioner', 'hair mask', 'hair serum', 'hair colour', 'hair color', 'hair dye',
+      'mehndi', 'mehandi', 'henna', 'hair gel', 'hair wax', 'hair spray', 'pomade', 'livon', 'streax',
+    ],
   },
   {
     code: '330610',
-    description: 'Toothpaste, Toothpowder & Oral Care',
+    description: 'Toothpaste, Toothpowder & Mouthwash',
     gstPercent: 18,
-    keywords: ['toothpaste', 'tooth paste', 'toothpowder', 'dental cream', 'mouthwash', 'oral'],
+    keywords: ['toothpaste', 'tooth paste', 'toothpowder', 'dental cream', 'mouthwash', 'colgate', 'pepsodent', 'sensodyne', 'closeup', 'listerine'],
   },
   {
     code: '330710',
-    description: 'Shaving Cream, Shaving Foam & Aftershave',
+    description: 'Shaving Cream, Shaving Foam, Aftershave & Beard Care',
     gstPercent: 18,
     keywords: ['shaving cream', 'shaving foam', 'aftershave', 'after shave', 'beard oil', 'beard wash'],
   },
   {
+    code: '330741',
+    description: 'Agarbatti, Dhoop & Puja Incense',
+    gstPercent: 5,
+    keywords: ['agarbatti', 'dhoop', 'incense', 'sambrani', 'pooja', 'puja'],
+  },
+  {
     code: '340111',
-    description: 'Toilet Soap, Bath Soap & Beauty Soap Bars',
+    description: 'Bath Soap, Beauty Soap, Handwash & Body Wash',
     gstPercent: 18,
-    keywords: ['soap', 'bath soap', 'bathing bar', 'beauty soap', 'handwash', 'hand wash', 'body wash', 'shower gel'],
+    keywords: [
+      'soap', 'sabun', 'bath soap', 'bathing bar', 'beauty soap', 'handwash', 'hand wash',
+      'body wash', 'shower gel', 'lux', 'lifebuoy', 'pears', 'cinthol', 'medimix', 'santoor', 'fiama', 'dove',
+    ],
   },
   {
     code: '3402',
-    description: 'Detergent Powder, Washing Liquid & Dishwash Cleaners',
+    description: 'Detergent Powder, Dishwash & Floor/Toilet Cleaners',
     gstPercent: 18,
-    keywords: ['detergent', 'washing powder', 'laundry', 'dishwash', 'dish wash', 'floor cleaner', 'toilet cleaner', 'phenyl', 'harpic', 'fabric softener'],
+    keywords: [
+      'detergent', 'washing powder', 'laundry', 'dishwash', 'dish wash', 'floor cleaner',
+      'toilet cleaner', 'phenyl', 'harpic', 'lizol', 'vim', 'surf', 'ariel', 'tide', 'rin', 'ghadi', 'fabric softener',
+    ],
+  },
+  {
+    code: '9603',
+    description: 'Toothbrushes, Shaving Brushes, Makeup Brushes & Brooms',
+    gstPercent: 18,
+    keywords: ['toothbrush', 'tooth brush', 'shaving brush', 'paint brush', 'broom', 'jhadu', 'mop'],
+  },
+  {
+    code: '8212',
+    description: 'Shaving Razors & Blades',
+    gstPercent: 18,
+    keywords: ['razor', 'blade', 'gillette', 'shaving blade'],
   },
   {
     code: '96190010',
     description: 'Sanitary Napkins, Pads & Tampons',
     gstPercent: 0,
-    keywords: ['sanitary pad', 'sanitary napkin', 'panty liner', 'tampon', 'menstrual', 'pad'],
+    keywords: ['sanitary pad', 'sanitary napkin', 'sanitary', 'whisper', 'stayfree', 'sofy', 'panty liner', 'tampon', 'menstrual'],
   },
   {
     code: '96190030',
-    description: 'Baby Diapers & Adult Diapers',
+    description: 'Baby Diapers, Adult Diapers & Wet Wipes',
     gstPercent: 12,
-    keywords: ['diaper', 'pampers', 'baby wipes', 'wipes'],
+    keywords: ['diaper', 'pampers', 'huggies', 'mamypoko', 'baby wipes', 'wet wipes', 'wipes'],
   },
 
   // Pharma, Medical & Healthcare (Chapter 30 / 90)
@@ -134,9 +184,9 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     description: 'Medicines, Tablets, Capsules, Syrups & Ointments',
     gstPercent: 12,
     keywords: [
-      'tablet', 'tablets', 'tab ', 'capsule', 'cap ', 'syrup', 'cough syrup', 'ointment',
+      'tablet', 'tablets', 'capsule', 'capsules', 'syrup', 'cough syrup', 'ointment',
       'medicine', 'pharma', 'paracetamol', 'antibiotic', 'antacid', 'drops', 'eye drop',
-      'ear drop', 'nasal spray', 'inhaler', 'gel', 'pain relief', 'multivitamin', 'vitamin',
+      'ear drop', 'nasal spray', 'inhaler', 'pain relief', 'multivitamin', 'vitamin',
       'calcium', 'zinc', 'probiotic', 'ors', 'protein powder', 'supplement', 'ayurvedic',
     ],
   },
@@ -160,15 +210,15 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
   },
   {
     code: '380894',
-    description: 'Hand Sanitizer & Medical Disinfectants',
+    description: 'Hand Sanitizer & Antiseptic Disinfectants',
     gstPercent: 18,
-    keywords: ['sanitizer', 'sanitiser', 'disinfectant', 'antiseptic liquid', 'dettol', 'savlon'],
+    keywords: ['sanitizer', 'sanitiser', 'disinfectant', 'antiseptic', 'dettol', 'savlon'],
   },
   {
     code: '630790',
     description: 'Face Masks & Surgical Gloves',
     gstPercent: 5,
-    keywords: ['n95', 'surgical mask', 'face mask', 'medical mask', 'gloves'],
+    keywords: ['n95', 'surgical mask', 'medical mask', 'gloves'],
   },
 
   // Grocery, Food & Beverages (Chapters 04, 09, 10, 11, 15, 17, 19, 20, 21, 22)
@@ -192,13 +242,13 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
   },
   {
     code: '1507',
-    description: 'Edible Cooking Oils (Mustard, Sunflower, Soybean, Olive)',
+    description: 'Edible Cooking Oils (Mustard, Sunflower, Soybean, Ghee)',
     gstPercent: 5,
     keywords: ['cooking oil', 'mustard oil', 'sunflower oil', 'soybean oil', 'groundnut oil', 'refined oil', 'olive oil', 'ghee', 'vanaspati'],
   },
   {
     code: '0402',
-    description: 'Milk Powder, Condensed Milk & Dairy Whitener',
+    description: 'Milk Powder, Condensed Milk, Paneer & Dairy',
     gstPercent: 5,
     keywords: ['milk powder', 'dairy whitener', 'paneer', 'butter', 'cheese', 'curd'],
   },
@@ -212,7 +262,7 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     code: '0901',
     description: 'Coffee Beans, Ground & Instant Coffee',
     gstPercent: 5,
-    keywords: ['coffee', 'espresso', 'cappuccino'],
+    keywords: ['coffee', 'espresso', 'cappuccino', 'nescafe', 'bru'],
   },
   {
     code: '0910',
@@ -230,7 +280,7 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     code: '1905',
     description: 'Biscuits, Cookies, Bread, Rusk & Bakery Snacks',
     gstPercent: 18,
-    keywords: ['biscuit', 'cookies', 'cookie', 'rusk', 'cake', 'wafer', 'bakery', 'namkeen', 'chips', 'bhujia'],
+    keywords: ['biscuit', 'cookies', 'cookie', 'rusk', 'cake', 'wafer', 'bakery', 'namkeen', 'chips', 'bhujia', 'parle', 'britannia'],
   },
   {
     code: '1902',
@@ -242,13 +292,13 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     code: '1806',
     description: 'Chocolates & Cocoa Confectionery',
     gstPercent: 18,
-    keywords: ['chocolate', 'choco', 'cocoa', 'brownie', 'candy', 'toffee'],
+    keywords: ['chocolate', 'choco', 'cocoa', 'brownie', 'candy', 'toffee', 'dairy milk', 'kitkat'],
   },
   {
     code: '2201',
     description: 'Packaged Drinking Water & Mineral Water',
     gstPercent: 18,
-    keywords: ['mineral water', 'water bottle', 'packaged water', 'drinking water'],
+    keywords: ['mineral water', 'water bottle', 'packaged water', 'drinking water', 'bisleri'],
   },
   {
     code: '2202',
@@ -263,7 +313,7 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     keywords: ['bournvita', 'horlicks', 'health drink', 'malt', 'papad', 'sauce', 'ketchup', 'pickle', 'achar'],
   },
 
-  // Apparel, Garments & Footwear (Chapters 61, 62, 64)
+  // Apparel, Garments & Footwear (Chapters 52, 61, 62, 64)
   {
     code: '6109',
     description: 'T-Shirts, Vests & Knitted Singlets',
@@ -316,7 +366,7 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
   // Electronics, Mobiles, Appliances & Electricals (Chapters 84, 85)
   {
     code: '8517',
-    description: 'Mobile Phones, Smartphones & Telecom Routers',
+    description: 'Mobile Phones, Smartphones, Smartwatches & Routers',
     gstPercent: 18,
     keywords: ['mobile phone', 'smartphone', 'iphone', 'mobile', 'phone', 'router', 'wifi', 'modem', 'smartwatch', 'earbuds', 'airpods'],
   },
@@ -358,7 +408,7 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
   },
   {
     code: '8516',
-    description: 'Electric Iron, Water Heater, Geyser, Kettle & Hair Dryer',
+    description: 'Electric Iron, Geyser, Kettle, Hair Dryer & Straightener',
     gstPercent: 18,
     keywords: ['electric iron', 'iron press', 'geyser', 'water heater', 'kettle', 'induction', 'hair dryer', 'straightener', 'curler', 'trimmer'],
   },
@@ -405,7 +455,7 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     keywords: ['battery', 'batteries', 'cell', 'lithium battery'],
   },
 
-  // Hardware, Paints, Plumbing, Stationery & Packaging
+  // Hardware, Paints, Plumbing, Stationery, Jewellery, Bags & Auto Parts
   {
     code: '3208',
     description: 'Paints, Enamels, Varnishes & Primer',
@@ -417,6 +467,12 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     description: 'PVC Pipes, CPVC Pipes & Plumbing Fittings',
     gstPercent: 18,
     keywords: ['pvc pipe', 'cpvc', 'upvc', 'pipe', 'elbow', 'tee', 'coupling', 'tap', 'faucet', 'plumbing'],
+  },
+  {
+    code: '3923',
+    description: 'Plastic Bottles, Jars, Containers & Dispensers',
+    gstPercent: 18,
+    keywords: ['bottle', 'plastic bottle', 'jar', 'container', 'dispenser', 'spray bottle'],
   },
   {
     code: '7318',
@@ -452,25 +508,29 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
     code: '4819',
     description: 'Carton Boxes, Corrugated Packaging & Paper Bags',
     gstPercent: 18,
-    keywords: ['carton', 'box', 'corrugated', 'packaging', 'paper bag', 'envelope'],
+    keywords: ['carton', 'box', 'corrugated', 'packaging', 'paper bag', 'envelope', 'gift box'],
   },
   {
     code: '4202',
-    description: 'Handbags, Backpacks, Wallets, Purses & Luggage',
+    description: 'Handbags, Backpacks, Wallets, Vanity Pouches & Luggage',
     gstPercent: 18,
-    keywords: ['handbag', 'purse', 'wallet', 'backpack', 'school bag', 'luggage', 'suitcase', 'vanity pouch', 'makeup pouch'],
+    keywords: ['handbag', 'purse', 'wallet', 'backpack', 'school bag', 'luggage', 'suitcase', 'vanity pouch', 'makeup pouch', 'pouch', 'bag', 'kit'],
   },
   {
     code: '7117',
-    description: 'Imitation Jewellery, Bangles, Earrings & Hair Clips',
+    description: 'Imitation Jewellery, Bangles, Earrings, Bindi & Hair Clips',
     gstPercent: 3,
-    keywords: ['jewellery', 'jewelry', 'bangle', 'earring', 'necklace', 'ring', 'bracelet', 'hair clip', 'clutcher', 'hair band'],
+    keywords: [
+      'jewellery', 'jewelry', 'bangle', 'chudi', 'choodi', 'kangan', 'earring', 'jhumka',
+      'necklace', 'mangalsutra', 'payal', 'ring', 'bracelet', 'hair clip', 'clutcher',
+      'hair band', 'bindi', 'scrunchie', 'hairpin',
+    ],
   },
   {
     code: '9615',
     description: 'Hair Combs, Hair Brushes & Makeup Brushes',
     gstPercent: 12,
-    keywords: ['comb', 'hair brush', 'makeup brush', 'beauty blender', 'sponge'],
+    keywords: ['comb', 'kangha', 'hair brush', 'makeup brush', 'beauty blender', 'sponge', 'puff'],
   },
   {
     code: '8708',
@@ -510,6 +570,9 @@ export const HSN_DIRECTORY: readonly HsnDirectoryEntry[] = [
   },
 ];
 
+const POPULAR_GOODS_CODES = ['330499', '33041000', '330510', '340111', '300490'];
+const POPULAR_SERVICE_CODES = ['999722', '998314', '998719', '996511'];
+
 function normalizeText(value: string): string {
   return value
     .toLowerCase()
@@ -536,6 +599,8 @@ export function suggestHsnForItem(
   options?: {
     categoryName?: string | null;
     isService?: boolean;
+    hsnQuery?: string | null;
+    includePopularFallback?: boolean;
     existingProducts?: readonly ExistingProductHsnRef[];
     limit?: number;
   },
@@ -543,20 +608,52 @@ export function suggestHsnForItem(
   const normName = normalizeText(itemName);
   const normCategory = normalizeText(options?.categoryName || '');
   const combinedNorm = `${normName} ${normCategory}`.trim();
-  if (!combinedNorm || combinedNorm.length < 2) {
-    return [];
-  }
+  const cleanHsnQuery = (options?.hsnQuery ?? '').trim().toLowerCase();
+  const wantService = Boolean(options?.isService);
+  const limit = Math.max(1, options?.limit ?? 5);
 
   const nameTokens = tokenizeWords(normName);
   const allTokens = tokenizeWords(combinedNorm);
   const stemmedTokens = new Set(allTokens.map(stemWord));
-  const wantService = Boolean(options?.isService);
-  const limit = Math.max(1, options?.limit ?? 5);
 
   const byCode = new Map<string, HsnSuggestion>();
 
-  // 1. Existing tenant catalog matches (verified items previously created by user)
-  if (options?.existingProducts?.length && normName.length >= 3) {
+  // 1. Direct HSN/SAC prefix search when user types digits into HSN field
+  if (/^\d{2,}$/.test(cleanHsnQuery)) {
+    if (options?.existingProducts?.length) {
+      for (const prod of options.existingProducts) {
+        const code = (prod.isService ? prod.sacCode || prod.hsnCode : prod.hsnCode)?.trim();
+        if (!code || !code.toLowerCase().startsWith(cleanHsnQuery)) continue;
+        if (wantService && !prod.isService) continue;
+        if (!byCode.has(code)) {
+          byCode.set(code, {
+            code,
+            description: `Used in "${prod.name}"`,
+            gstPercent: Number(prod.taxPercent ?? 18),
+            isService: Boolean(prod.isService),
+            source: 'catalog',
+            score: 110,
+          });
+        }
+      }
+    }
+    for (const entry of HSN_DIRECTORY) {
+      if (wantService !== Boolean(entry.isService)) continue;
+      if (entry.code.startsWith(cleanHsnQuery) && !byCode.has(entry.code)) {
+        byCode.set(entry.code, {
+          code: entry.code,
+          description: entry.description,
+          gstPercent: entry.gstPercent,
+          isService: Boolean(entry.isService),
+          source: 'directory',
+          score: 100,
+        });
+      }
+    }
+  }
+
+  // 2. Existing tenant catalog matches (verified items previously created by user)
+  if (options?.existingProducts?.length && normName.length >= 2) {
     for (const prod of options.existingProducts) {
       const code = (prod.isService ? prod.sacCode || prod.hsnCode : prod.hsnCode)?.trim();
       if (!code) continue;
@@ -568,6 +665,8 @@ export function suggestHsnForItem(
       let score = 0;
       if (prodNorm === normName) {
         score = 120;
+      } else if (normName.length >= 3 && (prodNorm.includes(normName) || normName.includes(prodNorm))) {
+        score = 88;
       } else {
         const prodTokens = tokenizeWords(prodNorm).map(stemWord);
         const nameStems = nameTokens.map(stemWord);
@@ -593,46 +692,97 @@ export function suggestHsnForItem(
     }
   }
 
-  // 2. Built-in GST HSN/SAC directory matching
-  for (const entry of HSN_DIRECTORY) {
-    if (wantService && !entry.isService) continue;
-    if (!wantService && entry.isService) continue;
+  // 3. Built-in GST HSN/SAC directory matching (exact, compound, stem, and 3-char prefix)
+  if (combinedNorm.length >= 2) {
+    for (const entry of HSN_DIRECTORY) {
+      if (wantService !== Boolean(entry.isService)) continue;
 
-    let bestScore = 0;
-    for (const rawKw of entry.keywords) {
-      const kw = normalizeText(rawKw);
-      if (!kw) continue;
+      let bestScore = 0;
+      for (const rawKw of entry.keywords) {
+        const kw = normalizeText(rawKw);
+        if (!kw) continue;
 
-      if (kw.includes(' ')) {
-        // Multi-word phrase match (high precision)
-        if (normName.includes(kw)) {
-          bestScore = Math.max(bestScore, 95 + kw.length);
-        } else if (combinedNorm.includes(kw)) {
-          bestScore = Math.max(bestScore, 75 + kw.length);
+        if (kw.includes(' ')) {
+          if (normName.includes(kw)) {
+            bestScore = Math.max(bestScore, 95 + kw.length);
+          } else if (combinedNorm.includes(kw)) {
+            bestScore = Math.max(bestScore, 75 + kw.length);
+          } else if (nameTokens.length >= 1) {
+            const kwWords = kw.split(' ');
+            const lastToken = nameTokens[nameTokens.length - 1];
+            if (
+              nameTokens.length >= 2 &&
+              kwWords[0] === nameTokens[0] &&
+              lastToken.length >= 2 &&
+              kwWords[1]?.startsWith(lastToken)
+            ) {
+              bestScore = Math.max(bestScore, 74 + kw.length);
+            }
+          }
+        } else {
+          const kwStem = stemWord(kw);
+          const nameHasExact = nameTokens.some((t) => t === kw || stemWord(t) === kwStem);
+          if (nameHasExact) {
+            bestScore = Math.max(bestScore, 80 + kw.length);
+          } else if (normName.includes(kw) && kw.length >= 4) {
+            bestScore = Math.max(bestScore, 70 + kw.length);
+          } else if (nameTokens.some((t) => t.length >= 3 && kw.startsWith(t))) {
+            bestScore = Math.max(bestScore, 68 + Math.min(kw.length, 6));
+          } else if (stemmedTokens.has(kwStem)) {
+            bestScore = Math.max(bestScore, 52 + kw.length);
+          }
         }
-      } else {
-        const kwStem = stemWord(kw);
-        const nameHasExact = nameTokens.some((t) => t === kw || stemWord(t) === kwStem);
-        if (nameHasExact) {
-          bestScore = Math.max(bestScore, 80 + kw.length);
-        } else if (normName.includes(kw) && kw.length >= 4) {
-          bestScore = Math.max(bestScore, 68 + kw.length);
-        } else if (stemmedTokens.has(kwStem)) {
-          bestScore = Math.max(bestScore, 52 + kw.length);
+      }
+
+      if (bestScore > 0) {
+        const existing = byCode.get(entry.code);
+        if (!existing || bestScore > existing.score) {
+          byCode.set(entry.code, {
+            code: entry.code,
+            description: entry.description,
+            gstPercent: entry.gstPercent,
+            isService: Boolean(entry.isService),
+            source: 'directory',
+            score: bestScore,
+          });
         }
       }
     }
+  }
 
-    if (bestScore > 0) {
-      const existing = byCode.get(entry.code);
-      if (!existing || bestScore > existing.score) {
+  // 4. Optional popular / catalog fallback when nothing matched yet so chips stay helpful
+  if (byCode.size === 0 && options?.includePopularFallback) {
+    if (options.existingProducts?.length) {
+      for (const prod of options.existingProducts) {
+        const code = (prod.isService ? prod.sacCode || prod.hsnCode : prod.hsnCode)?.trim();
+        if (!code || wantService !== Boolean(prod.isService)) continue;
+        if (!byCode.has(code)) {
+          byCode.set(code, {
+            code,
+            description: `Used in "${prod.name}"`,
+            gstPercent: Number(prod.taxPercent ?? 18),
+            isService: Boolean(prod.isService),
+            source: 'catalog',
+            score: 20,
+          });
+        }
+        if (byCode.size >= limit) break;
+      }
+    }
+
+    const fallbackCodes = wantService ? POPULAR_SERVICE_CODES : POPULAR_GOODS_CODES;
+    for (const code of fallbackCodes) {
+      if (byCode.size >= limit) break;
+      if (byCode.has(code)) continue;
+      const entry = HSN_DIRECTORY.find((e) => e.code === code);
+      if (entry) {
         byCode.set(entry.code, {
           code: entry.code,
           description: entry.description,
           gstPercent: entry.gstPercent,
           isService: Boolean(entry.isService),
           source: 'directory',
-          score: bestScore,
+          score: 10,
         });
       }
     }
@@ -653,6 +803,5 @@ export function getBestHsnForItem(
 ): HsnSuggestion | null {
   const suggestions = suggestHsnForItem(itemName, { ...options, limit: 1 });
   if (suggestions.length === 0) return null;
-  // Require a confident match before auto-populating the field automatically
   return suggestions[0].score >= 68 ? suggestions[0] : null;
 }

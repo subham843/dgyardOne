@@ -500,32 +500,43 @@ export function QuickProductModal({
       </View>
 
       {(() => {
-        const hsnMatches = suggestHsnForItem(name, { limit: 3 });
+        const hsnMatches = suggestHsnForItem(name, {
+          hsnQuery: hsnCode,
+          includePopularFallback: true,
+          limit: 4,
+        });
         if (hsnMatches.length === 0) return null;
         return (
-          <View style={styles.gstRow}>
-            {hsnMatches.map((m) => {
-              const selected = hsnCode.trim() === m.code;
-              return (
-                <TouchableOpacity
-                  key={m.code}
-                  onPress={() => {
-                    setHsnCode(m.code);
-                    setHsnEdited(true);
-                    setTaxPercent(String(m.gstPercent));
-                    setTaxEdited(true);
-                  }}
-                  style={[styles.gstChip, selected && styles.gstChipActive]}
-                >
-                  <Text
-                    style={[styles.gstChipTxt, selected && styles.gstChipTxtActive]}
-                    numberOfLines={1}
+          <View style={{ gap: 4 }}>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.muted }}>
+              {hsnMatches[0].score >= 68
+                ? 'Auto-suggested HSN (tap to change):'
+                : 'Quick HSN codes (type item name or tap):'}
+            </Text>
+            <View style={styles.gstRow}>
+              {hsnMatches.map((m) => {
+                const selected = hsnCode.trim() === m.code;
+                return (
+                  <TouchableOpacity
+                    key={m.code}
+                    onPress={() => {
+                      setHsnCode(m.code);
+                      setHsnEdited(true);
+                      setTaxPercent(String(m.gstPercent));
+                      setTaxEdited(true);
+                    }}
+                    style={[styles.gstChip, selected && styles.gstChipActive]}
                   >
-                    {m.code} ({m.gstPercent}%) • {m.description}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+                    <Text
+                      style={[styles.gstChipTxt, selected && styles.gstChipTxtActive]}
+                      numberOfLines={1}
+                    >
+                      {m.code} ({m.gstPercent}%) • {m.description}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
         );
       })()}

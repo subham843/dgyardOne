@@ -974,6 +974,8 @@ export default function ProductsPage() {
                 const matches = suggestHsnForItem(pName, {
                   categoryName: catName,
                   isService: pIsService,
+                  hsnQuery: pIsService ? pSac : pHsn,
+                  includePopularFallback: true,
                   existingProducts: products,
                   limit: 4,
                 });
@@ -981,7 +983,9 @@ export default function ProductsPage() {
                 return (
                   <div className="sm:col-span-3 flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]">
                     <span className="font-semibold text-slate-500">
-                      Auto {pIsService ? 'SAC' : 'HSN'} suggestions:
+                      {matches[0].score >= 68
+                        ? `Auto ${pIsService ? 'SAC' : 'HSN'} suggestions:`
+                        : `Quick ${pIsService ? 'SAC' : 'HSN'} codes:`}
                     </span>
                     {matches.map((m) => {
                       const active = (pIsService ? pSac : pHsn).trim() === m.code;

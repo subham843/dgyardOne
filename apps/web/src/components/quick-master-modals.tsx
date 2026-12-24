@@ -702,11 +702,20 @@ export function QuickProductModal({
           </div>
         </div>
         {(() => {
-          const hsnMatches = suggestHsnForItem(name, { isService, limit: 3 });
+          const hsnMatches = suggestHsnForItem(name, {
+            isService,
+            hsnQuery: isService ? sacCode : hsnCode,
+            includePopularFallback: true,
+            limit: 4,
+          });
           if (hsnMatches.length === 0) return null;
           return (
             <div className="flex flex-wrap items-center gap-1.5 rounded bg-slate-50 px-2.5 py-1.5 text-[11px]">
-              <span className="font-semibold text-slate-500">Suggested {isService ? 'SAC' : 'HSN'}:</span>
+              <span className="font-semibold text-slate-500">
+                {hsnMatches[0].score >= 68
+                  ? `Auto ${isService ? 'SAC' : 'HSN'}:`
+                  : `Quick ${isService ? 'SAC' : 'HSN'}:`}
+              </span>
               {hsnMatches.map((m) => {
                 const active = (isService ? sacCode : hsnCode).trim() === m.code;
                 return (

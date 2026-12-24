@@ -52,4 +52,20 @@ describe('hsn-directory', () => {
     assert.equal(sac?.isService, true);
     assert.equal(sac?.code, '999722');
   });
+
+  it('supports partial 3-letter typing, brands, HSN digit search, and popular fallback', () => {
+    const partial = getBestHsnForItem('Lip');
+    assert.equal(partial?.code, '33041000');
+
+    const brand = getBestHsnForItem('Lakme 9to5 Compact');
+    assert.ok(brand);
+    assert.ok(brand.code.startsWith('3304'));
+
+    const digitSearch = suggestHsnForItem('', { hsnQuery: '3304', limit: 4 });
+    assert.ok(digitSearch.length >= 2);
+    assert.ok(digitSearch.every((s) => s.code.startsWith('3304')));
+
+    const fallback = suggestHsnForItem('', { includePopularFallback: true, limit: 3 });
+    assert.equal(fallback.length, 3);
+  });
 });

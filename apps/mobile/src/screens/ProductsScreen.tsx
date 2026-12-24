@@ -516,45 +516,54 @@ export function ProductsScreen({
               const catName = categories.find((c) => c.id === categoryId)?.name ?? null;
               const hsnMatches = suggestHsnForItem(name, {
                 categoryName: catName,
+                hsnQuery: hsnCode,
+                includePopularFallback: true,
                 existingProducts: products,
-                limit: 3,
+                limit: 4,
               });
               if (hsnMatches.length === 0) return null;
               return (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: -2 }}>
-                  {hsnMatches.map((m) => {
-                    const selected = hsnCode.trim() === m.code;
-                    return (
-                      <TouchableOpacity
-                        key={`${m.source}-${m.code}`}
-                        onPress={() => {
-                          setHsnCode(m.code);
-                          setHsnEdited(true);
-                          setTaxPercent(String(m.gstPercent));
-                          setTaxEdited(true);
-                        }}
-                        style={{
-                          paddingHorizontal: 9,
-                          paddingVertical: 5,
-                          borderRadius: RADIUS.sm,
-                          borderWidth: 1,
-                          borderColor: selected ? COLORS.primary : COLORS.borderStrong,
-                          backgroundColor: selected ? COLORS.primarySoft : COLORS.bg,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 10.5,
-                            fontWeight: '700',
-                            color: selected ? COLORS.primary : COLORS.textSecondary,
+                <View style={{ gap: 4, marginTop: -2 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.muted }}>
+                    {hsnMatches[0].score >= 68
+                      ? 'Auto-suggested HSN (tap to change):'
+                      : 'Quick HSN codes (type item name or tap):'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {hsnMatches.map((m) => {
+                      const selected = hsnCode.trim() === m.code;
+                      return (
+                        <TouchableOpacity
+                          key={`${m.source}-${m.code}`}
+                          onPress={() => {
+                            setHsnCode(m.code);
+                            setHsnEdited(true);
+                            setTaxPercent(String(m.gstPercent));
+                            setTaxEdited(true);
                           }}
-                          numberOfLines={1}
+                          style={{
+                            paddingHorizontal: 9,
+                            paddingVertical: 5,
+                            borderRadius: RADIUS.sm,
+                            borderWidth: 1,
+                            borderColor: selected ? COLORS.primary : COLORS.borderStrong,
+                            backgroundColor: selected ? COLORS.primarySoft : COLORS.bg,
+                          }}
                         >
-                          HSN {m.code} ({m.gstPercent}%) • {m.description}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+                          <Text
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: '700',
+                              color: selected ? COLORS.primary : COLORS.textSecondary,
+                            }}
+                            numberOfLines={1}
+                          >
+                            HSN {m.code} ({m.gstPercent}%) • {m.description}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
               );
             })()}
