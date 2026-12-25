@@ -26,6 +26,7 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
+import * as SecureStore from 'expo-secure-store';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   PERMISSIONS,
@@ -36,6 +37,7 @@ import {
 } from '@dgyard/shared';
 import { AttendancePromptModal } from './src/components/AttendancePromptModal';
 import { InAppSelfieCameraHost } from './src/components/SelfieCameraModal';
+import { IntroOnboardingScreen } from './src/screens/IntroOnboardingScreen';
 import {
   LottieLoader,
   LottieSuccessBanner,
@@ -287,8 +289,11 @@ function getAndroidBottomInset(): number {
   return reservedNav > 32 ? 8 : 50;
 }
 
+const MOBILE_INTRO_SEEN_KEY = 'dgyard_mobile_intro_seen_v1';
+
 export default function App() {
   const [booting, setBooting] = useState(true);
+  const [introSeen, setIntroSeen] = useState(false);
   const [user, setUser] = useState<MobileSessionUser | null>(null);
   const [isOfflineToken, setIsOfflineToken] = useState(false);
   const [activeModule, setActiveModule] = useState<MobileModuleKey>('home');
@@ -656,7 +661,12 @@ export default function App() {
       let offline = false;
       let netUp = true;
       try {
-        const [session, net] = await Promise.all([getStoredSession(), NetInfo.fetch()]);
+        const [session, net, introFlag] = await Promise.all([
+          getStoredSession(),
+          NetInfo.fetch(),
+          SecureStore.getItemAsync(MOBILE_INTRO_SEEN_KEY).catch(() => null),
+        ]);
+        setIntroSeen(introFlag === '1');
         netUp = Boolean(net.isConnected && net.isInternetReachable !== false);
         setOnline(netUp);
 
@@ -944,24 +954,34 @@ export default function App() {
               <Text style={styles.wakeupTxt}>Starting server, please wait...</Text>
             </View>
           )}
-          <LoginScreen
-            onLoggedIn={(u, isOffline = false) => {
-              historyRef.current = [];
-              activeSessionScopeRef.current = `${u.business.id}:${u.memberId}`;
-              pushRegistrationDoneRef.current = false;
-              checkInDismissedRef.current = false;
-              checkOutShownRef.current = false;
-              syncInFlight.current = false;
-              setUnreadCount(0);
-              setIsOfflineToken(isOffline);
-              void ensureMobileTenantScope(`${u.business.id}:${u.memberId}`).then(async () => {
-                setUser(u);
-                setActiveModule('home');
-                await refreshSyncMeta();
-                await refreshAttendanceGate(u, true, isOffline);
-              });
-            }}
-          />
+          {!introSeen ? (
+            <IntroOnboardingScreen
+              onDone={() => {
+                setIntroSeen(true);
+                void SecureStore.setItemAsync(MOBILE_INTRO_SEEN_KEY, '1').catch(() => {});
+              }}
+            />
+          ) : (
+            <LoginScreen
+              onReplayIntro={() => setIntroSeen(false)}
+              onLoggedIn={(u, isOffline = false) => {
+                historyRef.current = [];
+                activeSessionScopeRef.current = `${u.business.id}:${u.memberId}`;
+                pushRegistrationDoneRef.current = false;
+                checkInDismissedRef.current = false;
+                checkOutShownRef.current = false;
+                syncInFlight.current = false;
+                setUnreadCount(0);
+                setIsOfflineToken(isOffline);
+                void ensureMobileTenantScope(`${u.business.id}:${u.memberId}`).then(async () => {
+                  setUser(u);
+                  setActiveModule('home');
+                  await refreshSyncMeta();
+                  await refreshAttendanceGate(u, true, isOffline);
+                });
+              }}
+            />
+          )}
         </View>
       </GestureHandlerRootView>
     );

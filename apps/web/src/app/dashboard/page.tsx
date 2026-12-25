@@ -514,6 +514,84 @@ export default function DashboardPage() {
       ]
     : [];
 
+function renderRoleHeroSvg(roleCode: string) {
+  if (roleCode === 'OWNER') {
+    return (
+      <svg viewBox="0 0 120 96" className="h-20 w-24 shrink-0 drop-shadow-md" aria-hidden="true">
+        <defs>
+          <linearGradient id="ownerGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#6EE7B7" />
+            <stop offset="100%" stopColor="#F3A683" />
+          </linearGradient>
+        </defs>
+        <rect x="8" y="8" width="104" height="80" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" />
+        <rect x="24" y="52" width="12" height="22" rx="4" fill="rgba(255,255,255,0.35)" />
+        <rect x="42" y="40" width="12" height="34" rx="4" fill="rgba(255,255,255,0.55)" />
+        <rect x="60" y="46" width="12" height="28" rx="4" fill="rgba(255,255,255,0.45)" />
+        <rect x="78" y="26" width="14" height="48" rx="5" fill="url(#ownerGrad)" />
+        <path d="M24 38 L48 28 L66 34 L86 18" fill="none" stroke="#6EE7B7" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="86" cy="18" r="4" fill="#FDE68A" />
+      </svg>
+    );
+  }
+  if (roleCode === 'ACCOUNTANT') {
+    return (
+      <svg viewBox="0 0 120 96" className="h-20 w-24 shrink-0 drop-shadow-md" aria-hidden="true">
+        <rect x="10" y="8" width="100" height="80" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" />
+        <rect x="26" y="20" width="48" height="58" rx="8" fill="rgba(255,255,255,0.16)" />
+        <line x1="36" y1="34" x2="64" y2="34" stroke="#99F6E4" strokeWidth="3" strokeLinecap="round" />
+        <line x1="36" y1="45" x2="58" y2="45" stroke="rgba(255,255,255,0.65)" strokeWidth="3" strokeLinecap="round" />
+        <line x1="36" y1="56" x2="62" y2="56" stroke="rgba(255,255,255,0.5)" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="82" cy="58" r="16" fill="#6EE7B7" />
+        <text x="82" y="64" textAnchor="middle" fill="#0F172A" fontSize="16" fontWeight="800">₹</text>
+      </svg>
+    );
+  }
+  if (roleCode === 'SALES_MANAGER') {
+    return (
+      <svg viewBox="0 0 120 96" className="h-20 w-24 shrink-0 drop-shadow-md" aria-hidden="true">
+        <rect x="10" y="8" width="100" height="80" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" />
+        <circle cx="60" cy="36" r="13" fill="#99F6E4" />
+        <path d="M36 72 C36 58 84 58 84 72" fill="rgba(255,255,255,0.22)" />
+        <circle cx="32" cy="44" r="8" fill="rgba(255,255,255,0.4)" />
+        <circle cx="88" cy="44" r="8" fill="rgba(255,255,255,0.4)" />
+        <path d="M74 22 L92 16 L88 30" fill="none" stroke="#FDE68A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (roleCode === 'SALES_REP') {
+    return (
+      <svg viewBox="0 0 120 96" className="h-20 w-24 shrink-0 drop-shadow-md" aria-hidden="true">
+        <rect x="10" y="8" width="100" height="80" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" />
+        <path d="M28 66 Q58 58 84 30" fill="none" stroke="#FDBA74" strokeWidth="3" strokeDasharray="5 5" strokeLinecap="round" />
+        <circle cx="28" cy="66" r="6" fill="#6EE7B7" />
+        <path d="M84 18 C75 18 69 25 69 33 C69 44 84 56 84 56 C84 56 99 44 99 33 C99 25 93 18 84 18 Z" fill="#FDBA74" />
+        <circle cx="84" cy="33" r="5" fill="#7C2D12" />
+      </svg>
+    );
+  }
+  if (roleCode === 'STORE_MANAGER') {
+    return (
+      <svg viewBox="0 0 120 96" className="h-20 w-24 shrink-0 drop-shadow-md" aria-hidden="true">
+        <rect x="10" y="8" width="100" height="80" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" />
+        <rect x="24" y="42" width="32" height="30" rx="6" fill="rgba(255,255,255,0.28)" stroke="rgba(255,255,255,0.45)" />
+        <rect x="62" y="42" width="32" height="30" rx="6" fill="rgba(255,255,255,0.22)" stroke="rgba(255,255,255,0.4)" />
+        <rect x="43" y="20" width="34" height="26" rx="6" fill="#FDE68A" />
+        <path d="M52 33 L58 39 L69 28" fill="none" stroke="#362B22" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 120 96" className="h-20 w-24 shrink-0 drop-shadow-md" aria-hidden="true">
+      <rect x="10" y="8" width="100" height="80" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" />
+      <path d="M38 52 V44 A22 22 0 0 1 82 44 V52" fill="none" stroke="#C7D2FE" strokeWidth="5" strokeLinecap="round" />
+      <rect x="30" y="46" width="12" height="22" rx="5" fill="#A5B4FC" />
+      <rect x="78" y="46" width="12" height="22" rx="5" fill="#A5B4FC" />
+      <path d="M78 68 C78 75 68 77 60 77" fill="none" stroke="#6EE7B7" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
   return (
     <ErpShell
       title={
@@ -539,15 +617,18 @@ export default function DashboardPage() {
         className={`mb-6 overflow-hidden rounded-3xl bg-gradient-to-r ${activeHero.gradient} p-6 text-white shadow-xl shadow-slate-950/15`}
       >
         <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-          <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-emerald-200 backdrop-blur-md">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              {activeHero.badge}
+          <div className="flex items-center gap-4">
+            {renderRoleHeroSvg(roleCode)}
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-emerald-200 backdrop-blur-md">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                {activeHero.badge}
+              </div>
+              <h2 className="mt-2.5 text-xl font-bold tracking-tight sm:text-2xl">
+                {activeHero.heading}
+              </h2>
+              <p className="mt-1 text-xs text-slate-300">{activeHero.subtitle}</p>
             </div>
-            <h2 className="mt-2.5 text-xl font-bold tracking-tight sm:text-2xl">
-              {activeHero.heading}
-            </h2>
-            <p className="mt-1 text-xs text-slate-300">{activeHero.subtitle}</p>
           </div>
 
           <div className="flex flex-wrap gap-2">

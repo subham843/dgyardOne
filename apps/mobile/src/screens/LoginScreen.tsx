@@ -33,8 +33,10 @@ import type { MobileSessionUser } from '../lib/types';
 
 export function LoginScreen({
   onLoggedIn,
+  onReplayIntro,
 }: {
   onLoggedIn: (user: MobileSessionUser, isOffline?: boolean) => void;
+  onReplayIntro?: () => void;
 }) {
   const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const fullNameInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -438,6 +440,14 @@ export function LoginScreen({
           <TouchableOpacity onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)}>
             <Text style={styles.privacyLink}>Privacy Policy</Text>
           </TouchableOpacity>
+          {onReplayIntro ? (
+            <>
+              <Text style={styles.footerTxt}>•</Text>
+              <TouchableOpacity onPress={onReplayIntro}>
+                <Text style={styles.privacyLink}>App Tour</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

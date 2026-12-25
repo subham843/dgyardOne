@@ -1,13 +1,13 @@
 {
-  "id": "91374613-a356-448d-8dc6-eeec38202712",
-  "createdAt": "2026-12-24T17:19:09.113Z",
+  "id": "6d94510e-efd1-4281-8100-4997c6a462fd",
+  "createdAt": "2026-12-25T04:14:09.724Z",
   "runtimeVersion": "2",
   "launchAsset": {
-    "hash": "Q1ze4LYra0hI3Nn6WvrIGqlTWosokEbCitb-G4ApVqc",
-    "key": "00b5a150e56f10a6a7360819a83ce906",
+    "hash": "7zmtNSGKYX-qR3xVGPp9cMeRckkVjCc9hUnG0U45AFU",
+    "key": "6d4dbb4a8a2f080e3062ed4415622f76",
     "contentType": "application/javascript",
     "fileExtension": ".hbc",
-    "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/_expo/static/js/android/index-57f39b690c4f8f7b27d6dc4f70f50529.hbc"
+    "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/_expo/static/js/android/index-f25f77c1a841fa1ec80eb41c5321831d.hbc"
   },
   "assets": [
     {

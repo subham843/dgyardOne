@@ -10,8 +10,10 @@ out/
 .next/
 .expo/
 .turbo/
-android/
-ios/
+/android/
+apps/mobile/android/
+/ios/
+apps/mobile/ios/
 *.exe
 *.msi
 *.blockmap

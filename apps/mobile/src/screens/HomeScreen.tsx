@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { PERMISSIONS, hasAnyPermission, type StaffAttendancePhase } from '@dgyard/shared';
 import { KpiMetricCard, SectionTitle, SegmentedControl } from '../components/IosUi';
 import { PressableScale, SkeletonPulseCard, StaggerCard } from '../components/MotionMobile';
+import { RoleHeroGraphic } from '../components/RoleHeroGraphic';
 import { mobileApiFetch } from '../lib/api';
 import {
   getCachedDealers,
@@ -530,18 +531,8 @@ export function HomeScreen({
       contentContainerStyle={commonStyles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />}
     >
-      {/* 1. Role Workspace Badge + Staff Attendance (No duplicate D.G.Yard One header bar) */}
-      <StaggerCard index={0} style={styles.roleStrip}>
-        <View style={styles.rolePill}>
-          <Ionicons name={roleProfile.badgeIcon} size={13} color={COLORS.primary} />
-          <Text style={styles.rolePillTxt}>{roleProfile.badge}</Text>
-        </View>
-        {user.branch?.name ? (
-          <Text numberOfLines={1} style={styles.branchTxt}>
-            {user.branch.name}
-          </Text>
-        ) : null}
-      </StaggerCard>
+      {/* 1. Role-Wise Hero Graphic (Top section, zero duplicate D.G.Yard One bar) */}
+      <RoleHeroGraphic user={user} greetingPrefix="Welcome back" />
 
       {attendancePhase?.isStaff && (
         <StaggerCard
