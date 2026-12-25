@@ -1,13 +1,13 @@
 {
-  "id": "8e9066b1-cc3e-4d14-80bf-8017730d3800",
-  "createdAt": "2026-12-25T05:10:13.247Z",
+  "id": "3be926b6-90b3-45c8-8195-58eb1df71d84",
+  "createdAt": "2026-12-25T05:29:56.516Z",
   "runtimeVersion": "2",
   "launchAsset": {
-    "hash": "bgWvs9BBojVslcDBERCWdgVNF-qPlqvD7iB1XCMI3Xo",
-    "key": "9e522a931aa3dfa78ce7b112e89d63c1",
+    "hash": "lOqh9glYxMy0MoUaxBBcC7qwO6j_LDg3wpTkDZFQtUw",
+    "key": "6d9afef71196558675a5bddba1cab71a",
     "contentType": "application/javascript",
     "fileExtension": ".hbc",
-    "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/_expo/static/js/android/index-61419dd23d65e3f552330967cfc923c4.hbc"
+    "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/_expo/static/js/android/index-5757c96613489e880a9b65f49d9e682d.hbc"
   },
   "assets": [
     {
@@ -242,11 +242,11 @@
       "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/assets/c28e0379a2d9a6e859e1729ba6a68a79"
     },
     {
-      "hash": "ccGXGiGxP0XWT7yNN_yLFZA-zShuCux9FsThlN_N8cE",
-      "key": "a6182ee94560d093bd9205dd8b2b5bec",
+      "hash": "nv7qHBCPGzKWey12OWHvXu3tp6TtWtbvSpFYN_V-nPs",
+      "key": "5854535b3b095036fd6fbe2c11b69699",
       "contentType": "image/png",
       "fileExtension": ".png",
-      "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/assets/a6182ee94560d093bd9205dd8b2b5bec"
+      "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/assets/5854535b3b095036fd6fbe2c11b69699"
     }
   ],
   "metadata": {},
@@ -268,7 +268,7 @@
       "splash": {
         "image": "./assets/splash-icon.png",
         "resizeMode": "contain",
-        "backgroundColor": "#F4F7FF"
+        "backgroundColor": "#FFFFFF"
       },
       "android": {
         "package": "com.dgyard.erp",
@@ -276,7 +276,7 @@
         "googleServicesFile": "./google-services.json",
         "adaptiveIcon": {
           "foregroundImage": "./assets/adaptive-icon.png",
-          "backgroundColor": "#4338CA"
+          "backgroundColor": "#FFFFFF"
         },
         "permissions": [
           "CAMERA",
@@ -296,7 +296,7 @@
           "expo-notifications",
           {
             "icon": "./assets/notification-icon.png",
-            "color": "#4F46E5"
+            "color": "#163A32"
           }
         ],
         [
