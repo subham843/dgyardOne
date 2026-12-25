@@ -61,6 +61,7 @@ import {
 } from './src/lib/attendance-reminders';
 import {
   applyOtaReload,
+  checkAndFetchOtaOnly,
   checkMobileUpdates,
   getCurrentMobileVersion,
   type MobileUpdateCheckResult,
@@ -678,14 +679,36 @@ export default function App() {
           setUser(session.user);
         }
         await refreshSyncMeta();
+
+        // Check briefly on splash so fresh Play Store installs apply available OTA immediately before first screen
+        if (!offline && netUp) {
+          updateCheckedAtRef.current = Date.now();
+          const bootOtaPromise = checkAndFetchOtaOnly();
+          const bootOtaReady = await Promise.race<boolean>([
+            bootOtaPromise,
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 4500)),
+          ]);
+          if (bootOtaReady) {
+            await applyOtaReload();
+          } else {
+            void bootOtaPromise.then((lateOtaReady) => {
+              if (lateOtaReady) {
+                setUpdatePrompt({
+                  currentVersion: getCurrentMobileVersion(),
+                  otaReady: true,
+                  storeUpdate: null,
+                });
+              }
+            });
+          }
+        }
       } finally {
         setBooting(false);
       }
 
       if (!offline && netUp) {
         void warmUpMobileServer();
-        updateCheckedAtRef.current = Date.now();
-        void checkMobileUpdates().then((res) => {
+        void checkMobileUpdates({ skipOta: true }).then((res) => {
           if (res.otaReady || res.storeUpdate) {
             setUpdatePrompt(res);
           }
@@ -944,6 +967,85 @@ export default function App() {
     );
   }
 
+  const updatePromptModal = (
+    <Modal
+      visible={updatePrompt !== null}
+      transparent
+      animationType="none"
+      onRequestClose={() => {
+        if (!updatePrompt?.storeUpdate?.forceUpdate) setUpdatePrompt(null);
+      }}
+    >
+      <View style={styles.updateBackdrop}>
+        <View style={styles.updateCard}>
+          <Text style={styles.updateBadge}>
+            {updatePrompt?.otaReady ? 'INSTANT UPDATE READY' : 'APP UPDATE AVAILABLE'}
+          </Text>
+          <Text style={styles.updateTitle}>
+            {updatePrompt?.otaReady
+              ? 'New UI & Fixes Downloaded'
+              : `Version ${updatePrompt?.storeUpdate?.latestVersion ?? ''} Ready`}
+          </Text>
+          <Text style={styles.updateSub}>
+            {updatePrompt?.otaReady
+              ? `Installed v${getCurrentMobileVersion()}. Tap below to reload and apply instant improvements.`
+              : updatePrompt?.storeUpdate?.releaseNotes ||
+                `You are running v${updatePrompt?.currentVersion ?? getCurrentMobileVersion()}. Update D.G.Yard One from Google Play Store for the latest improvements.`}
+          </Text>
+          <View style={styles.updateBtns}>
+            {!updatePrompt?.storeUpdate?.forceUpdate && (
+              <TouchableOpacity
+                onPress={() => setUpdatePrompt(null)}
+                style={styles.updateLaterBtn}
+              >
+                <Text style={styles.updateLaterTxt}>Later</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={() => {
+                if (updatePrompt?.otaReady) {
+                  void applyOtaReload();
+                } else if (updatePrompt?.storeUpdate?.storeUrl) {
+                  void Linking.openURL(updatePrompt.storeUpdate.storeUrl);
+                } else {
+                  setUpdatePrompt(null);
+                  if (user) {
+                    navigateTo('settings');
+                  }
+                }
+              }}
+              style={styles.updateNowBtn}
+            >
+              <Text style={styles.updateNowTxt}>
+                {updatePrompt?.otaReady
+                  ? 'Restart App'
+                  : updatePrompt?.storeUpdate?.storeUrl
+                    ? 'Update on Google Play'
+                    : 'OK'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
+  if (!introSeen) {
+    return (
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <View style={[styles.root, { backgroundColor: COLORS.bg }]}>
+          <IntroOnboardingScreen
+            onDone={() => {
+              setIntroSeen(true);
+              void SecureStore.setItemAsync(MOBILE_INTRO_SEEN_KEY, '1').catch(() => {});
+            }}
+          />
+          {updatePromptModal}
+        </View>
+      </GestureHandlerRootView>
+    );
+  }
+
   if (!user) {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
@@ -954,34 +1056,26 @@ export default function App() {
               <Text style={styles.wakeupTxt}>Starting server, please wait...</Text>
             </View>
           )}
-          {!introSeen ? (
-            <IntroOnboardingScreen
-              onDone={() => {
-                setIntroSeen(true);
-                void SecureStore.setItemAsync(MOBILE_INTRO_SEEN_KEY, '1').catch(() => {});
-              }}
-            />
-          ) : (
-            <LoginScreen
-              onReplayIntro={() => setIntroSeen(false)}
-              onLoggedIn={(u, isOffline = false) => {
-                historyRef.current = [];
-                activeSessionScopeRef.current = `${u.business.id}:${u.memberId}`;
-                pushRegistrationDoneRef.current = false;
-                checkInDismissedRef.current = false;
-                checkOutShownRef.current = false;
-                syncInFlight.current = false;
-                setUnreadCount(0);
-                setIsOfflineToken(isOffline);
-                void ensureMobileTenantScope(`${u.business.id}:${u.memberId}`).then(async () => {
-                  setUser(u);
-                  setActiveModule('home');
-                  await refreshSyncMeta();
-                  await refreshAttendanceGate(u, true, isOffline);
-                });
-              }}
-            />
-          )}
+          <LoginScreen
+            onReplayIntro={() => setIntroSeen(false)}
+            onLoggedIn={(u, isOffline = false) => {
+              historyRef.current = [];
+              activeSessionScopeRef.current = `${u.business.id}:${u.memberId}`;
+              pushRegistrationDoneRef.current = false;
+              checkInDismissedRef.current = false;
+              checkOutShownRef.current = false;
+              syncInFlight.current = false;
+              setUnreadCount(0);
+              setIsOfflineToken(isOffline);
+              void ensureMobileTenantScope(`${u.business.id}:${u.memberId}`).then(async () => {
+                setUser(u);
+                setActiveModule('home');
+                await refreshSyncMeta();
+                await refreshAttendanceGate(u, true, isOffline);
+              });
+            }}
+          />
+          {updatePromptModal}
         </View>
       </GestureHandlerRootView>
     );
@@ -1288,64 +1382,7 @@ export default function App() {
         onDone={() => setLottieSuccess(null)}
       />
 
-      <Modal
-        visible={updatePrompt !== null}
-        transparent
-        animationType="none"
-        onRequestClose={() => {
-          if (!updatePrompt?.storeUpdate?.forceUpdate) setUpdatePrompt(null);
-        }}
-      >
-        <View style={styles.updateBackdrop}>
-          <View style={styles.updateCard}>
-            <Text style={styles.updateBadge}>
-              {updatePrompt?.otaReady ? 'INSTANT UPDATE READY' : 'APP UPDATE AVAILABLE'}
-            </Text>
-            <Text style={styles.updateTitle}>
-              {updatePrompt?.otaReady
-                ? 'New UI & Fixes Downloaded'
-                : `Version ${updatePrompt?.storeUpdate?.latestVersion ?? ''} Ready`}
-            </Text>
-            <Text style={styles.updateSub}>
-              {updatePrompt?.otaReady
-                ? `Installed v${getCurrentMobileVersion()}. Tap below to reload and apply instant improvements.`
-                : updatePrompt?.storeUpdate?.releaseNotes ||
-                  `You are running v${updatePrompt?.currentVersion ?? getCurrentMobileVersion()}. Update D.G.Yard One from Google Play Store for the latest improvements.`}
-            </Text>
-            <View style={styles.updateBtns}>
-              {!updatePrompt?.storeUpdate?.forceUpdate && (
-                <TouchableOpacity
-                  onPress={() => setUpdatePrompt(null)}
-                  style={styles.updateLaterBtn}
-                >
-                  <Text style={styles.updateLaterTxt}>Later</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                onPress={() => {
-                  if (updatePrompt?.otaReady) {
-                    void applyOtaReload();
-                  } else if (updatePrompt?.storeUpdate?.storeUrl) {
-                    void Linking.openURL(updatePrompt.storeUpdate.storeUrl);
-                  } else {
-                    setUpdatePrompt(null);
-                    navigateTo('settings');
-                  }
-                }}
-                style={styles.updateNowBtn}
-              >
-                <Text style={styles.updateNowTxt}>
-                  {updatePrompt?.otaReady
-                    ? 'Restart App'
-                    : updatePrompt?.storeUpdate?.storeUrl
-                      ? 'Update on Google Play'
-                      : 'Open Settings'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {updatePromptModal}
 
       {exitToast && (
         <View style={styles.toastWrap}>

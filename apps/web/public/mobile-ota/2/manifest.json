@@ -1,13 +1,13 @@
 {
-  "id": "6d94510e-efd1-4281-8100-4997c6a462fd",
-  "createdAt": "2026-12-25T04:14:09.724Z",
+  "id": "1275dc03-9b25-4bb5-80f2-737fe09f9e87",
+  "createdAt": "2026-12-25T04:33:10.320Z",
   "runtimeVersion": "2",
   "launchAsset": {
-    "hash": "7zmtNSGKYX-qR3xVGPp9cMeRckkVjCc9hUnG0U45AFU",
-    "key": "6d4dbb4a8a2f080e3062ed4415622f76",
+    "hash": "gY_7mTG-31TDSxgdlPiLCW1pFYYEQEsVAHcNGlPCIuA",
+    "key": "5644221bb14f0b1972bd02d2cedf9b45",
     "contentType": "application/javascript",
     "fileExtension": ".hbc",
-    "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/_expo/static/js/android/index-f25f77c1a841fa1ec80eb41c5321831d.hbc"
+    "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/_expo/static/js/android/index-f4c6ad982001ba7bb3244b572f7b504f.hbc"
   },
   "assets": [
     {
@@ -254,13 +254,13 @@
     "expoClient": {
       "name": "D.G.Yard One",
       "slug": "dgyard-cosmetic-erp",
-      "version": "0.2.15",
+      "version": "0.2.16",
       "runtimeVersion": "2",
       "updates": {
         "enabled": true,
         "url": "https://dgyard-one.dgyard.workers.dev/mobile-ota/2/manifest.json",
         "checkAutomatically": "ON_LOAD",
-        "fallbackToCacheTimeout": 0
+        "fallbackToCacheTimeout": 10000
       },
       "orientation": "portrait",
       "icon": "./assets/icon.png",
@@ -272,7 +272,7 @@
       },
       "android": {
         "package": "com.dgyard.erp",
-        "versionCode": 17,
+        "versionCode": 18,
         "googleServicesFile": "./google-services.json",
         "adaptiveIcon": {
           "foregroundImage": "./assets/adaptive-icon.png",

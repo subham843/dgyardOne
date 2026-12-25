@@ -28,7 +28,7 @@ export interface MobileUpdateCheckResult {
 }
 
 export function getCurrentMobileVersion(): string {
-  return Constants.expoConfig?.version || '0.2.15';
+  return Constants.expoConfig?.version || '0.2.16';
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -44,23 +44,26 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-export async function checkMobileUpdates(): Promise<MobileUpdateCheckResult> {
-  const currentVersion = getCurrentMobileVersion();
-  let otaReady = false;
-
+export async function checkAndFetchOtaOnly(): Promise<boolean> {
   try {
     if (!__DEV__ && Updates.isEnabled) {
       const check = await Updates.checkForUpdateAsync();
       if (check.isAvailable) {
         const fetched = await Updates.fetchUpdateAsync();
-        if (fetched.isNew) {
-          otaReady = true;
-        }
+        return Boolean(fetched.isNew);
       }
     }
   } catch {
     // OTA check skipped safely in dev / offline / self-hosted builds
   }
+  return false;
+}
+
+export async function checkMobileUpdates(opts?: {
+  skipOta?: boolean;
+}): Promise<MobileUpdateCheckResult> {
+  const currentVersion = getCurrentMobileVersion();
+  const otaReady = opts?.skipOta ? false : await checkAndFetchOtaOnly();
 
   let storeUpdate: MobileUpdateCheckResult['storeUpdate'] = null;
   try {
