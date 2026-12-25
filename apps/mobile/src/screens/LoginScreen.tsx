@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -38,11 +39,35 @@ export function LoginScreen({
   onLoggedIn: (user: MobileSessionUser, isOffline?: boolean) => void;
   onReplayIntro?: () => void;
 }) {
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const fullNameInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const regMobileInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const regEmailInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const regPassInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const subShow = Keyboard.addListener(showEvt, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 280);
+    });
+    const subHide = Keyboard.addListener(hideEvt, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, []);
+
+  function scrollFormIntoView() {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 150);
+  }
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [identifier, setIdentifier] = useState('');
@@ -182,8 +207,15 @@ export function LoginScreen({
       <StatusBar barStyle="dark-content" />
 
       <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="always"
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.scroll,
+          keyboardHeight > 0 && {
+            justifyContent: 'flex-start',
+            paddingBottom: keyboardHeight + 48,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
         removeClippedSubviews={false}
         showsVerticalScrollIndicator={false}
       >
@@ -275,6 +307,7 @@ export function LoginScreen({
                   ref={passwordInputRef}
                   value={password}
                   onChangeText={setPassword}
+                  onFocus={scrollFormIntoView}
                   editable={!loading}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
@@ -372,6 +405,7 @@ export function LoginScreen({
                   ref={regEmailInputRef}
                   value={regEmail}
                   onChangeText={setRegEmail}
+                  onFocus={scrollFormIntoView}
                   editable={!loading}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -391,6 +425,7 @@ export function LoginScreen({
                   ref={regPassInputRef}
                   value={regPassword}
                   onChangeText={setRegPassword}
+                  onFocus={scrollFormIntoView}
                   editable={!loading}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
